@@ -13,7 +13,7 @@ import {
 } from './sync_choice.js'
 
 function make_save({ level = 0, xp = 0, gold = 0, floor = 1, best_floor = 0, item0 = 0 } = {}) {
-  const words = new Array(49).fill(0)
+  const words = new Array(50).fill(0)
   words[0] = 1
   words[1] = level
   words[2] = 20

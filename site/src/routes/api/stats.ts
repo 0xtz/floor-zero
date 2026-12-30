@@ -32,7 +32,7 @@ const MAX_FLOOR = 10
 
 // save lengths the game accepts
 function is_valid_save_length(length: number): boolean {
-  return length === 13 || length === 15 || (length >= 18 && length <= 35) || length === 43 || length === 44 || length === 49
+  return length === 13 || length === 15 || (length >= 18 && length <= 35) || length === 43 || length === 44 || length === 50
 }
 
 function parse_save_words(value: unknown): number[] | null {

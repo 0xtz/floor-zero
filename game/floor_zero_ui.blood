@@ -925,7 +925,8 @@ priv fn tick(mut s: Model, dx: i32, dy: i32, held: u32, real_ms: u32) {
 // words 13 and 14 are the magic stones, 15 to 17 their value and the gold,
 // 18..38 are the first 20 SHOP item counts, 38..43 are stat_points and spent HP/ATK/DEF/SPD,
 // 43 is best_floor (deepest floor ever cleared, 0..10), 44 is the fang blade,
-// 45 and 46 are the fangs at home and of this trip, 47 and 48 their value.
+// 45 and 46 are the fangs at home and of this trip, 47 and 48 their value,
+// 49 the skills known when the trip began, so a reload does not hide a new one from the status update.
 // older saves stop after 13, 15, 18..35, 43 or 44 words: missing words count as zero
 priv const SAVE_VERSION: u32 = 1u32
 priv const ITEMS_AT: u64 = 18u64
@@ -933,11 +934,15 @@ priv const ITEM_WORDS: u64 = 20u64
 priv const STATS_AT: u64 = ITEMS_AT + ITEM_WORDS
 priv const OLD_43_SAVE_WORDS: u64 = STATS_AT + 5u64
 priv const OLD_44_SAVE_WORDS: u64 = OLD_43_SAVE_WORDS + 1u64
-priv const SAVE_WORDS: u64 = OLD_44_SAVE_WORDS + 5u64
+priv const SAVE_WORDS: u64 = OLD_44_SAVE_WORDS + 6u64
 priv const OLD_SAVE_WORDS: u64 = 13u64
 priv const OLD_ITEM_COUNT: u64 = 12u64
 priv const OLD_ITEMS_SAVE_WORDS: u64 = ITEMS_AT + OLD_ITEM_COUNT + 5u64
 priv const STONES_SAVE_WORDS: u64 = 15u64
+
+priv fn skill_bits(known: Status) -> u32 {
+    (if known.has_tough_skin { 1u32 } else { 0u32 }) + (if known.has_power_strike { 2u32 } else { 0u32 }) + (if known.has_quick_feet { 4u32 } else { 0u32 })
+}
 
 priv fn write_save(s: Model, mut out: [u32]) -> u32 {
     if out.len() < SAVE_WORDS { return 0u32 }
@@ -972,6 +977,7 @@ priv fn write_save(s: Model, mut out: [u32]) -> u32 {
     out[OLD_44_SAVE_WORDS + 2u64] = s.trip_fangs
     out[OLD_44_SAVE_WORDS + 3u64] = s.fangs_value
     out[OLD_44_SAVE_WORDS + 4u64] = s.trip_fangs_value
+    out[OLD_44_SAVE_WORDS + 5u64] = skill_bits(if s.in_town { status_of(s) } else { s.before })
     SAVE_WORDS.to_u32()
 }
 
@@ -1045,7 +1051,6 @@ priv fn read_save(mut s: Model, data: [u32]) -> bool {
     s.show_victory = false
     s.is_status_update = false
     if data[5] == 0u32 {
-        s.before = status_of(s)
         enter_floor_now(mut s)
     } else {
         s.note = ""
@@ -1053,6 +1058,17 @@ priv fn read_save(mut s: Model, data: [u32]) -> bool {
         s.message = "Welcome back"
         s.toast_ms = 0u32
     }
+    // levels only change in town, so the skills are all a trip can have added
+    s.before = status_of(s)
+    if has_fangs {
+        let known = data[OLD_44_SAVE_WORDS + 5u64]
+        s.before.has_tough_skin = known & 1u32 != 0u32
+        s.before.has_power_strike = known & 2u32 != 0u32
+        s.before.has_quick_feet = known & 4u32 != 0u32
+    }
+    // only a hero who was falling wakes in town with something new
+    s.is_status_update = s.in_town && has_grown(s.before, status_of(s))
+    s.show_stats = s.is_status_update
     true
 }
 
@@ -1130,7 +1146,7 @@ priv fn scene_state(s: Model) -> f32 {
 priv fn show_choice(mut s: State) {
     let decl = s.surface.win.slab.v.decl
     for i in 0u64..decl.len() {
-        // the shop has the only scrolling list
+        // only one scrolling list is ever open, and here it is the shop
         if !(decl.kind[i] is ui.engine.Kind.Scroll) { continue }
         let id = decl.id[i]
         let view = s.surface.win.slab.laid.target[i].h
@@ -1151,6 +1167,20 @@ priv fn show_choice(mut s: State) {
     }
 }
 
+// up and down move the hero sheet when it is too long for the window
+priv const SHEET_SCROLL: f32 = 0.5
+
+priv fn scroll_sheet(mut s: State, dy: i32, ms: u32) {
+    let decl = s.surface.win.slab.v.decl
+    for i in 0u64..decl.len() {
+        if !(decl.kind[i] is ui.engine.Kind.Scroll) { continue }
+        let id = decl.id[i]
+        let .Some(range) = s.surface.win.scroll_range_of(id) else { return }
+        if s.surface.win.eph.scroll_by(id, dy.to_f32() * ms.to_f32() * SHEET_SCROLL, range.most, s.surface.win.now_ns) { s.model.ui_rev += 1u32 }
+        return
+    }
+}
+
 // runs one moment, then writes what to draw: 22 numbers for the hero, landmarks and floor,
 // 7 for each monster (kind, x, y, facing, state, its time, hp part),
 // 3 for each stone (x, y, kind of the monster that dropped it or 2 for a crystal), 4 for each prop.
@@ -1161,8 +1191,12 @@ pub fn read_surface_tick(handle: u64, dx: i32, dy: i32, held: u32, ms: u32, mut 
     defer { std.hot.box_put<State>(handle, move s) }
     let old_rev = s.model.ui_rev
     s.model.shop_columns = columns_for(s.surface.win.vp().w)
+    // what opens in this moment is not drawn yet, so its list cannot move
+    let was_at_guild = s.model.is_at_guild
+    let was_on_sheet = s.model.show_stats
     tick(mut s.model, dx, dy, held, ms)
-    if s.model.is_at_guild && s.model.choice != s.model.shown_choice { show_choice(mut s) }
+    if was_on_sheet && s.model.show_stats && dy != 0 { scroll_sheet(mut s, dy, ms) }
+    if was_at_guild && s.model.is_at_guild && s.model.choice != s.model.shown_choice { show_choice(mut s) }
     // the ui only draws again after a Msg, and walking is not one
     if s.model.ui_rev != old_rev { s.surface.win.invalidate() }
     let count = if s.model.in_town { 0u64 } else { s.model.dungeon.foes.len() }
@@ -1285,11 +1319,11 @@ test "a falling hero cannot act, be hit or leave, and is saved as dead at once" 
     s.dungeon.foes.push(Foe { hp: 12u32, state: FOE_WINDUP, state_ms: 440u32, at: Walker { x: ROOM_SPAWN_X + 30.0 } })
     tick(mut s, 0, 0, 0u32, 16u32)
     assert s.hero_hp == 0u32 && !s.in_town
-    let words: [u32; 49] = [0u32; 49]
-    assert write_save(s, mut words[0u64..49u64]) == 49u32
+    let words: [u32; 50] = [0u32; 50]
+    assert write_save(s, mut words[0u64..50u64]) == 50u32
     assert words[5] == 1u32
     let loaded = Model {}
-    assert read_save(mut loaded, words[0u64..49u64])
+    assert read_save(mut loaded, words[0u64..50u64])
     assert loaded.in_town && loaded.hero_xp == 7u32 && loaded.magic_stones == 2u32 && loaded.hero_hp == 20u32
     let taken = s.damage_taken
     // longer than a monster needs to hit again
@@ -1364,6 +1398,43 @@ test "coming home with a new level or skill opens the status update, and only th
     s.fights_won = POWER_STRIKE_AT
     go_town(mut s)
     assert s.show_stats && s.is_status_update && s.hero_level == 1u32
+}
+
+test "a skill won before a reload is still new in town, and no save shows an old one as new" {
+    let s = Model { fights_won: POWER_STRIKE_AT - 1u32, damage_taken: TOUGH_SKIN_AT }
+    let words: [u32; 50] = [0u32; 50]
+    enter_middle(mut s)
+    s.fights_won += 1u32
+    // twice, a second reload must not forget it
+    for _ in 0u32..2u32 {
+        assert write_save(s, mut words[0u64..50u64]) == 50u32
+        s = Model {}
+        assert read_save(mut s, words[0u64..50u64]) && !s.in_town && !s.show_stats
+    }
+    let falling = Model {}
+    assert read_save(mut falling, words[0u64..50u64])
+    go_town(mut s)
+    assert s.show_stats && s.is_status_update && !s.before.has_power_strike && s.before.has_tough_skin && s.before.level == s.hero_level
+    // shown once: a reload in town and the next trip are quiet
+    assert write_save(s, mut words[0u64..50u64]) == 50u32
+    assert read_save(mut s, words[0u64..50u64]) && s.in_town && !s.show_stats && !s.is_status_update
+    enter_middle(mut s)
+    go_town(mut s)
+    assert !s.show_stats
+    // a reload while he falls wakes him in town with the news
+    take_hit(mut falling, 999u32)
+    assert write_save(falling, mut words[0u64..50u64]) == 50u32
+    assert read_save(mut falling, words[0u64..50u64]) && falling.in_town && falling.is_status_update && !falling.before.has_power_strike
+    // older saves do not know, in town and in the dungeon
+    for len in [13u64, 15u64, 20u64, 35u64, 43u64, 44u64] {
+        for in_town in 0u32..=1u32 {
+            words[5] = in_town
+            let old = Model {}
+            assert read_save(mut old, words[0u64..len]) && has_power_strike(old) && !old.show_stats
+            go_town(mut old)
+            assert !old.show_stats && !old.is_status_update
+        }
+    }
 }
 
 test "a new game starts with the hero's level 0 stats" {
@@ -1512,13 +1583,13 @@ test "quick feet unlocks from running away, not from walking out" {
 }
 
 test "a save round trips in town and in the dungeon, and a bad one is refused" {
-    let words: [u32; 49] = [0u32; 49]
+    let words: [u32; 50] = [0u32; 50]
     let s = Model { hero_hp: 11u32, hero_xp: 2u32, trip_xp: 5u32, magic_stones: 4u32, trip_stones: 3u32, stones_value: 9u32, trip_stones_value: 12u32, floor: 3u32, best_floor: 4u32, in_town: false, times_run: 3u32 }
     s.dungeon.killed = 2u32
-    assert write_save(s, mut words[0u64..49u64]) == 49u32
+    assert write_save(s, mut words[0u64..50u64]) == 50u32
     // word 5 = 0 resumes at the south door of the saved floor with saved hp, trip xp and stones
     let loaded = Model {}
-    assert read_save(mut loaded, words[0u64..49u64])
+    assert read_save(mut loaded, words[0u64..50u64])
     assert !loaded.in_town && loaded.floor == 3u32 && loaded.best_floor == 4u32
     assert loaded.dungeon.hero.x == EXIT_X && loaded.dungeon.hero.y == EXIT_Y && loaded.dungeon.killed == 0u32
     assert loaded.hero_hp == 11u32 && loaded.hero_xp == 2u32 && loaded.trip_xp == 5u32
@@ -1530,7 +1601,7 @@ test "a save round trips in town and in the dungeon, and a bad one is refused" {
     // word 5 = 1 wakes in town
     words[5] = 1u32
     let in_town = Model {}
-    assert read_save(mut in_town, words[0u64..49u64])
+    assert read_save(mut in_town, words[0u64..50u64])
     assert in_town.in_town && in_town.magic_stones == 7u32 && in_town.trip_stones == 0u32
     assert in_town.hero_xp == 7u32 && in_town.trip_xp == 0u32 && in_town.best_floor == 4u32
     // a save from before magic stones still loads, with none
@@ -1546,11 +1617,11 @@ test "a save round trips in town and in the dungeon, and a bad one is refused" {
     // floor > 10 or best_floor > 10 is refused
     words[6] = 11u32
     let fresh = Model {}
-    assert !read_save(mut fresh, words[0u64..49u64])
+    assert !read_save(mut fresh, words[0u64..50u64])
     assert fresh.hero_xp == 0u32
     words[6] = 3u32
     words[43] = 11u32
-    assert !read_save(mut fresh, words[0u64..49u64])
+    assert !read_save(mut fresh, words[0u64..50u64])
 }
 
 // a simple player: spends stat points (attack, defense, hp in turn), starts on `floor`,
@@ -2286,6 +2357,7 @@ priv fn hero_sheet(s: Model, mut v: ui.View<Msg>, inset_style: ui.StyleId, panel
     let level_style = shop_text(mut v, col_gold_light(), 18.0, ui.FACE_MONO, ui.TextAlign.Center)
     let divider_style = v.style(ui.Style { bg: .Some(col_stone_line()) })
     let room = v.width() - 28.0
+    let list_room = v.height() - if v.width() < PHONE_WIDTH { 354.0 } else if v.width() < NARROW_WIDTH { 350.0 } else { 295.0 }
     // outside of a status update nothing counts as grown
     let before = if s.is_status_update { s.before } else { status_of(s) }
     v.row("stats_wrap", ui.Box { w: .Fill, justify: ui.Justify.Center }, |mut v| {
@@ -2297,50 +2369,53 @@ priv fn hero_sheet(s: Model, mut v: ui.View<Msg>, inset_style: ui.StyleId, panel
                         pixel_button(mut v, "close_stats_btn", "Close", 92.0, false, Msg.ToggleStats)
                     })
                     v.rect("divider", ui.Box { style: divider_style, w: .Fill, h: .Fixed { pt: 2.0 } })
-                    if s.hero_level > before.level {
-                        v.text_box("level_up", "Level ${before.level} → ${s.hero_level}", .Fill, .Fixed { pt: 24.0 }, level_style)
-                    }
-                    v.row("stats_row", ui.Box { gap: 8.0, w: .Fill }, |mut v| {
-                        stat_tile(mut v, "hp_tile", "Max HP", s.hero_max_hp, before.max_hp)
-                        stat_tile(mut v, "attack_tile", "Attack", s.hero_attack, before.attack)
-                        stat_tile(mut v, "defense_tile", "Defense", s.hero_defense, before.defense)
-                        stat_tile(mut v, "speed_tile", "Speed", s.hero_speed, before.speed)
-                    })
-                    if s.stat_points > 0u32 {
-                        v.col("spend_box", ui.Box { w: .Fill, gap: 6.0 }, |mut v| {
-                            v.text_box("pts_lbl", "${s.stat_points} Stat Points — choose a stat:", .Fill, .Fixed { pt: 18.0 }, pts_style)
-                            // four in a row, two on a phone
-                            let per_row = if v.width() < PHONE_WIDTH { 2u32 } else { 4u32 }
-                            for row in 0u32..4u32 / per_row {
-                                v.row("spend_row_${row}", ui.Box { w: .Fill, gap: 8.0 }, |mut v| {
-                                    for stat in row * per_row..(row + 1u32) * per_row {
-                                        let label = if stat == STAT_HP { "+5 HP" } else if stat == STAT_ATTACK { "+1 ATK" } else if stat == STAT_DEFENSE { "+1 DEF" } else { "+1 SPD" }
-                                        pixel_button(mut v, "add_${stat}", label, 112.0, true, Msg.SpendStat { stat })
-                                    }
-                                })
-                            }
+                    // the rest scrolls when the window is too short, so Close is always there
+                    v.scroll("sheet_list", ui.Box { w: .Fill, max_h: if list_room > 120.0 { list_room } else { 120.0 }, gap: 10.0 }, |mut v| {
+                        if s.hero_level > before.level {
+                            v.text_box("level_up", "Level ${before.level} → ${s.hero_level}", .Fill, .Fixed { pt: 24.0 }, level_style)
+                        }
+                        v.row("stats_row", ui.Box { gap: 8.0, w: .Fill }, |mut v| {
+                            stat_tile(mut v, "hp_tile", "Max HP", s.hero_max_hp, before.max_hp)
+                            stat_tile(mut v, "attack_tile", "Attack", s.hero_attack, before.attack)
+                            stat_tile(mut v, "defense_tile", "Defense", s.hero_defense, before.defense)
+                            stat_tile(mut v, "speed_tile", "Speed", s.hero_speed, before.speed)
                         })
-                    }
-                    v.col("gear", ui.Box { w: .Fill, gap: 6.0 }, |mut v| {
-                        v.row("gear_top", ui.Box { w: .Fill, gap: 8.0 }, |mut v| {
-                            gear_cell(s, mut v, SWORDS, "No weapon")
-                            gear_cell(s, mut v, ARMOR, "No armor")
+                        if s.stat_points > 0u32 {
+                            v.col("spend_box", ui.Box { w: .Fill, gap: 6.0 }, |mut v| {
+                                v.text_box("pts_lbl", "${s.stat_points} Stat Points — choose a stat:", .Fill, .Fixed { pt: 18.0 }, pts_style)
+                                // four in a row, two on a phone
+                                let per_row = if v.width() < PHONE_WIDTH { 2u32 } else { 4u32 }
+                                for row in 0u32..4u32 / per_row {
+                                    v.row("spend_row_${row}", ui.Box { w: .Fill, gap: 8.0 }, |mut v| {
+                                        for stat in row * per_row..(row + 1u32) * per_row {
+                                            let label = if stat == STAT_HP { "+5 HP" } else if stat == STAT_ATTACK { "+1 ATK" } else if stat == STAT_DEFENSE { "+1 DEF" } else { "+1 SPD" }
+                                            pixel_button(mut v, "add_${stat}", label, 112.0, true, Msg.SpendStat { stat })
+                                        }
+                                    })
+                                }
+                            })
+                        }
+                        v.col("gear", ui.Box { w: .Fill, gap: 6.0 }, |mut v| {
+                            v.row("gear_top", ui.Box { w: .Fill, gap: 8.0 }, |mut v| {
+                                gear_cell(s, mut v, SWORDS, "No weapon")
+                                gear_cell(s, mut v, ARMOR, "No armor")
+                            })
+                            v.row("gear_mid", ui.Box { w: .Fill, gap: 8.0 }, |mut v| {
+                                gear_cell(s, mut v, BOOTS, "No boots")
+                                gear_cell(s, mut v, if bonus(s, LIFE_RINGS) > 0u32 { LIFE_RINGS } else { POWER_RINGS }, "No ring")
+                            })
+                            // both rings can be worn together
+                            if bonus(s, LIFE_RINGS) > 0u32 && bonus(s, POWER_RINGS) > 0u32 { gear_cell(s, mut v, POWER_RINGS, "") }
                         })
-                        v.row("gear_mid", ui.Box { w: .Fill, gap: 8.0 }, |mut v| {
-                            gear_cell(s, mut v, BOOTS, "No boots")
-                            gear_cell(s, mut v, if bonus(s, LIFE_RINGS) > 0u32 { LIFE_RINGS } else { POWER_RINGS }, "No ring")
+                        items_box(s, mut v)
+                        v.col("skills", ui.Box { w: .Fill }, |mut v| {
+                            skill_line(mut v, "tough_skin", "Tough Skin",
+                                if has_tough_skin(s) { "-2 dmg" } else { "${s.damage_taken}/${TOUGH_SKIN_AT}" }, has_tough_skin(s), before.has_tough_skin)
+                            skill_line(mut v, "power_strike", "Power Strike",
+                                if has_power_strike(s) { "C, x2 hit" } else { "${s.fights_won}/${POWER_STRIKE_AT}" }, has_power_strike(s), before.has_power_strike)
+                            skill_line(mut v, "quick_feet", "Quick Feet",
+                                if has_quick_feet(s) { "+20%" } else { "${s.times_run}/${QUICK_FEET_AT}" }, has_quick_feet(s), before.has_quick_feet)
                         })
-                        // both rings can be worn together
-                        if bonus(s, LIFE_RINGS) > 0u32 && bonus(s, POWER_RINGS) > 0u32 { gear_cell(s, mut v, POWER_RINGS, "") }
-                    })
-                    items_box(s, mut v)
-                    v.col("skills", ui.Box { w: .Fill }, |mut v| {
-                        skill_line(mut v, "tough_skin", "Tough Skin",
-                            if has_tough_skin(s) { "-2 dmg" } else { "${s.damage_taken}/${TOUGH_SKIN_AT}" }, has_tough_skin(s), before.has_tough_skin)
-                        skill_line(mut v, "power_strike", "Power Strike",
-                            if has_power_strike(s) { "C, x2 hit" } else { "${s.fights_won}/${POWER_STRIKE_AT}" }, has_power_strike(s), before.has_power_strike)
-                        skill_line(mut v, "quick_feet", "Quick Feet",
-                            if has_quick_feet(s) { "+20%" } else { "${s.times_run}/${QUICK_FEET_AT}" }, has_quick_feet(s), before.has_quick_feet)
                     })
                 })
             })
@@ -2958,19 +3033,19 @@ test "death and a reload keep gold, gear, potions and best floor" {
     take_hit(mut s, 999u32)
     for _ in 0u32..19u32 { tick(mut s, 0, 0, 0u32, 50u32) }
     assert s.in_town && s.stones_value == 0u32 && s.trip_stones_value == 0u32 && s.best_floor == 4u32
-    let words: [u32; 49] = [0u32; 49]
-    assert write_save(s, mut words[0u64..49u64]) == 49u32
+    let words: [u32; 50] = [0u32; 50]
+    assert write_save(s, mut words[0u64..50u64]) == 50u32
     let loaded = Model {}
-    assert read_save(mut loaded, words[0u64..49u64])
+    assert read_save(mut loaded, words[0u64..50u64])
     assert loaded.gold == 115u32 && loaded.hero_attack == 12u32 && loaded.hero_hp == 40u32 && loaded.items[POTION] == 1u32 && loaded.best_floor == 4u32
     // an edited save cannot carry more than allowed
     words[18] = 99u32
-    assert read_save(mut loaded, words[0u64..49u64]) && loaded.items[POTION] == 5u32
+    assert read_save(mut loaded, words[0u64..50u64]) && loaded.items[POTION] == 5u32
 }
 
 // an 18 word base: level 3 with 77 gold
-priv fn old_words() -> [u32; 49] {
-    let words: [u32; 49] = [0u32; 49]
+priv fn old_words() -> [u32; 50] {
+    let words: [u32; 50] = [0u32; 50]
     words[0] = 1u32
     words[1] = 3u32
     words[2] = 28u32
@@ -2997,10 +3072,10 @@ test "saves from before the special items and 10 floors keep their gear, gold an
     assert s.stat_points == 1u32 && s.spent_hp == 2u32 && s.spent_attack == 3u32 && s.hero_attack == 18u32 && s.hero_max_hp == 45u32
     for i in 12u64..ITEM_COUNT { assert s.items[i] == 0u32 }
     // written again in the new length, nothing moves
-    let again: [u32; 49] = [0u32; 49]
-    assert write_save(s, mut again[0u64..49u64]) == 49u32
+    let again: [u32; 50] = [0u32; 50]
+    assert write_save(s, mut again[0u64..50u64]) == 50u32
     let loaded = Model {}
-    assert read_save(mut loaded, again[0u64..49u64])
+    assert read_save(mut loaded, again[0u64..50u64])
     assert loaded.gold == 77u32 && loaded.stat_points == 1u32 && loaded.hero_attack == 18u32 && loaded.items[11] == 1u32 && loaded.items[BOMB] == 0u32
     // old 43-word saves migrate best_floor and reset boss_beaten (boss moved to floor 10)
     let old43 = old_words()
@@ -3015,9 +3090,9 @@ test "saves from before the special items and 10 floors keep their gear, gold an
     assert read_save(mut migrated_boss, old43[0u64..43u64])
     assert migrated_boss.best_floor == 5u32 && !migrated_boss.boss_beaten
     // every length that loaded before plus 49, and no other
-    for len in 1u64..=49u64 {
+    for len in 1u64..=50u64 {
         let any = Model {}
-        let is_known = len == 13u64 || len == 15u64 || len >= 18u64 && len <= 35u64 || len == 43u64 || len == 44u64 || len == 49u64
+        let is_known = len == 13u64 || len == 15u64 || len >= 18u64 && len <= 35u64 || len == 43u64 || len == 44u64 || len == 50u64
         assert read_save(mut any, words[0u64..len]) == is_known
         if len >= 21u64 && is_known { assert any.gold == 77u32 && any.items[2] == 1u32 }
     }
@@ -3030,11 +3105,11 @@ test "the new items are saved, and what is not sold cannot be bought or owned" {
     assert s.items[BLUE_POTION] == 3u32 && s.items[LANTERN] == 1u32 && s.items[SCROLL] == 2u32
     assert s.items[14] == 0u32 && s.items[CRYSTAL] == 0u32 && s.gold == 1000u32 - 50u32 - 60u32 - 150u32 - 30u32 - 60u32 - 30u32
     s.stat_points = 0u32
-    let words: [u32; 49] = [0u32; 49]
-    assert write_save(s, mut words[0u64..49u64]) == 49u32
+    let words: [u32; 50] = [0u32; 50]
+    assert write_save(s, mut words[0u64..50u64]) == 50u32
     words[32] = 1u32
     let loaded = Model {}
-    assert read_save(mut loaded, words[0u64..49u64])
+    assert read_save(mut loaded, words[0u64..50u64])
     for i in 0u64..ITEM_COUNT { assert loaded.items[i] == s.items[i] }
 }
 
@@ -3308,10 +3383,10 @@ test "fangs and the fang blade are saved, and a 44 word save loads unchanged wit
     let s = Model { hero_hp: 11u32, trip_xp: 5u32, gold: 7u32, best_floor: 10u32, boss_beaten: true, floor: 3u32, in_town: false, fangs: 2u32, fangs_value: 140u32, trip_fangs: 1u32, trip_fangs_value: 80u32 }
     s.items[FANG_BLADE] = 1u32
     s.items[POTION] = 3u32
-    let words: [u32; 49] = [0u32; 49]
-    assert write_save(s, mut words[0u64..49u64]) == 49u32
+    let words: [u32; 50] = [0u32; 50]
+    assert write_save(s, mut words[0u64..50u64]) == 50u32
     let loaded = Model {}
-    assert read_save(mut loaded, words[0u64..49u64])
+    assert read_save(mut loaded, words[0u64..50u64])
     assert loaded.fangs == 2u32 && loaded.fangs_value == 140u32 && loaded.trip_fangs == 1u32 && loaded.trip_fangs_value == 80u32
     assert loaded.items[FANG_BLADE] == 1u32 && loaded.hero_attack == 19u32
     // the first 44 words are the save of before
@@ -3319,12 +3394,12 @@ test "fangs and the fang blade are saved, and a 44 word save loads unchanged wit
     assert read_save(mut old, words[0u64..44u64])
     assert old.fangs == 0u32 && old.trip_fangs == 0u32 && old.fangs_value == 0u32 && old.items[FANG_BLADE] == 0u32 && old.hero_attack == 5u32
     assert old.gold == 7u32 && old.items[POTION] == 3u32 && old.best_floor == 10u32 && old.boss_beaten && old.floor == 3u32 && old.trip_xp == 5u32 && !old.in_town
-    let again: [u32; 49] = [0u32; 49]
-    assert write_save(old, mut again[0u64..49u64]) == 49u32
+    let again: [u32; 50] = [0u32; 50]
+    assert write_save(old, mut again[0u64..50u64]) == 50u32
     for i in 0u64..44u64 { assert again[i] == words[i] }
     // a falling hero is saved without the fang of this trip
     take_hit(mut s, 999u32)
-    assert write_save(s, mut words[0u64..49u64]) == 49u32 && read_save(mut loaded, words[0u64..49u64])
+    assert write_save(s, mut words[0u64..50u64]) == 50u32 && read_save(mut loaded, words[0u64..50u64])
     assert loaded.in_town && loaded.fangs == 2u32 && loaded.fangs_value == 140u32
 }
 

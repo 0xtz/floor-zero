@@ -1169,6 +1169,26 @@ export async function start(opts = {}) {
     return true
   }
 
+  // floor zero: a finger moving up or down scrolls the list under it, and then presses nothing
+  const PAN_START = 8 * 16
+  let panFrom = null
+  let panning = false
+  function panTouch(e) {
+    const pt = readPoint(e)
+    if (!panFrom || !pt) return false
+    const dx = pt[0] - panFrom[0]
+    const dy = pt[1] - panFrom[1]
+    if (!panning && (Math.abs(dy) < PAN_START || Math.abs(dy) < Math.abs(dx))) return false
+    if (dy === 0) return panning
+    const moved = dispatchScroll(pt, 0, dy)
+    if (moved && !panning) {
+      panning = true
+      send(ev.cancel)
+    }
+    if (panning) panFrom = pt
+    return panning
+  }
+
   try {
     const hasTabIndex = (typeof surface.getAttribute === 'function'
       ? surface.getAttribute('tabindex')
@@ -1221,7 +1241,8 @@ export async function start(opts = {}) {
     const onPointerUp = e => {
       if (pointer === null || pointer !== e.pointerId) return
       releasePointer()
-      if (!point(ev.up, e)) send(ev.cancel)
+      if (panning || !point(ev.up, e)) send(ev.cancel)
+      panning = false
     }
     const onPointerCancel = e => {
       if (pointer === null || e.pointerId !== pointer) return
@@ -1259,6 +1280,8 @@ export async function start(opts = {}) {
       }
       pointer = e.pointerId
       pointerCaptured = captured
+      panFrom = e.pointerType === 'touch' ? pt : null
+      panning = false
       if (!captured) {
         const capture = { capture: true }
         window.addEventListener('pointerup', onPointerUp, capture)
@@ -1277,6 +1300,7 @@ export async function start(opts = {}) {
     })
     listen(surface, 'pointermove', e => {
       if (isInputElement(e.target)) return
+      if (pointer !== null && e.pointerId === pointer && panTouch(e)) return
       if (e.isPrimary && (pointer === null || e.pointerId === pointer)) point(ev.move, e)
     })
     listen(surface, 'pointerup', onPointerUp)
