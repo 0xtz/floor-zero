@@ -54,6 +54,8 @@ special items, X and C keys).
 - [~] `012-helper-follows` - One helper walks with me and never gets stuck
   - Owner: `Claude Opus 5.6, medium`
   - Depends on: `011`
+  - Update: Built and merged, waits for the user's test. Only with `?helper=moss_scout` in the address
+  - Validation: Game without a helper equal in 800,000 steps, 100 Blood tests, 2,000 walks of 60 s (at most 5 of 200 need "appears beside me"), checked again by the parent
 - [~] `017-two-browsers-walk` - Two browsers see each other walk on a test page
   - Owner: `Antigravity / Gemini Neon, medium`
   - Depends on: `008`
