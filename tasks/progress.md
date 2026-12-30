@@ -51,25 +51,28 @@ special items, X and C keys).
   - Depends on: boxes 33 to 37f
   - Update: Merged. Ticked by the parent on the user's word ("if u tested stuff mark it", 2026-12-30)
   - Validation: Replay of 800,000 steps equal to the game before, 96 Blood tests, no old number changed, checked again by the parent
-- [~] `012-helper-follows` - One helper walks with me and never gets stuck
+- [x] `012-helper-follows` - One helper walks with me and never gets stuck
   - Owner: `Claude Opus 5.6, medium`
   - Depends on: `011`
-  - Update: Built, merged and online. Only with `?helper=moss_scout` in the address. Left for the user: does he walk nicely
+  - Update: Merged and online, confirmed by the user 2026-12-30. Only with `?helper=moss_scout` in the address
   - Validation: Game without a helper equal in 800,000 steps, 100 Blood tests, 2,000 walks of 60 s (at most 5 of 200 need "appears beside me"), checked again by the parent
 - [x] `017-two-browsers-walk` - Two browsers see each other walk on a test page
   - Owner: `Antigravity / Gemini Neon, medium`
   - Depends on: `008`
   - Update: Merged. Ticked by the parent on the user's word, the party room (018) walks the same way. Fixed: the server took 9 seconds to stop with players connected
   - Validation: 19 server tests, two pages in Chrome, checked again by the parent with the rules of 011. Phone and real server are open
+- [~] `013-shield-and-scout` - Two roles fight beside me, fall and get up
+  - Owner: `Claude Opus 5.6, medium`
+  - Depends on: `012`
 - [~] `018-party-room` - Friends join with a code, choose heroes, press Ready
   - Owner: `Claude Opus 5.6, medium`
   - Depends on: `017`
-  - Update: Built and merged. Left for the user: one try with two windows, only on this computer. It also fixed the Docker image, which did not start since 017
+  - Update: Built and merged. The user tests it later: two windows, only on this computer. It also fixed the Docker image, which did not start since 017
   - Validation: 47 server tests, and by the parent in the final Docker image: two accounts in two Chrome profiles, 24 checks. Real phone, Safari, Firefox and two houses are open
-- [~] `009-go-online` - The game has a real address, on Vercel, for one player
+- [x] `009-go-online` - The game has a real address, on Vercel, for one player
   - Owner: `parent`
   - Depends on: `007`, `008`
-  - Update: Live on https://floor-zero.0xtz.me (Vercel, DNS at Namecheap). Checked there: https, sign up, save, phone size, helper. Left for the user: own hero on a real phone. Setup in `docs/online.md`
+  - Update: Live on https://floor-zero.0xtz.me and https://floor-zero-eight.vercel.app. Confirmed by the user 2026-12-30: own hero, new progress, right pictures on the Guild board. Setup in `docs/online.md`
   - Validation: Sign up, save, phone size, login limit and secrets checked on the real address
 - [!] `010-backup-and-undo` - Waits. Party online needs Railway or another server that stays on
 
