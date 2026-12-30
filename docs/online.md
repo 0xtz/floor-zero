@@ -1,6 +1,6 @@
 # The game online
 
-Since 2026-12-30: https://floor-zero-eight.vercel.app (Vercel, project `floor-zero` in the team `0xdev-team`).
+Since 2026-12-30: https://floor-zero.0xtz.me, also https://floor-zero-eight.vercel.app (Vercel, project `floor-zero` in the team `0xdev-team`).
 For one player. Party rooms need a server that stays on, so they come with Railway or something like it (step 020 on).
 
 ## Release
@@ -15,7 +15,7 @@ Go back: `vercel rollback` in `site/`, or "Instant Rollback" on the Vercel page.
 - `DATABASE_URL`: the Neon database, Frankfurt. The functions run in `fra1`, next to it (`vite.config.ts`)
 - `BETTER_AUTH_SECRET`: made for Vercel, not the one of the local `.env`
 - `BETTER_AUTH_TRUSTED_ORIGINS`: `https://floor-zero.0xtz.me`, the second address where login works. Its DNS is at Namecheap
-- `BETTER_AUTH_URL`: exactly the address above, or login fails. Change it when a domain comes, then release again
+- `BETTER_AUTH_URL`: `https://floor-zero-eight.vercel.app`. Other addresses need the line above, or login fails there
 
 ## Good to know
 - **The local game and the online game use the same database.** Before a table is changed: `pg_dump`, and only add.
