@@ -60,6 +60,12 @@ const PROP_BLAST: u32 = 1u32
 const PROP_BOLT: u32 = 2u32
 const PROP_CHEST: u32 = 3u32
 const PROP_OPEN_CHEST: u32 = 4u32
+// a skill's shot, and what a RING, CHILL or HEAL leaves to see for a moment
+const PROP_SHOT: u32 = 5u32
+const PROP_RING: u32 = 6u32
+const PROP_CHILL: u32 = 7u32
+const PROP_HEAL: u32 = 8u32
+const FLASH_MS: u32 = 450u32
 
 const BOMB_MS: u32 = 900u32
 const BLAST_MS: u32 = 300u32
@@ -73,6 +79,20 @@ const BOLT_MS: u32 = 900u32
 // pixels a second
 const BOLT_SPEED: f32 = 480.0
 const BOLT_REACH: f32 = 36.0
+
+// hero skills, their numbers are SKILLS in content.blood. pixels a second
+const DASH_SPEED: f32 = 640.0
+// shorter than any wall is thick, so no wall is jumped over
+const DASH_STEP: f32 = 4.0
+const DASH_HIT_REACH: f32 = 42.0
+// on top of KNOCKBACK
+const RING_PUSH: f32 = 36.0
+const SHOT_REACH: f32 = 36.0
+// 15 degrees between two shots
+const SPREAD_COS: f32 = 0.9659
+const SPREAD_SIN: f32 = 0.2588
+// loaded from a save: becomes the whole wait of the hero's skill as soon as time passes, see `pass_waits`
+const WHOLE_WAIT: u32 = 4294967295u32
 
 // one floor in this many has a chest
 const CHEST_ODDS: u64 = 4u64
@@ -145,6 +165,10 @@ pub struct Foe {
     detour_ms: u32 = 0u32
     into_x: f32 = 0.0
     into_y: f32 = 0.0
+    // time left at half speed
+    chill_ms: u32 = 0u32
+    // one bit for each dash or shot that already hit it, see `skill_bit`
+    hit_by: u32 = 0u32
 }
 
 // a magic stone on the floor. `kind` is the Foe.kind of the monster that dropped it
@@ -162,13 +186,20 @@ pub struct Prop {
     at: Walker = Walker {}
     // a bomb: time left. the others: time since it began
     ms: u32 = 0u32
+    // a ring or chill: how far it goes
+    reach: f32 = 0.0
+    // a shot: where it flies, what it does and its `skill_bit`
+    way_x: f32 = 0.0
+    way_y: f32 = 0.0
+    damage: u32 = 0u32
+    bit: u32 = 0u32
 }
 
 pub struct Dungeon {
     hero: Walker = Walker {}
     foes: Vec<Foe> = []
     stones: Vec<Stone> = []
-    // at most 7: the 5 bombs one can carry, a bolt and a chest
+    // at most 13: the 5 bombs one can carry, a bolt, a chest, 4 shots and 2 flashes of skills
     props: Vec<Prop> = []
     // how far monsters see
     sight: f32 = SIGHT
@@ -185,6 +216,19 @@ pub struct Dungeon {
     bolt_ms: u32 = 0u32
     safe_ms: u32 = 0u32
     is_power_swing: bool = false
+    // time left until the V and the Z skill are ready
+    skill_ms: [u32; 2] = [0u32; 2]
+    // a skill at work: see `end_skills`
+    guard_ms: u32 = 0u32
+    rage_ms: u32 = 0u32
+    // percent more attack
+    rage: u32 = 0u32
+    // pixels left to rush
+    dash: f32 = 0.0
+    dash_x: f32 = 0.0
+    dash_y: f32 = 0.0
+    dash_damage: u32 = 0u32
+    dash_bit: u32 = 0u32
     // time since the hero died, 0 = alive
     fall_ms: u32 = 0u32
     // the hero stepped away from the stairs / exit, so they do not trigger on spawn
@@ -238,6 +282,20 @@ fn distance(a: Walker, b: Walker) -> f32 {
     (dx * dx + dy * dy).sqrt()
 }
 
+// nothing can hurt him
+fn is_guarded(d: Dungeon) -> bool { d.guard_ms > 0u32 || d.dash > 0.0 }
+
+// what a skill still does to the hero stops at once. the waits go on
+fn end_skills(mut d: Dungeon) {
+    d.guard_ms = 0u32
+    d.rage_ms = 0u32
+    d.rage = 0u32
+    d.dash = 0.0
+}
+
+// `percent` of a number, to the nearest
+fn part_of(whole: u32, percent: u32) -> u32 { (whole * percent + 50u32) / 100u32 }
+
 // 0 up to `below`
 fn roll(mut d: Dungeon, below: u64) -> u64 {
     d.luck = d.luck * 48271u64 % 2147483647u64
@@ -261,6 +319,7 @@ fn enter_floor(mut d: Dungeon) {
     d.is_off_stairs = false
     d.is_off_exit = false
     d.fall_ms = 0u32
+    end_skills(mut d)
 }
 
 // looks for a wall every few steps on the straight line between them
@@ -405,7 +464,7 @@ fn think(mut d: Dungeon, mut f: Foe, room: str, floor: u32, ms: u32) -> bool {
         FOE_WINDUP => {
             if f.state_ms >= WINDUP_MS {
                 set_state(mut f, FOE_REST)
-                return far < FOE_HIT_REACH && !is_in_air(d) && d.safe_ms == 0u32
+                return far < FOE_HIT_REACH && !is_in_air(d) && !is_guarded(d) && d.safe_ms == 0u32
             }
         }
         _ => {
@@ -431,7 +490,11 @@ fn move_foes(mut d: Dungeon, room: str, floor: u32, ms: u32) -> u32 {
             d.foes[i] = f
             continue
         }
-        if think(mut d, mut f, room, floor, ms) {
+        // half of the time passes for it while it is chilled
+        let cold = if f.chill_ms < ms { f.chill_ms } else { ms }
+        let own_ms = ms - cold + f.chill_ms / 2u32 - (f.chill_ms - cold) / 2u32
+        f.chill_ms -= cold
+        if think(mut d, mut f, room, floor, own_ms) {
             hit = monster_of(floor, f.kind).attack
             d.safe_ms = SAFE_MS
         }
@@ -536,6 +599,98 @@ fn fly(mut d: Dungeon, mut p: Prop, room: str, floor: u32, damage: u32, ms: u32,
     true
 }
 
+// each shot and dash hits a monster once: 4 bits for V, 4 for Z. a skill is long over before it is ready again
+fn skill_bit(slot: u64, shot: u32) -> u32 { 1u32 << (slot.to_u32() * 4u32 + shot) }
+
+// hits everyone within `reach` of `at` who this `bit` did not hit yet
+fn hurt_once(mut d: Dungeon, at: Walker, reach: f32, bit: u32, damage: u32, room: str, floor: u32, mut won: Kills) {
+    for i in 0u64..d.foes.len() {
+        let f = d.foes[i]
+        if !can_fight(f) || f.hit_by & bit != 0u32 || distance(at, f.at) >= reach || !sees(room, at, f.at) { continue }
+        d.foes[i].hit_by = f.hit_by | bit
+        hurt(mut d, i, room, floor, damage, at, mut won)
+    }
+}
+
+// starts skill `k`. way_x and way_y are where he aims, `attack` is his attack now. HEAL only shows here
+fn cast(mut d: Dungeon, slot: u64, k: Skill, way_x: f32, way_y: f32, attack: u32, room: str, floor: u32) -> Kills {
+    let won = Kills {}
+    let hero = d.hero
+    let damage = part_of(attack, k.power)
+    for i in 0u64..d.foes.len() { d.foes[i].hit_by = d.foes[i].hit_by & ~(15u32 << (slot.to_u32() * 4u32)) }
+    if d.swing_ms == 0u32 && (k.kind == DASH || k.kind == RING || k.kind == SHOT) {
+        // the pose of a normal hit. in the middle of one it goes on, so a skill never costs a hit
+        d.swing_ms = SWING_MS
+        d.is_power_swing = false
+    }
+    match k.kind {
+        DASH => {
+            d.dash = k.reach
+            d.dash_x = way_x
+            d.dash_y = way_y
+            d.dash_damage = damage
+            d.dash_bit = skill_bit(slot, 0u32)
+        }
+        RING => {
+            d.props.push(Prop { kind: PROP_RING, at: hero, reach: k.reach })
+            for i in 0u64..d.foes.len() {
+                let f = d.foes[i]
+                let far = distance(hero, f.at)
+                if !can_fight(f) || far >= k.reach || !sees(room, hero, f.at) { continue }
+                hurt(mut d, i, room, floor, damage, hero, mut won)
+                if far <= 1.0 || !can_fight(d.foes[i]) { continue }
+                // in small steps, so he comes to stand right at a wall
+                for _ in 0u32..6u32 { slide(mut d.foes[i].at, room, (f.at.x - hero.x) / far * RING_PUSH / 6.0, (f.at.y - hero.y) / far * RING_PUSH / 6.0) }
+            }
+        }
+        SHOT => {
+            for shot in 0u32..k.shots {
+                // straight ahead, then one to each side
+                let side = if shot == 0u32 { 0.0 } else if shot == 1u32 { SPREAD_SIN } else { -SPREAD_SIN }
+                let ahead = if shot == 0u32 { 1.0 } else { SPREAD_COS }
+                d.props.push(Prop { kind: PROP_SHOT, at: hero, way_x: way_x * ahead - way_y * side, way_y: way_y * ahead + way_x * side, damage, bit: skill_bit(slot, shot) })
+            }
+        }
+        GUARD => { d.guard_ms = k.ms }
+        HEAL => { d.props.push(Prop { kind: PROP_HEAL, at: hero }) }
+        RAGE => {
+            d.rage_ms = k.ms
+            d.rage = k.power
+        }
+        _ => {
+            d.props.push(Prop { kind: PROP_CHILL, at: hero, reach: k.reach })
+            for i in 0u64..d.foes.len() {
+                let f = d.foes[i]
+                if can_fight(f) && distance(hero, f.at) < k.reach && sees(room, hero, f.at) { d.foes[i].chill_ms = k.ms }
+            }
+        }
+    }
+    won
+}
+
+// the hero rushes on for `ms`, until the way is over or a wall stops him
+fn rush(mut d: Dungeon, room: str, floor: u32, ms: u32) -> Kills {
+    let won = Kills {}
+    let left = DASH_SPEED * ms.to_f32() / 1000.0
+    while left > 0.0 && d.dash > 0.0 {
+        let step = if left < DASH_STEP { left } else { DASH_STEP }
+        if d.dash < step { step = d.dash }
+        left -= step
+        let x = d.hero.x + d.dash_x * step
+        let y = d.hero.y + d.dash_y * step
+        if !feet_fit(room, x, y) {
+            d.dash = 0.0
+        } else {
+            d.hero.x = x
+            d.hero.y = y
+            d.dash -= step
+        }
+        let at = d.hero
+        hurt_once(mut d, at, DASH_HIT_REACH, d.dash_bit, d.dash_damage, room, floor, mut won)
+    }
+    won
+}
+
 // fuses burn, bombs blow up, bolts fly, and what is over goes away
 fn move_props(mut d: Dungeon, room: str, floor: u32, attack: u32, ms: u32) -> Kills {
     let won = Kills {}
@@ -560,6 +715,18 @@ fn move_props(mut d: Dungeon, room: str, floor: u32, attack: u32, ms: u32) -> Ki
                 is_over = p.ms >= BLAST_MS
             }
             PROP_BOLT => { is_over = fly(mut d, mut p, room, floor, attack, ms, mut won) }
+            PROP_SHOT => {
+                p.ms += ms
+                let step = BOLT_SPEED * ms.to_f32() / 1000.0
+                p.at.x += p.way_x * step
+                p.at.y += p.way_y * step
+                is_over = is_wall(room, p.at.x, p.at.y) || p.ms >= BOLT_MS
+                if !is_over { hurt_once(mut d, p.at, SHOT_REACH, p.bit, p.damage, room, floor, mut won) }
+            }
+            PROP_RING | PROP_CHILL | PROP_HEAL => {
+                p.ms += ms
+                is_over = p.ms >= FLASH_MS
+            }
             PROP_OPEN_CHEST => {
                 p.ms += ms
                 is_over = p.ms >= OPEN_CHEST_MS

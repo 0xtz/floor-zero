@@ -19,7 +19,7 @@ for (const [name, song] of Object.entries(MUSIC)) {
   assert(loudest > 0.2 && loudest <= 1, `${name} ${loudest}`)
 }
 
-const still = { floor: 1, height: 0, swing_ms: 380, is_power: 0, safe_ms: 0, fall_ms: 0, power_part: 0, stones: 0, explosions: 0, bolts: 0, chests: 0, foes: [] }
+const still = { floor: 1, height: 0, swing_ms: 380, is_power: 0, safe_ms: 0, fall_ms: 0, power_part: 0, stones: 0, explosions: 0, bolts: 0, glows: 0, chests: 0, foes: [] }
 const hears = (old, now, names) => assert.deepEqual([...find_sounds({ ...still, ...old }, { ...still, ...now })].sort(), names.sort())
 hears({}, {}, [])
 hears({ stones: 3 }, { floor: 2 }, [])
@@ -31,6 +31,8 @@ hears({}, { swing_ms: 0, is_power: 1 }, ['power_strike'])
 hears({}, { safe_ms: 600 }, ['hurt'])
 hears({}, { safe_ms: 600, fall_ms: 16 }, ['fall'])
 hears({ stones: 1 }, {}, ['stone_pickup'])
+hears({}, { glows: 1 }, ['power_ready'])
+hears({ glows: 1 }, {}, [])
 const foe = (state, state_ms = 0, hp = 1) => ({ state, state_ms, hp })
 hears({ foes: [foe(1)] }, { foes: [foe(1), foe(5)] }, ['wall_crack'])
 hears({ foes: [foe(1)] }, { foes: [foe(4, 0, 0)] }, ['hit', 'monster_fall'])

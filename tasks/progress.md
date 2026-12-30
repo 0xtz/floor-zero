@@ -26,6 +26,10 @@ special items, X and C keys).
 - [ ] 35. Mini boss, now on floor 5. Built, check: the Horn Brute waits there alone, and the Deep Wraith on floor 10
 - [ ] 36. Safe floor, now floor 6. Built, check: no monsters, the stairs are open, and the camp fire heals me to full
 - [ ] 37. A different room for each floor. Built, check: each floor has its own stones and light, and monsters still find me around them
+- [ ] 37b. Fang Blade. Built, check: Sell All keeps my fangs, and at the Guild I can sell a fang or pay 150 gold and 1 fang for the Fang Blade (+14 Attack)
+- [ ] 37c. New skill after a reload. Built, check: unlock a skill in the dungeon, reload, go home, and the sheet shows it as new
+- [ ] 37d. Hero sheet in a short window. Built, check: the list scrolls and Close stays visible
+- [ ] 37e. Hero skills, `006-hero-skills`. Built, check: V uses my hero's own skill, it fills up before I can use it again, Z comes at level 4, and another hero has other skills
 - [ ] 38. (needs new paintings, and the audit decision was one town for now) Fire town and Ember Forge, then the other towns in docs/art_style.md
 - [ ] Later: login and saves online. Only then a web app framework (TanStack Start) and a database
 

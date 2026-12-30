@@ -247,7 +247,7 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
     return decoder.decode(new Uint8Array(e.memory.buffer, savePtr, n)).split(' ')
   }
   // dungeon calls, see map.js
-  // 22 + 16 monsters * 7 + 8 props * 4 = 166, which leaves room for 115 stones * 3
+  // 25 + 16 monsters * 7 + 13 props * 5 = 202, which leaves room for 103 stones * 3
   const TICK_CAP = 512
   let tickPtr = 0
   const map_game = {
