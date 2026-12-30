@@ -59,6 +59,124 @@ const LOOKS: [Look; 18] = [
     Look { art: "giant_sword", name: "Vey Ravenhart" },
 ]
 
+// two skills for each hero: V from the start, Z from level 4. what each kind does is in dungeon.blood
+const DASH: u32 = 0u32
+const RING: u32 = 1u32
+const SHOT: u32 = 2u32
+const GUARD: u32 = 3u32
+const HEAL: u32 = 4u32
+const RAGE: u32 = 5u32
+const CHILL: u32 = 6u32
+
+struct Skill {
+    name: str
+    kind: u32
+    // from one use to the next
+    wait_ms: u32
+    // percent. DASH, RING and SHOT: of the hero's attack. HEAL: of max hp. RAGE: more attack
+    power: u32 = 0u32
+    // pixels. DASH: how far he rushes. RING and CHILL: how far around him
+    reach: f32 = 0.0
+    // how long GUARD, RAGE and CHILL last
+    ms: u32 = 0u32
+    shots: u32 = 1u32
+}
+
+const SECOND_SKILL_LEVEL: u32 = 4u32
+// same order as LOOKS
+const SKILLS: [[Skill; 2]; 18] = [
+    // explorer
+    [
+        Skill { name: "Lantern Flash", kind: CHILL, wait_ms: 9000u32, reach: 160.0, ms: 2000u32 },
+        Skill { name: "Second Wind", kind: HEAL, wait_ms: 20000u32, power: 25u32 },
+    ],
+    // moss_scout
+    [
+        Skill { name: "Shadow Step", kind: DASH, wait_ms: 6000u32, power: 100u32, reach: 150.0 },
+        Skill { name: "Thorn Shot", kind: SHOT, wait_ms: 7000u32, power: 150u32 },
+    ],
+    // ember_blade
+    [
+        Skill { name: "Ember Sweep", kind: RING, wait_ms: 7000u32, power: 130u32, reach: 90.0 },
+        Skill { name: "Blood Fire", kind: RAGE, wait_ms: 14000u32, power: 40u32, ms: 4000u32 },
+    ],
+    // iron_delver
+    [
+        Skill { name: "Iron Wall", kind: GUARD, wait_ms: 10000u32, ms: 1500u32 },
+        Skill { name: "Ground Slam", kind: RING, wait_ms: 12000u32, power: 180u32, reach: 120.0 },
+    ],
+    // lantern_sage
+    [
+        Skill { name: "Violet Spark", kind: SHOT, wait_ms: 5000u32, power: 140u32 },
+        Skill { name: "Time Haze", kind: CHILL, wait_ms: 14000u32, reach: 220.0, ms: 4000u32 },
+    ],
+    // rose_blade
+    [
+        Skill { name: "Rose Lunge", kind: DASH, wait_ms: 7000u32, power: 140u32, reach: 120.0 },
+        Skill { name: "Petal Storm", kind: RING, wait_ms: 11000u32, power: 150u32, reach: 130.0 },
+    ],
+    // dawn_patron
+    [
+        Skill { name: "Dawn Light", kind: HEAL, wait_ms: 14000u32, power: 15u32 },
+        Skill { name: "Sun Halo", kind: GUARD, wait_ms: 14000u32, ms: 2000u32 },
+    ],
+    // pack_scout
+    [
+        Skill { name: "Quick Bolt", kind: SHOT, wait_ms: 6000u32, power: 160u32 },
+        Skill { name: "Trail Snack", kind: HEAL, wait_ms: 20000u32, power: 25u32 },
+    ],
+    // spark_runner
+    [
+        Skill { name: "Spark Dash", kind: DASH, wait_ms: 6000u32, power: 120u32, reach: 190.0 },
+        Skill { name: "Storm Rush", kind: RAGE, wait_ms: 14000u32, power: 30u32, ms: 5000u32 },
+    ],
+    // forge_smith
+    [
+        Skill { name: "Forge Smash", kind: RING, wait_ms: 9000u32, power: 170u32, reach: 80.0 },
+        Skill { name: "Molten Wave", kind: SHOT, wait_ms: 12000u32, power: 250u32 },
+    ],
+    // dusk_blade
+    [
+        Skill { name: "Heavy Night", kind: CHILL, wait_ms: 9000u32, reach: 140.0, ms: 2500u32 },
+        Skill { name: "Moon Cut", kind: DASH, wait_ms: 11000u32, power: 200u32, reach: 170.0 },
+    ],
+    // gold_fox
+    [
+        Skill { name: "Fox Fire", kind: SHOT, wait_ms: 7000u32, power: 70u32, shots: 3u32 },
+        Skill { name: "Golden Veil", kind: GUARD, wait_ms: 14000u32, ms: 2000u32 },
+    ],
+    // wind_rapier
+    [
+        Skill { name: "Gale Thrust", kind: DASH, wait_ms: 6500u32, power: 130u32, reach: 160.0 },
+        Skill { name: "Cyclone", kind: RING, wait_ms: 11000u32, power: 140u32, reach: 140.0 },
+    ],
+    // gold_captain
+    [
+        Skill { name: "Rally", kind: RAGE, wait_ms: 11000u32, power: 30u32, ms: 3000u32 },
+        Skill { name: "Spear of Dawn", kind: SHOT, wait_ms: 12000u32, power: 260u32 },
+    ],
+    // green_archmage
+    [
+        Skill { name: "Frost Ring", kind: CHILL, wait_ms: 10000u32, reach: 180.0, ms: 3000u32 },
+        Skill { name: "Star Fall", kind: RING, wait_ms: 13000u32, power: 170u32, reach: 170.0 },
+    ],
+    // axe_bulwark
+    [
+        Skill { name: "Stone Skin", kind: GUARD, wait_ms: 12000u32, ms: 2000u32 },
+        Skill { name: "Axe Whirl", kind: RING, wait_ms: 12000u32, power: 190u32, reach: 110.0 },
+    ],
+    // twin_blades
+    [
+        Skill { name: "Twin Fury", kind: RAGE, wait_ms: 12000u32, power: 40u32, ms: 3000u32 },
+        Skill { name: "Cross Cut", kind: DASH, wait_ms: 11000u32, power: 200u32, reach: 140.0 },
+    ],
+    // giant_sword
+    [
+        Skill { name: "Wide Cleave", kind: RING, wait_ms: 8000u32, power: 140u32, reach: 110.0 },
+        Skill { name: "Comet Leap", kind: DASH, wait_ms: 13000u32, power: 220u32, reach: 200.0 },
+    ],
+]
+
 // monsters, each written once. any dungeon may use any of them
 
 fn cave_slime() -> Monster {

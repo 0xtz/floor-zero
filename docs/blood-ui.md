@@ -114,7 +114,7 @@ The steps that are built are in `tasks/progress.md`, ticked when confirmed.
 - Below `NARROW_WIDTH` (980) the place name goes under the top bar and a toast takes its place; below `PHONE_WIDTH` (760, also in one media query in `style.css`) the buttons sit above the hotbar. Keep the HUD above y 170 and in the lowest 92 px, or it covers the hero at the north and south arch.
 - The profile button in the top right corner and its menu are HTML (`index.html`, filled by `account.js`), so blood keeps `PROFILE_PLACE` free there. The game waits while the menu is open. Hero sheet in it does the same as the `I` key (`TAPS_SHEET`). Log out saves the hero to the account first.
 - The settings window (`O` key or the profile menu) is Blood: `settings_panel`. It exists because a web page like `/settings` always ends full screen. `window.js` reads `read_surface_settings` after each step (volumes go to `audio.js`, a hero to save goes to `/api/stats`) and answers through `read_surface_settings_load`. The name can only be changed on `/settings`.
-- A new hero look goes into `LOOKS` (`content.blood`, also `LOOK_COUNT`), `AVATARS` (`account.js`) and `site/src/lib/avatars.ts`, in the same order. `node game/web/account.test.mjs` fails when they differ.
+- A new hero look goes into `LOOKS` and `SKILLS` (`content.blood`, also `LOOK_COUNT`), `HERO_COLORS` and `HERO_TALL` (`map.js`), `AVATARS` (`account.js`) and `site/src/lib/avatars.ts`, in the same order. `node game/web/account.test.mjs` fails when they differ.
 - The Heal, Guild, Dungeon and (in the dungeon) Town buttons exist only on a touch screen without a keyboard, which has no way to walk: `map.js` sends the `IS_TOUCH` bit with the held keys.
 - Every kill leaves one magic stone of the monster that died: `stone_value` in `content.blood` is its gold, `.map_stone.NAME` in `style.css` its color and size (without one it looks like the slime's). Rare drops next to it: purple crystal (1 in 40, kind 2, 25 gold) and rare fang (1 in 60 on non-boss kills, kind 3, worth 20× the monster's stone). New stones stop dropping once `MAX_FLOOR_STONES` (60) lie on the floor so `read_surface_tick` stays within `TICK_CAP` (512). Touching stones adds to `trip_stones`, which follows the same rule as `trip_xp`: kept in town, lost on death. The Guild buys them.
 - `deep_caves_kills` and `deep_caves_level` in `content.blood` set each floor's kill count and suggested level hint.
@@ -122,6 +122,18 @@ The steps that are built are in `tasks/progress.md`, ticked when confirmed.
 - A reload in the dungeon (`word 5 = 0`) puts the hero at the south door of the saved floor with saved HP, trip XP and stones (floor kills restart). A dying hero is saved with `word 5 = 1`, so a reload still wakes him in town.
 - `assets/heroes_map/NAME.jpg` is the hero from above: 4 columns, 3 rows (down, up, right). Left is the right row flipped.
 - `assets/heroes_map/NAME_1.jpg` is the same hero's action sheet: 4 columns, 4 rows (attack down, up, right, then hurt and 3 fall poses). Optional: without it the walk sheet is used.
+
+### Hero skills
+- `SKILLS` in `game/content.blood`, next to `LOOKS`: two for each hero, `V` from level 0 and `Z` from `SECOND_SKILL_LEVEL` (4). Seven kinds (DASH, RING, SHOT, GUARD, HEAL, RAGE, CHILL), all started by `cast` in `dungeon.blood`; no code is about a single hero. `use_skill` in `floor_zero_ui.blood` decides whether one may start.
+- Keys are held bits like X and C (`HOLDS_SKILL`, `HOLDS_SECOND_SKILL`). He aims the way he walks (8 ways), standing still the way he looks.
+- `skill_ms` is the wait of each key. It belongs to the key, not to the hero, so another hero does not end it. It goes on in town. It is not saved: every load sets `WHOLE_WAIT`, which becomes the whole wait of the hero's skill at the first moment of play, and again when the account answers with another hero.
+- `rush` moves a dash in steps of `DASH_STEP` with `feet_fit`, so it stops at walls and painted stones. `hit_by` in `Foe` has one bit for each dash or shot (`skill_bit`), so each hits a monster once. While `is_guarded` (GUARD or a dash) no hit lands.
+- A chilled monster gets half of the time in `move_foes`. `attack_now` is the attack with RAGE, use it for everything the hero does.
+- `end_skills` stops what is at work: on death, in town and on each new floor. A window or a pause only holds it.
+- In the hotbar the slots of V and Z fill up while they wait (`ready_part`, drawn again in `FILL_STEPS` steps). On a touch screen, or when the row would be too wide, they are two buttons at the right edge instead (`needs_skill_buttons`, `skill_buttons`).
+- `read_surface_tick` writes `TICK_HEADER` (25) numbers first, the last three are the time left of guard and rage and the pixels left of a dash. A chilled monster has 20 added to its state. A prop has 5 numbers.
+- The looks are in `style.css` (`.is_shot`, `.is_ring`, `.is_chill`, `.is_heal`, `.map_guard`, `.map_rage`, `.map_trail`) in the hero's two `HERO_COLORS`. With reduced motion they do not grow, rise, blink or flicker.
+- The simulated player uses them when `boss_wins` gets a `look`: a test checks that all heroes beat floor 10 within 2 levels of each other.
 
 ### Guild and shop
 - `SHOP` in `game/content.blood` is the whole list: name, kind, price, amount and how many the hero can have. Gear of one kind does not add up, `bonus` picks the best one owned.

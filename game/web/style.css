@@ -390,6 +390,9 @@ body {
 .map_crack,
 .map_prop,
 .map_slash,
+.map_guard,
+.map_rage,
+.map_trail,
 .map_hp,
 .map_foe,
 .map_hero {
@@ -522,6 +525,16 @@ body {
 
 .map_hero.is_safe {
   opacity: 0.75;
+}
+
+/* at half speed. the pale ring at its feet also shows while it warns */
+.map_foe.is_chilled:not(.is_hurt) {
+  filter: saturate(0.35) brightness(1.15) drop-shadow(0 0 4px #a9e4ff);
+}
+
+.map_shadow.is_chilled {
+  background: rgb(169 228 255 / 0.55);
+  box-shadow: 0 0 0 3px rgb(222 246 255 / 0.9);
 }
 
 /* the warning before a monster hits */
@@ -1045,6 +1058,130 @@ body {
   transform: rotate(var(--turn));
   clip-path: polygon(100% 50%, 82% 12%, 58% 0, 36% 20%, 12% 12%, 24% 38%, 0 50%, 24% 62%, 12% 88%, 36% 80%, 58% 100%, 82% 88%);
   background: linear-gradient(to right, #c23a1c, #f28c38 40%, var(--color_gold) 62%, #fff6d8 85%);
+}
+
+/* the seven kinds of hero skills, each with a shape of its own in the hero's --hero and --hero_light, see build in map.js */
+
+/* SHOT: a long spear of light */
+.map_prop.is_shot::before,
+.map_prop.is_shot::after {
+  content: '';
+  position: absolute;
+  left: -46px;
+  top: -40px;
+  width: 72px;
+  height: 24px;
+  transform-origin: 46px 50%;
+  transform: rotate(var(--turn));
+}
+
+.map_prop.is_shot::before {
+  clip-path: polygon(100% 50%, 72% 0, 78% 34%, 0 44%, 0 56%, 78% 66%, 72% 100%);
+  background: linear-gradient(to right, transparent, var(--hero) 45%, var(--hero_light) 75%, #fff);
+}
+
+.map_prop.is_shot::after {
+  top: -6px;
+  height: 10px;
+  transform: none;
+  left: -20px;
+  width: 40px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--hero_light) 45%, transparent);
+}
+
+/* RING: a wave of spikes that runs outward. CHILL: a frozen floor with a snowflake. both as wide as they reach */
+.map_prop.is_ring,
+.map_prop.is_chill {
+  width: calc(2 * var(--reach));
+  height: calc(2 * var(--reach));
+  margin: calc(-1 * var(--reach)) 0 0 calc(-1 * var(--reach));
+}
+
+.map_prop.is_ring::before,
+.map_prop.is_ring::after,
+.map_prop.is_chill::before,
+.map_prop.is_chill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  transform: scale(var(--grow));
+}
+
+.map_prop.is_ring::before {
+  background: repeating-conic-gradient(var(--hero_light) 0 5deg, var(--hero) 5deg 10deg, transparent 10deg 18deg);
+  mask: radial-gradient(closest-side, transparent 58%, #000 60%);
+}
+
+.map_prop.is_ring::after {
+  box-sizing: border-box;
+  border: 7px solid var(--hero_light);
+  box-shadow: inset 0 0 0 6px var(--hero);
+}
+
+.map_prop.is_chill::before {
+  box-sizing: border-box;
+  border: 4px dashed var(--hero_light);
+  background: radial-gradient(closest-side, rgb(222 246 255 / 0.55), color-mix(in srgb, var(--hero) 45%, transparent));
+}
+
+.map_prop.is_chill::after {
+  background:
+    linear-gradient(0deg, transparent 49%, #eafaff 49% 51%, transparent 51%),
+    linear-gradient(60deg, transparent 49%, #eafaff 49% 51%, transparent 51%),
+    linear-gradient(120deg, transparent 49%, #eafaff 49% 51%, transparent 51%);
+  mask: radial-gradient(closest-side, #000 70%, transparent 72%);
+}
+
+/* HEAL: three plus signs that rise */
+.map_prop.is_heal {
+  --plus: linear-gradient(var(--hero_light), var(--hero_light));
+  width: 64px;
+  height: 60px;
+  margin: -72px 0 0 -32px;
+  background:
+    var(--plus) 7px 20px / 6px 18px, var(--plus) 1px 26px / 18px 6px,
+    var(--plus) 29px 0 / 6px 18px, var(--plus) 23px 6px / 18px 6px,
+    var(--plus) 51px 24px / 6px 18px, var(--plus) 45px 30px / 18px 6px;
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 0 0 #10191c) drop-shadow(0 2px 0 #10191c) drop-shadow(0 0 5px var(--hero));
+}
+
+/* GUARD: a bubble around him */
+.map_guard {
+  width: 84px;
+  height: 92px;
+  margin: -80px 0 0 -42px;
+  box-sizing: border-box;
+  border: 4px solid var(--hero_light);
+  border-radius: 50%;
+  background:
+    radial-gradient(9px 6px at 24% 28%, #fff 60%, transparent 62%),
+    radial-gradient(closest-side, transparent 45%, color-mix(in srgb, var(--hero) 75%, transparent));
+  box-shadow: 0 0 0 3px var(--hero), 0 0 16px var(--hero_light);
+}
+
+/* RAGE: flames behind him */
+.map_rage {
+  width: 92px;
+  height: 104px;
+  margin: -94px 0 0 -46px;
+  clip-path: polygon(50% 0, 58% 22%, 70% 8%, 74% 32%, 88% 24%, 86% 48%, 100% 50%, 90% 78%, 74% 96%, 50% 100%, 26% 96%, 8% 80%, 0 54%, 14% 50%, 10% 28%, 26% 34%, 30% 14%, 42% 24%);
+  background: radial-gradient(60% 60% at 50% 70%, var(--hero_light), var(--hero) 70%);
+  opacity: 0.85;
+}
+
+/* DASH: lines from where he started */
+.map_trail {
+  height: 48px;
+  margin-top: -24px;
+  transform-origin: 0 50%;
+  background:
+    linear-gradient(to right, transparent, var(--hero)) 0 4px / 100% 6px,
+    linear-gradient(to right, transparent 20%, var(--hero_light)) 0 16px / 100% 12px,
+    linear-gradient(to right, transparent 10%, var(--hero)) 0 36px / 100% 7px;
+  background-repeat: no-repeat;
 }
 
 .map_slash {

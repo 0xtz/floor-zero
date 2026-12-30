@@ -192,7 +192,7 @@ export function make_music({ step_ms, chords, arp, bass, melody, drums }, rate) 
 }
 
 // what happened between two frames, as names of SOUNDS. a frame is
-// { floor, height, swing_ms, is_power, safe_ms, fall_ms, power_part, stones, explosions, bolts, chests, foes: [{ state, state_ms, hp }] }
+// { floor, height, swing_ms, is_power, safe_ms, fall_ms, power_part, stones, explosions, bolts, glows, chests, foes: [{ state, state_ms, hp }] }
 // the states of a foe are FOE_ in dungeon.blood
 const WINDUP = 2
 const REST = 3
@@ -210,6 +210,8 @@ export function find_sounds(old, now) {
   else if (now.safe_ms > old.safe_ms) names.add('hurt')
   if (now.explosions > old.explosions) names.add('explosion')
   if (now.bolts > old.bolts) names.add('swing')
+  // a guard, heal, rage or chill of the hero's skills. the others sound like a hit
+  if (now.glows > old.glows) names.add('power_ready')
   if (now.stones < old.stones || now.chests > old.chests) names.add('stone_pickup')
   // dead foes leave the list and new ones join at its end, so the others keep their order
   let i = 0

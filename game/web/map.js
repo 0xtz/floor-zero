@@ -31,6 +31,14 @@ const OTHER_BODY = { scale: 1.36, wide: 40, tall: 45 }
 // body of each hero in art pixels, so all of them stand 64 px tall on screen
 const HERO_PX = 64
 const HERO_TALL = { explorer: 47, moss_scout: 47, iron_delver: 50, ember_blade: 53, lantern_sage: 56, rose_blade: 50, dawn_patron: 44, pack_scout: 55, spark_runner: 46, forge_smith: 47, dusk_blade: 46, gold_fox: 45, wind_rapier: 45, gold_captain: 50, green_archmage: 43, axe_bulwark: 53, twin_blades: 43, giant_sword: 44 }
+// the two colors of each hero's skills, from the table in docs/art_style.md
+const HERO_COLORS = {
+  explorer: ['#f3c45d', '#fff0c0'], moss_scout: ['#3c8c5e', '#62d18c'], ember_blade: ['#d8572c', '#f39c5d'], iron_delver: ['#6d8394', '#d8e0e6'],
+  lantern_sage: ['#7e63a3', '#c7a9f3'], rose_blade: ['#e89bb0', '#f6d5df'], dawn_patron: ['#f3c45d', '#f6f2e8'], pack_scout: ['#d49a6a', '#c8b68e'],
+  spark_runner: ['#4caeb6', '#dce4ea'], forge_smith: ['#d86838', '#f5a65b'], dusk_blade: ['#7b5ca8', '#e8d8b8'], gold_fox: ['#c84858', '#f0b858'],
+  wind_rapier: ['#7fd89a', '#c8ced8'], gold_captain: ['#4888c8', '#f2c665'], green_archmage: ['#48a878', '#b8e8d0'], axe_bulwark: ['#d47438', '#9898a8'],
+  twin_blades: ['#3276b8', '#e8b848'], giant_sword: ['#d8a83c', '#f0b884'],
+}
 const SHADOW_WIDE = 44 // same as .map_shadow in style.css
 const WALK_POSE_PX = 15 // ground covered by each of the 4 leg poses, so the feet do not slide
 const STEP_PX = 60 // ground covered between two step sounds
@@ -49,7 +57,7 @@ const MOVES = {
 // same bits as HOLDS_ in floor_zero_ui.blood
 const SWING = 1
 // J and K for a right hand free of WASD, X and C for a left hand free of the arrows
-const ACTIONS = { KeyJ: SWING, KeyX: SWING, KeyK: 2, KeyC: 2, Space: 4, KeyF: 128 }
+const ACTIONS = { KeyJ: SWING, KeyX: SWING, KeyK: 2, KeyC: 2, Space: 4, KeyF: 128, KeyV: 32768, KeyZ: 65536 }
 // used once for each press, however long the key is down
 const USE = 2048
 const ESCAPE = 4096
@@ -80,9 +88,15 @@ const LEAP_HEIGHT = 34
 const STONE_FALL_MS = 500
 // from the landing spot to the crack, by the way the monster comes out: down, up (the boss, out of the floor), right, left
 const CRACK_AT = [[0, -CRACK_AWAY], [0, 0], [-CRACK_AWAY, 0], [CRACK_AWAY, 0]]
-const HEADER = 22 // numbers in read_surface_tick before the first monster
-// kinds of props in read_surface_tick, by number
-const PROPS = ['is_bomb', 'is_explosion', 'is_bolt', 'is_chest', 'is_chest is_open']
+const HEADER = 25 // numbers in read_surface_tick before the first monster
+// kinds of props in read_surface_tick, by number, and how many numbers each has
+const PROPS = ['is_bomb', 'is_explosion', 'is_bolt', 'is_chest', 'is_chest is_open', 'is_shot', 'is_ring', 'is_chill', 'is_heal']
+const SHOT = 5
+const HEAL = 8
+const PROP_SIZE = 5
+const FLASH_MS = 450
+const GUARD_ENDS_MS = 400
+const TRAIL_MS = 220
 // kinds of stones that are not a monster's own, 0 and 1 are the monster that dropped it
 const STONES = { 2: 'is_crystal', 3: 'is_fang' }
 const EXPLOSION_MS = 300
@@ -138,6 +152,10 @@ prompt.innerHTML = '<b>X</b>Open'
 const shadow = make(world, 'map_shadow')
 const hero = make(world, 'map_hero')
 const slash = make(world, 'map_slash')
+// what a skill does to the hero as long as it lasts, see draw_skills
+const guard = make(world, 'map_guard')
+const rage = make(world, 'map_rage')
+const trail = make(world, 'map_trail')
 const power = make(make(box, 'map_power'), 'map_power_fill')
 box.setAttribute('aria-hidden', 'true')
 box.hidden = true
@@ -166,6 +184,9 @@ let walked_px = 0
 let last_x = 0
 let last_y = 0
 let hidden_at = -Infinity
+// where the last dash began, and the clock when it was last seen going on
+let dash_from = null
+let dash_seen = -Infinity
 let floor = -1
 let fronts = []
 let last_ui_rev = -1
@@ -221,7 +242,10 @@ function build_room({ cols, tiles }, name) {
 function build(name) {
   hero_name = name
   painted = null
-  world.append(stairs, heal_spot, guild_spot, prompt, shadow, hero, slash)
+  world.append(stairs, heal_spot, guild_spot, prompt, shadow, trail, rage, hero, slash, guard)
+  const [color, light] = HERO_COLORS[name] ?? HERO_COLORS.explorer
+  world.style.setProperty('--hero', color)
+  world.style.setProperty('--hero_light', light)
   sheet = find_sheet('heroes_map', hero_name)
   action_sheet = catalog.heroes_map[`${hero_name}_1`]
   preload(sheet.file)
@@ -244,7 +268,8 @@ function draw_foe(i, now, [kind, x, y, way, state, state_ms, hp]) {
   const art = monsters[kind]
   if (!art) return
   if (foes[i].art !== art) { foes[i].art = art; paint(el, art, art.scale) }
-  const is_hurt = state >= 10
+  const is_hurt = state % 20 >= 10
+  const is_chilled = state >= 20
   const step = state % 10
   const is_emerging = step === EMERGE
   const is_cracking = is_emerging && state_ms < CRACK_MS
@@ -279,6 +304,8 @@ function draw_foe(i, now, [kind, x, y, way, state, state_ms, hp]) {
   el.style.zIndex = Math.round(y > last_y - 1 && y < last_y + 30 ? last_y - 1 : y)
   el.classList.toggle('is_hurt', is_hurt)
   el.classList.toggle('is_winding', step === WINDUP)
+  el.classList.toggle('is_chilled', is_chilled)
+  foe_shadow.classList.toggle('is_chilled', is_chilled)
   foe_shadow.style.transform = `translate(${x}px, ${y}px) scale(${art.wide * art.scale * 0.75 / SHADOW_WIDE * leap})`
   bar.style.transform = `translate(${x}px, ${y - art.tall * art.scale - 14}px)`
   bar.style.visibility = hp < 1 && step !== DYING ? '' : 'hidden'
@@ -297,8 +324,33 @@ function draw_crack(el, x, y, way, state_ms, leap) {
   el.style.setProperty('--fall', is_still ? 0.5 : state_ms % STONE_FALL_MS / STONE_FALL_MS)
 }
 
-// value is ms or a facing, see PROPS. style.css has the pictures
-function draw_prop(i, [kind, x, y, value]) {
+// time left of a guard and a rage, and the pixels a dash still goes. style.css has the pictures
+function draw_skills(now, x, y, height, guard_ms, rage_ms, dash) {
+  const is_still = reduced_motion.matches
+  guard.hidden = guard_ms === 0
+  guard.style.transform = `translate(${x}px, ${y - height}px)`
+  guard.style.zIndex = y + 1
+  // it blinks before it ends
+  guard.style.opacity = !is_still && guard_ms < GUARD_ENDS_MS && Math.floor(guard_ms / 70) % 2 === 0 ? 0.35 : 1
+  rage.hidden = rage_ms === 0
+  rage.style.transform = `translate(${x}px, ${y - height}px) scaleX(${!is_still && Math.floor(now / 110) % 2 ? -1 : 1})`
+  rage.style.zIndex = y - 1
+  if (dash > 0) {
+    // seen first after one step, so it starts where he stood a frame ago
+    dash_from ??= [last_x, last_y]
+    dash_seen = now
+    const [from_x, from_y] = dash_from
+    trail.style.width = `${Math.hypot(x - from_x, y - from_y)}px`
+    trail.style.transform = `translate(${from_x}px, ${from_y - 28}px) rotate(${Math.atan2(y - from_y, x - from_x)}rad)`
+    trail.style.zIndex = Math.round(Math.max(y, from_y)) - 1
+  } else dash_from = null
+  const gone = (now - dash_seen) / TRAIL_MS
+  trail.hidden = gone >= 1
+  trail.style.opacity = 1 - gone
+}
+
+// value is ms, a facing or the way of a shot, more its other half or how far it goes, see PROPS. style.css has the pictures
+function draw_prop(i, [kind, x, y, value, more]) {
   const el = props[i] ??= make(world, '')
   el.className = `map_prop ${PROPS[kind]}`
   el.style.transform = `translate(${x}px, ${y}px)`
@@ -309,11 +361,26 @@ function draw_prop(i, [kind, x, y, value]) {
   if (kind === 0) el.classList.toggle('is_lit', reduced_motion.matches ? value < 450 : Math.floor(5 * Math.log(1 + value / 300)) % 2 === 0)
   if (kind === 1) el.style.setProperty('--grow', reduced_motion.matches ? 1 : Math.min(1, 0.4 + part * 1.8))
   if (kind === 2) el.style.setProperty('--turn', `${SWING_ANGLE[value]}deg`)
+  if (kind === SHOT) el.style.setProperty('--turn', `${Math.atan2(more, value)}rad`)
+  if (kind <= SHOT) return
+  const flash = value / FLASH_MS
+  const is_still = reduced_motion.matches
+  el.style.opacity = 1 - flash ** 3
+  if (kind === HEAL) {
+    // it stays with him
+    el.style.transform = `translate(${Math.round(last_x)}px, ${Math.round(last_y) - (is_still ? 10 : flash * 30)}px)`
+    el.style.zIndex = Math.round(last_y) + 1
+    return
+  }
+  // these two lie on the floor, under everyone
+  el.style.zIndex = ''
+  el.style.setProperty('--reach', `${more}px`)
+  el.style.setProperty('--grow', is_still ? 1 : 1 - (1 - Math.min(1, flash * 1.6)) ** 2)
 }
 
 // `state` is what read_surface_tick writes, in the same order
 function draw(now, state, wants_to_walk) {
-  const [exact_x, exact_y, facing, height, swing_ms, is_power, safe_ms, stairs_x, stairs_y, stairs_state, next_floor, power_part, count, fall_ms, heal_x, heal_y, ui_rev, guild_x, guild_y, stone_count, prop_count, next_scene] = state
+  const [exact_x, exact_y, facing, height, swing_ms, is_power, safe_ms, stairs_x, stairs_y, stairs_state, next_floor, power_part, count, fall_ms, heal_x, heal_y, ui_rev, guild_x, guild_y, stone_count, prop_count, next_scene, guard_ms, rage_ms, dash] = state
   scene = next_scene
   const moved = Math.hypot(exact_x - last_x, exact_y - last_y)
   // against a wall he stands still
@@ -321,6 +388,8 @@ function draw(now, state, wants_to_walk) {
   const old_walked_px = walked_px
   walked_px = is_walking ? walked_px + moved : 0
   if (is_walking && height === 0 && Math.ceil(walked_px / STEP_PX) > Math.ceil(old_walked_px / STEP_PX)) play('step')
+  // before last_x changes: a dash begins there
+  draw_skills(now, Math.round(exact_x), Math.round(exact_y), height, guard_ms, rage_ms, dash)
   last_x = exact_x
   last_y = exact_y
   // whole pixels like the camera, or he trembles while it follows him
@@ -329,6 +398,8 @@ function draw(now, state, wants_to_walk) {
   if (next_floor !== floor) {
     floor = next_floor
     painted = null
+    trail.hidden = true
+    dash_seen = -Infinity
     const room_name = floor === 0 ? 'town' : game.map()
     build_room(game.room(), room_name)
     play_music(floor === 0 ? 'town' : room_name.endsWith('_boss') ? 'boss' : 'dungeon')
@@ -384,17 +455,17 @@ function draw(now, state, wants_to_walk) {
   for (const el of stones.splice(stone_count)) el.remove()
 
   const props_at = stones_at + stone_count * 3
-  for (let i = 0; i < prop_count; i++) draw_prop(i, state.slice(props_at + i * 4, props_at + 4 + i * 4))
+  for (let i = 0; i < prop_count; i++) draw_prop(i, state.slice(props_at + i * PROP_SIZE, props_at + (i + 1) * PROP_SIZE))
   for (const el of props.splice(prop_count)) el.remove()
 
   const count_props = kind => {
     let found = 0
-    for (let i = 0; i < prop_count; i++) if (state[props_at + i * 4] === kind) found++
+    for (let i = 0; i < prop_count; i++) if (state[props_at + i * PROP_SIZE] === kind) found++
     return found
   }
   const next_heard = {
     floor, height, swing_ms, is_power, safe_ms, fall_ms, power_part, stones: stone_count,
-    explosions: count_props(1), bolts: count_props(2), chests: count_props(4),
+    explosions: count_props(1), bolts: count_props(2), glows: count_props(7) + count_props(HEAL) + (guard_ms > 0) + (rage_ms > 0), chests: count_props(4),
     foes: Array.from({ length: count }, (_, i) => {
       const at = HEADER + i * 7
       return { state: state[at + 4] % 10, state_ms: state[at + 5], hp: state[at + 6] }
@@ -409,10 +480,12 @@ function draw(now, state, wants_to_walk) {
   let pose = is_walking || height > 0 ? (Math.floor(walked_px / WALK_POSE_PX) + 1) % 4 : 0
   let row = ROW[facing]
   const is_hurt = safe_ms > 400 && fall_ms === 0
-  const is_acting = action_sheet && (fall_ms > 0 || is_hurt || swing_ms < SWING_MS)
+  const is_acting = action_sheet && (fall_ms > 0 || is_hurt || dash > 0 || swing_ms < SWING_MS)
   if (is_acting) {
     if (fall_ms > 0) { row = 3; pose = 1 + Math.min(2, Math.floor(fall_ms / FALL_MS * 3)) }
     else if (is_hurt) { row = 3; pose = 0 }
+    // the sword stays stretched out while he rushes
+    else if (dash > 0) pose = 2
     else pose = Math.floor(swing_ms / SWING_MS * 4)
   }
   const shown = is_acting ? action_sheet : sheet
