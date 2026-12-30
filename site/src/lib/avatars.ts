@@ -189,6 +189,17 @@ export const AVATAR_OPTIONS: readonly AvatarOption[] = [
     glyph: 'D',
     sprite_src: '/game/art/heroes_map/axe_bulwark.png',
   },
+  {
+    id: 'twin_blades',
+    label: 'Vesh Ravenhart',
+    description: 'Long dark brown ponytail, blue and gold warrior gear, and twin curved blades at her hips. Strikes twice before you blink.',
+    gender: 'female',
+    bg: '#1e2434',
+    border: '#3276b8',
+    accent: '#e8b848',
+    glyph: 'V',
+    sprite_src: '/game/art/heroes_map/twin_blades.png',
+  },
 ] as const
 
 export const VALID_AVATAR_IDS = new Set(AVATAR_OPTIONS.map((item) => item.id))

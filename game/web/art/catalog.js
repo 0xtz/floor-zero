@@ -189,6 +189,18 @@ export default {
       "feet": 57,
       "rows": 4
     },
+    "twin_blades": {
+      "file": "heroes_map/twin_blades.png",
+      "cell": 64,
+      "feet": 58,
+      "rows": 3
+    },
+    "twin_blades_1": {
+      "file": "heroes_map/twin_blades_1.png",
+      "cell": 64,
+      "feet": 58,
+      "rows": 4
+    },
     "wind_rapier": {
       "file": "heroes_map/wind_rapier.png",
       "cell": 64,

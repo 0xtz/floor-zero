@@ -18,7 +18,7 @@ special items, X and C keys).
 - [ ] 33d. Hero descriptions on the settings page. Check: picking a hero shows its name and a short description. Skills of each hero come later
 - [ ] 33e. Save hero button and a wider settings page. Check: picking a hero only shows it, Save hero keeps it after a reload
 - [ ] 33f. Items on the hero sheet. Check: I opens the sheet, and under my gear I see each potion, bomb, key and tool with its number and key
-- [ ] 33g. Settings window in the game. Check: O or the corner menu opens it, full screen stays, I can change hero with Save hero, and sound, music and mute work
+- [ ] 33g. Settings window in the game. Check: O or the corner menu opens it, full screen stays, all heroes are shown, a click shows one big, Save hero keeps it, and sound, music and mute work
 
 ## Next, details in tasks/ideas.md
 - [ ] 34. Rare drops. Built, check: about 1 kill in 60 drops a glowing gold fang worth 20 of that monster's stones

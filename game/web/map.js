@@ -30,7 +30,7 @@ const BODIES = {
 const OTHER_BODY = { scale: 1.36, wide: 40, tall: 45 }
 // body of each hero in art pixels, so all of them stand 64 px tall on screen
 const HERO_PX = 64
-const HERO_TALL = { explorer: 47, moss_scout: 47, iron_delver: 50, ember_blade: 53, lantern_sage: 56, rose_blade: 50, dawn_patron: 44, pack_scout: 55, spark_runner: 46, forge_smith: 47, dusk_blade: 46, gold_fox: 45, wind_rapier: 45, gold_captain: 50, green_archmage: 43, axe_bulwark: 53 }
+const HERO_TALL = { explorer: 47, moss_scout: 47, iron_delver: 50, ember_blade: 53, lantern_sage: 56, rose_blade: 50, dawn_patron: 44, pack_scout: 55, spark_runner: 46, forge_smith: 47, dusk_blade: 46, gold_fox: 45, wind_rapier: 45, gold_captain: 50, green_archmage: 43, axe_bulwark: 53, twin_blades: 43 }
 const SHADOW_WIDE = 44 // same as .map_shadow in style.css
 const WALK_POSE_PX = 15 // ground covered by each of the 4 leg poses, so the feet do not slide
 const STEP_PX = 60 // ground covered between two step sounds

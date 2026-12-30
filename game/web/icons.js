@@ -1,4 +1,4 @@
-// draws the pictures inside the slots blood reserves: items (ICON_SLOTS + place in SHOP) and heroes (LOOK_SLOTS + place in LOOKS)
+// draws the pictures inside the slots blood reserves: items (ICON_SLOTS + place in SHOP) and heroes (LOOK_SLOTS and BIG_LOOK_SLOTS + place in LOOKS)
 import { AVATARS } from './account.js'
 import catalog from './art/catalog.js'
 
@@ -9,9 +9,10 @@ const pictures = Object.values(catalog.items ?? {}).flatMap(({ file, rows }) =>
   Array.from({ length: COLUMNS * rows }, (_, i) => ({ file, rows, col: i % COLUMNS, row: Math.floor(i / COLUMNS) })))
 // the first cell of the walking sheet, he looks at the player
 const FIRST_LOOK_SLOT = 200
+const FIRST_BIG_LOOK_SLOT = 300
 Object.keys(AVATARS).forEach((id, i) => {
   const sheet = catalog.heroes_map[id]
-  if (sheet) pictures[FIRST_LOOK_SLOT - FIRST_SLOT + i] = { file: sheet.file, rows: sheet.rows, col: 0, row: 0 }
+  if (sheet) pictures[FIRST_LOOK_SLOT - FIRST_SLOT + i] = pictures[FIRST_BIG_LOOK_SLOT - FIRST_SLOT + i] = { file: sheet.file, rows: sheet.rows, col: 0, row: 0 }
 })
 const icons = []
 
