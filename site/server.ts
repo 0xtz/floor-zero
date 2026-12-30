@@ -1,0 +1,390 @@
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+
+interface SiteApp {
+  fetch: (request: Request) => Response | Promise<Response>
+}
+
+interface StaticAsset {
+  raw: Uint8Array
+  gzip: Uint8Array | null
+  content_type: string
+  cache_control: string
+  etag: string
+  gzip_etag: string | null
+  compressible: boolean
+}
+
+const MIME_TYPES: Record<string, string> = {
+  '.css': 'text/css; charset=utf-8',
+  '.html': 'text/html; charset=utf-8',
+  '.ico': 'image/x-icon',
+  '.jpeg': 'image/jpeg',
+  '.jpg': 'image/jpeg',
+  '.js': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.txt': 'text/plain; charset=utf-8',
+  '.wasm': 'application/wasm',
+  '.webp': 'image/webp',
+  '.wgsl': 'text/plain; charset=utf-8',
+  '.woff2': 'font/woff2',
+}
+
+const COMPRESSIBLE_EXTS = new Set([
+  '.css',
+  '.html',
+  '.js',
+  '.json',
+  '.mjs',
+  '.svg',
+  '.txt',
+  '.wasm',
+  '.wgsl',
+])
+
+const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable'
+const NO_CACHE = 'no-cache'
+const SHUTDOWN_TIMEOUT_MS = 9_000
+
+function content_type_for(file_path: string): string {
+  const ext = path.extname(file_path).toLowerCase()
+  return MIME_TYPES[ext] ?? 'application/octet-stream'
+}
+
+function is_compressible(file_path: string): boolean {
+  const ext = path.extname(file_path).toLowerCase()
+  return COMPRESSIBLE_EXTS.has(ext)
+}
+
+function cache_control_for(url_path: string): string {
+  if (url_path.startsWith('/assets/')) {
+    return IMMUTABLE_CACHE
+  }
+  return NO_CACHE
+}
+
+function hash_bytes(bytes: Uint8Array): string {
+  return crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 16)
+}
+
+// load dist/client once at startup and pre-compress text and wasm files
+function load_static_assets(client_dir: string): Map<string, StaticAsset> {
+  const assets = new Map<string, StaticAsset>()
+  const real_root = fs.realpathSync(client_dir)
+
+  function walk(dir: string, url_prefix: string): void {
+    const entries = fs.readdirSync(dir, { withFileTypes: true })
+    for (const entry of entries) {
+      // never expose dot files or dot directories
+      if (entry.name.startsWith('.')) {
+        continue
+      }
+      const full_path = path.join(dir, entry.name)
+      const real_path = fs.realpathSync(full_path)
+      if (real_path !== real_root && !real_path.startsWith(real_root + path.sep)) {
+        continue
+      }
+      const url_path = `${url_prefix}/${entry.name}`
+      const stat = fs.statSync(real_path)
+      if (stat.isDirectory()) {
+        walk(real_path, url_path)
+        continue
+      }
+      if (!stat.isFile()) {
+        continue
+      }
+
+      const raw = new Uint8Array(fs.readFileSync(real_path))
+      const compressible = is_compressible(real_path)
+      let gzip: Uint8Array | null = null
+      if (compressible) {
+        const compressed = Bun.gzipSync(raw, { level: 6 })
+        if (compressed.byteLength < raw.byteLength) {
+          gzip = compressed
+        }
+      }
+      const digest = hash_bytes(raw)
+
+      assets.set(url_path, {
+        raw,
+        gzip,
+        content_type: content_type_for(real_path),
+        cache_control: cache_control_for(url_path),
+        etag: `"${digest}"`,
+        gzip_etag: gzip ? `"${digest}-gzip"` : null,
+        compressible,
+      })
+    }
+  }
+
+  walk(real_root, '')
+  return assets
+}
+
+// extract raw pathname before WHATWG URL normalization can collapse .. or \
+function extract_raw_pathname(raw_url: string): string {
+  const scheme_end = raw_url.indexOf('://')
+  const path_start =
+    scheme_end === -1 ? 0 : raw_url.indexOf('/', scheme_end + 3)
+  if (path_start === -1) {
+    return '/'
+  }
+  let path_end = raw_url.length
+  const query_index = raw_url.indexOf('?', path_start)
+  if (query_index !== -1 && query_index < path_end) {
+    path_end = query_index
+  }
+  const hash_index = raw_url.indexOf('#', path_start)
+  if (hash_index !== -1 && hash_index < path_end) {
+    path_end = hash_index
+  }
+  return raw_url.slice(path_start, path_end) || '/'
+}
+
+type PathCheck =
+  | { ok: true; pathname: string }
+  | { ok: false; status: 400 | 404 }
+
+// decode and validate request path; refuse bad encodings, NUL, traversal, backslashes, %2f, and dot files
+export function check_request_path(raw_url: string, real_root: string): PathCheck {
+  const raw_path = extract_raw_pathname(raw_url)
+  const lower_raw = raw_path.toLowerCase()
+
+  if (lower_raw.includes('%00') || raw_path.includes('\0')) {
+    return { ok: false, status: 400 }
+  }
+  if (
+    raw_path.includes('\\') ||
+    lower_raw.includes('%5c') ||
+    lower_raw.includes('%2f')
+  ) {
+    return { ok: false, status: 404 }
+  }
+
+  let decoded: string
+  try {
+    decoded = decodeURIComponent(raw_path)
+  } catch {
+    return { ok: false, status: 400 }
+  }
+
+  if (decoded.includes('\0')) {
+    return { ok: false, status: 400 }
+  }
+  if (decoded.includes('\\')) {
+    return { ok: false, status: 404 }
+  }
+
+  for (const segment of decoded.split('/')) {
+    if (segment === '.' || segment === '..' || segment.startsWith('.')) {
+      return { ok: false, status: 404 }
+    }
+  }
+
+  const resolved = path.resolve(real_root, '.' + decoded)
+  if (resolved !== real_root && !resolved.startsWith(real_root + path.sep)) {
+    return { ok: false, status: 404 }
+  }
+
+  return { ok: true, pathname: decoded }
+}
+
+function accepts_gzip(header: string | null): boolean {
+  if (!header) {
+    return false
+  }
+  for (const part of header.split(',')) {
+    const pieces = part.trim().split(';')
+    const coding = pieces[0]?.trim().toLowerCase()
+    if (coding !== 'gzip') {
+      continue
+    }
+    let q = 1
+    for (let i = 1; i < pieces.length; i += 1) {
+      const param = pieces[i]?.trim().toLowerCase() ?? ''
+      if (param.startsWith('q=')) {
+        const parsed = Number(param.slice(2))
+        if (!Number.isNaN(parsed)) {
+          q = parsed
+        }
+      }
+    }
+    return q > 0
+  }
+  return false
+}
+
+function etag_matches(header: string | null, etag: string): boolean {
+  if (!header) {
+    return false
+  }
+  const trimmed = header.trim()
+  if (trimmed === '*') {
+    return true
+  }
+  for (const part of trimmed.split(',')) {
+    let candidate = part.trim()
+    if (candidate.startsWith('W/')) {
+      candidate = candidate.slice(2)
+    }
+    if (candidate === etag) {
+      return true
+    }
+  }
+  return false
+}
+
+function serve_static(request: Request, asset: StaticAsset): Response {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response('Method Not Allowed', {
+      status: 405,
+      headers: { allow: 'GET, HEAD' },
+    })
+  }
+
+  const use_gzip = asset.gzip !== null && accepts_gzip(request.headers.get('accept-encoding'))
+  const body = use_gzip ? asset.gzip! : asset.raw
+  const etag = use_gzip && asset.gzip_etag ? asset.gzip_etag : asset.etag
+
+  const headers = new Headers({
+    'cache-control': asset.cache_control,
+    'content-type': asset.content_type,
+    etag,
+  })
+  if (asset.compressible) {
+    headers.set('vary', 'Accept-Encoding')
+  }
+  if (use_gzip) {
+    headers.set('content-encoding', 'gzip')
+  }
+
+  if (etag_matches(request.headers.get('if-none-match'), etag)) {
+    return new Response(null, { status: 304, headers })
+  }
+
+  headers.set('content-length', String(body.byteLength))
+  if (request.method === 'HEAD') {
+    return new Response(null, { status: 200, headers })
+  }
+  return new Response(body, { status: 200, headers })
+}
+
+export async function start_server(options?: {
+  port?: number
+  client_dir?: string
+  site_app?: SiteApp
+}) {
+  const client_dir = options?.client_dir ?? path.resolve(import.meta.dir, 'dist', 'client')
+  const real_root = fs.realpathSync(client_dir)
+  const assets = load_static_assets(real_root)
+
+  const site_app: SiteApp =
+    options?.site_app ??
+    ((await import('./dist/server/server.js')).default as SiteApp)
+
+  const raw_port = process.env.PORT
+  const port =
+    options?.port !== undefined
+      ? options.port
+      : raw_port !== undefined && raw_port !== ''
+        ? Number(raw_port)
+        : 8080
+
+  const server = Bun.serve({
+    port,
+    fetch(request) {
+      const path_check = check_request_path(request.url, real_root)
+      if (!path_check.ok) {
+        return new Response(path_check.status === 400 ? 'Bad Request' : 'Not Found', {
+          status: path_check.status,
+        })
+      }
+
+      const { pathname } = path_check
+
+      if (pathname === '/health') {
+        if (request.method !== 'GET' && request.method !== 'HEAD') {
+          return new Response('Method Not Allowed', {
+            status: 405,
+            headers: { allow: 'GET, HEAD' },
+          })
+        }
+        const headers = {
+          'cache-control': 'no-store',
+          'content-type': 'text/plain; charset=utf-8',
+        }
+        return new Response(request.method === 'HEAD' ? null : 'ok\n', {
+          status: 200,
+          headers,
+        })
+      }
+
+      if (pathname === '/game') {
+        if (request.method !== 'GET' && request.method !== 'HEAD') {
+          return new Response('Method Not Allowed', {
+            status: 405,
+            headers: { allow: 'GET, HEAD' },
+          })
+        }
+        return new Response(null, {
+          status: 302,
+          headers: { location: '/game/' },
+        })
+      }
+
+      const lookup_path = pathname === '/game/' ? '/game/index.html' : pathname
+      const asset = assets.get(lookup_path)
+      if (asset) {
+        return serve_static(request, asset)
+      }
+
+      return site_app.fetch(request)
+    },
+  })
+
+  return server
+}
+
+async function close_pg_pool_if_open(): Promise<void> {
+  const global_state = globalThis as {
+    __floor_zero_pg_pool?: { end: () => Promise<void> }
+  }
+  if (global_state.__floor_zero_pg_pool) {
+    await global_state.__floor_zero_pg_pool.end().catch(() => {})
+  }
+}
+
+if (import.meta.main) {
+  const server = await start_server()
+  console.log(`listening on http://0.0.0.0:${server.port}`)
+
+  let shutting_down = false
+  const shutdown = (signal: string) => {
+    if (shutting_down) {
+      return
+    }
+    shutting_down = true
+    console.log(`received ${signal}, shutting down`)
+
+    const force_timer = setTimeout(() => {
+      server.stop(true)
+      process.exit(0)
+    }, SHUTDOWN_TIMEOUT_MS)
+    force_timer.unref()
+
+    void server
+      .stop(false)
+      .then(() => close_pg_pool_if_open())
+      .finally(() => {
+        clearTimeout(force_timer)
+        process.exit(0)
+      })
+  }
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'))
+  process.on('SIGINT', () => shutdown('SIGINT'))
+}

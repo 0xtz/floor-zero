@@ -29,3 +29,6 @@ One container runs the home page, the game, login and saves. Later the party roo
 - A second load of the game answers 304 for files that did not change
 - `/game/../server.js` and `/.env` answer 404, and no `.env` is inside the image
 - After changing one line in `map.js` and building again, a normal reload shows the change
+
+## Progress log
+- 2026-12-30: Added `site/server.ts`, `site/server.test.ts`, `Dockerfile`, `.dockerignore`, `start`/`test` scripts in `site/package.json`, `./run.sh online`, and updated `docs/outline.md`. Verified `bun run build`, `bun run typecheck`, `bun test server.test.ts`, Docker build (368MB, non-root `bun`, ~24MiB RAM), gzip/ETag/304, path safety, sign-up/sign-in and `/api/stats` against a throwaway Postgres, `map.js` reload cache busting, and `docker stop` (~0.2s, exit code 0).
