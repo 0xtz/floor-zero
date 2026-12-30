@@ -8,7 +8,7 @@ import { formatTrap } from './trap.js'
 import { update_stage } from './stage.js'
 import { update_map } from './map.js'
 import { update_icons } from './icons.js'
-import { AVATARS, createCloudSync } from './account.js'
+import { AVATARS, createCloudSync, toggle_fullscreen } from './account.js'
 import { change_settings, get_settings, play, watch_settings } from './audio.js'
 
 export { ABI_VERSION, HEADER_WORDS, MAX_EDIT_BYTES }
@@ -187,6 +187,10 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
   let lookId = LOOK_IDS[0]
   let lookState = LOOK_IDLE
   let hasAccount = false
+  let accountName = 'Guest'
+  let accountStatus = ''
+  // what the settings window can ask for, by its ASK_ number
+  const ASKS = [null, () => cloudSync.signOut(), () => location.assign('/login'), toggle_fullscreen, () => location.assign('/'), () => location.assign('/settings')]
   // host.js cannot draw again before its first step
   let hasStepped = false
   const percent = volume => Math.round(volume * 100)
@@ -197,11 +201,13 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
     const words = [LOOK_IDS.indexOf(lookId), lookState, hasAccount ? 1 : 0, percent(sound), percent(music), is_muted ? 1 : 0]
     new Uint32Array(e.memory.buffer, savePtr, words.length).set(words)
     if (!guard(() => e.read_surface_settings_load(handle, savePtr, words.length))) console.error('settings: refused', words)
+    const { written } = new TextEncoder().encodeInto(`${accountStatus}\n${accountName}`, new Uint8Array(e.memory.buffer, savePtr, SAVE_CAP * 4))
+    if (!guard(() => e.read_surface_account(handle, savePtr, written))) console.error('settings: refused account text')
     if (hasStepped) onSync?.()
   }
   function readSettings() {
     if (!(e.read_surface_settings(handle, savePtr, SAVE_CAP) >>> 0)) return
-    const [wanted, sound, music, muted] = new Uint32Array(e.memory.buffer, savePtr, 4)
+    const [wanted, sound, music, muted, asked] = new Uint32Array(e.memory.buffer, savePtr, 5)
     const now = get_settings()
     const is_sound_new = sound !== percent(now.sound)
     if (is_sound_new || music !== percent(now.music) || !!muted !== now.is_muted) {
@@ -209,6 +215,7 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
       if (is_sound_new) play('hit')
     }
     if (wanted && lookState !== LOOK_SAVING) void saveLook(LOOK_IDS[wanted - 1])
+    if (asked) void ASKS[asked]()
   }
   async function saveLook(id) {
     lookState = LOOK_SAVING
@@ -219,9 +226,14 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
   watch_settings(showSettings)
 
   const cloudSync = createCloudSync({
-    onProfile: ({ signed_in, avatar_id }) => {
+    onProfile: ({ signed_in, user_name, avatar_id }) => {
+      accountName = user_name
       hasAccount = signed_in
       lookId = avatar_id
+      showSettings()
+    },
+    onStatus: text => {
+      accountStatus = text
       showSettings()
     },
     onRemoteSave: applyWords,

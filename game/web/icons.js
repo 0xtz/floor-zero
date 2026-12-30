@@ -14,6 +14,9 @@ Object.keys(AVATARS).forEach((id, i) => {
   const sheet = catalog.heroes_map[id]
   if (sheet) pictures[FIRST_LOOK_SLOT - FIRST_SLOT + i] = pictures[FIRST_BIG_LOOK_SLOT - FIRST_SLOT + i] = { file: sheet.file, rows: sheet.rows, col: 0, row: 0 }
 })
+// a hero leaves about a tenth of his cell empty: cut most of it off, the feet stay near the bottom edge
+const LOOK_ZOOM = 1.1
+const LOOK_TOP = 0.075
 const icons = []
 
 export function update_icons(surfaces) {
@@ -22,6 +25,11 @@ export function update_icons(surfaces) {
     const picture = pictures[slotId - FIRST_SLOT]
     if (!picture || !visible) continue
     const { file, rows, col, row } = picture
+    const is_look = slotId >= FIRST_LOOK_SLOT
+    const cell_w = is_look ? h * LOOK_ZOOM : w
+    const cell_h = is_look ? cell_w : h
+    const left = is_look ? (w - cell_w) / 2 : 0
+    const top = is_look ? -LOOK_TOP * cell_h : 0
     const el = icons[slotId - FIRST_SLOT] ??= document.createElement('div')
     el.className = 'item_icon'
     el.setAttribute('aria-hidden', 'true')
@@ -31,9 +39,9 @@ export function update_icons(surfaces) {
       width: `${w}px`,
       height: `${h}px`,
       backgroundImage: `url('./art/${file}')`,
-      backgroundSize: `${COLUMNS * w}px ${rows * h}px`,
-      imageRendering: slotId >= FIRST_LOOK_SLOT ? 'pixelated' : '',
-      backgroundPosition: `${-col * w}px ${-row * h}px`,
+      backgroundSize: `${COLUMNS * cell_w}px ${rows * cell_h}px`,
+      imageRendering: is_look ? 'pixelated' : '',
+      backgroundPosition: `${left - col * cell_w}px ${top - row * cell_h}px`,
       // cut at the edge of the scrolling list. outside a list there is no clip, its size is 0
       clipPath: clip_h ? `inset(${Math.max(0, clip_y - y)}px 0 ${Math.max(0, y + h - clip_y - clip_h)}px)` : '',
     })

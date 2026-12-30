@@ -27,7 +27,10 @@ export const AVATARS = {
 
 const by_id = id => document.getElementById(id)
 
+let on_status_text = () => {} // the settings window shows it too
+
 function show_status(text, is_error = false) {
+  on_status_text(text)
   by_id('profile_status').textContent = text
   by_id('profile_status').classList.toggle('is_error', is_error)
 }
@@ -73,7 +76,14 @@ function ask_hero_choice({ local_words, remote_words }) {
   })
 }
 
-export function createCloudSync({ onRemoteSave, onFreshHero, getLocalWords, onProfile }) {
+export function toggle_fullscreen() {
+  if (document.fullscreenElement) return document.exitFullscreen()
+  // Esc closes a window of the game first, holding it leaves full screen. only some browsers can do this
+  return document.documentElement.requestFullscreen().then(() => navigator.keyboard?.lock?.(['Escape'])).catch(error => console.error('account:fullscreen', error))
+}
+
+export function createCloudSync({ onStatus, onRemoteSave, onFreshHero, getLocalWords, onProfile }) {
+  on_status_text = onStatus
   const runner = create_sync_runner({
     valid_avatars: AVATARS,
     get_local_words: getLocalWords,
@@ -118,9 +128,7 @@ export function createCloudSync({ onRemoteSave, onFreshHero, getLocalWords, onPr
   }
   by_id('profile_fullscreen').onclick = () => {
     by_id('profile_menu').hidePopover()
-    if (document.fullscreenElement) document.exitFullscreen()
-    // Esc closes a window of the game first, holding it leaves full screen. only some browsers can do this
-    else document.documentElement.requestFullscreen().then(() => navigator.keyboard?.lock?.(['Escape'])).catch(error => console.error('account:fullscreen', error))
+    void toggle_fullscreen()
   }
   by_id('profile_sign_out').onclick = sign_out
 
@@ -129,6 +137,7 @@ export function createCloudSync({ onRemoteSave, onFreshHero, getLocalWords, onPr
   void runner.boot()
 
   return {
+    signOut: sign_out,
     getAvatarId: () => runner.get_avatar_id(),
     saveAvatar: id => runner.save_avatar(id),
     isWaiting: () => runner.is_waiting(),
