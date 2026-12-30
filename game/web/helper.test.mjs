@@ -1,6 +1,6 @@
-// a helper follows a hero who walks around at random: 200 walks of 60 seconds on each of the 10 floors, in the real game.
+// helpers follow a hero who walks around and fights at random: 200 walks of 60 seconds on each of the 10 floors, in the real game.
 // run: node game/web/helper.test.mjs [GAME.wasm]   (default: surface.wasm next to this file)
-//      add --where to list where he had to appear beside the hero
+//      add --where to list where one had to appear beside the hero
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
@@ -20,7 +20,12 @@ const KEY = { swing: 1, power: 2, jump: 4, potion: 8, big_potion: 16, v: 32768, 
 const HEADER = 25, FOE = 7, STONE = 3, PROP = 5, HELPER = 8
 const TILE = 48, FEET_HALF = 15, FEET_DEPTH = 14
 const IN_TOWN = 3
+const DASH_PX = 640 // a second
 const WALK_LOOKS = [1, 5, 8, 12] // moss_scout, rose_blade, spark_runner, wind_rapier: V is a dash
+// who comes along, places in LOOKS. every 10th walk ember_blade, who has no role: then the same game also runs without him
+const NO_ROLE = [2]
+const FIGHTERS = [[1], [3, 1], [15, 8, 12]] // moss_scout; iron_delver, moss_scout; axe_bulwark, spark_runner, wind_rapier
+const DOES = { walk: 1, guard: 2, dash: 4, down: 8 }
 const LAST_FLOOR = 10
 const OUT_WORDS = 1024
 
@@ -35,13 +40,13 @@ function make_random(seed) {
   return { below: n => Math.floor(next() * n), chance: part => next() < part }
 }
 
-function open_game(module, helpers) {
+function open_game(module, helpers, level = 0) {
   const { exports: e } = new WebAssembly.Instance(module, {})
   e.__wasm_call_ctors?.()
   const handle = e.open_surface(1280, 720, 1)
   const ptr = e.blood_alloc(8192, 16) >>> 0
   const write = words => new Uint32Array(e.memory.buffer, ptr, words.length).set(words)
-  for (const look of helpers) assert(e.read_surface_helper(handle, look), 'the helper was refused')
+  for (const look of helpers) assert(e.read_surface_helper(handle, look, level), 'the helper was refused')
   return {
     load(words, look) {
       write(words)
@@ -58,7 +63,7 @@ function open_game(module, helpers) {
 const helpers_at = view => HEADER + view[12] * FOE + view[19] * STONE + view[20] * PROP
 const find_helpers = view => {
   const list = []
-  for (let at = helpers_at(view); at < view.length; at += HELPER) list.push({ x: view[at], y: view[at + 1], look: view[at + 3], hp: view[at + 5], is_walking: view[at + 6] === 1 })
+  for (let at = helpers_at(view); at < view.length; at += HELPER) list.push({ x: view[at], y: view[at + 1], look: view[at + 3], hp: view[at + 5], does: view[at + 6] })
   return list
 }
 const is_wall = (room, x, y) => room[Math.floor(y / TILE)]?.[Math.floor(x / TILE)] !== '.'
@@ -93,14 +98,16 @@ const way = far => Math.abs(far) < 6 ? 0 : Math.sign(far)
 function walk(module, seed, floor, seen) {
   const random = make_random(seed * 100 + floor)
   const look = WALK_LOOKS[random.below(WALK_LOOKS.length)]
-  const game = open_game(module, [1])
-  const alone = seed % 10 === 0 ? open_game(module, []) : null
   const words = make_save(random, floor)
+  const has_role = seed % 10 !== 0
+  const looks = has_role ? FIGHTERS[seed % FIGHTERS.length] : NO_ROLE
+  const game = open_game(module, looks, words[1])
+  const alone = has_role ? null : open_game(module, [])
   const start = () => { game.load(words, look); alone?.load(words, look) }
   start()
-  // the fastest a helper can walk: Quick Feet, and 20% more when he is far away
-  const most_px = ms => (160 + (3 + words[1]) * 5) * 0.65 * 1.2 * 1.2 * ms / 1000 + 0.6
-  let view = null, room = null, goal = {}, left = 0, keys = 0, ms = 16, far_ms = 0, appeared = 0, blocked = 0
+  // the fastest a helper can walk: Quick Feet, 20% more when he is far away, and 20% more for a scout
+  const most_px = ms => (160 + (3 + words[1]) * 5) * 0.65 * 1.2 * 1.2 * (has_role ? 1.2 : 1) * ms / 1000 + 0.6
+  let view = null, room = null, goal = {}, left = 0, keys = 0, ms = 16, far_ms = [0, 0, 0], appeared = 0, blocked = 0
   for (let time = 0; time < WALK_MS; time += ms) {
     if (view && left <= 0) {
       left = 150 + random.below(2500)
@@ -127,34 +134,54 @@ function walk(module, seed, floor, seen) {
       start()
       view = null
       goal = {}
-      far_ms = 0
+      far_ms = [0, 0, 0]
       continue
     }
-    const [he, ...others] = find_helpers(next)
-    assert(he && others.length === 0 && he.look === 1 && he.hp === 1, `${where}: not one whole helper`)
+    const now = find_helpers(next)
+    assert.deepEqual(now.map(he => he.look), looks, `${where}: not the helpers who came along`)
     const is_new_floor = !view || view[10] !== next[10]
+    const olds = is_new_floor ? [] : find_helpers(view)
     if (is_new_floor) {
       room = game.room()
       seen.floors += view !== null
-      assert(Math.hypot(he.x - next[0], he.y - next[1]) < 60, `${where}: he did not come along`)
       left = 0
-    }
-    assert(feet_fit(room, he.x, he.y), `${where}: in a wall at ${he.x} ${he.y}`)
-    const far = Math.hypot(he.x - next[0], he.y - next[1])
-    far_ms = far > FAR_PX ? far_ms + ms : 0
-    assert(far_ms <= FAR_MS, `${where}: ${Math.round(far)} px away for ${far_ms} ms`)
-    seen.farthest = Math.max(seen.farthest, far)
-    if (!is_new_floor) {
-      const old = find_helpers(view)[0]
-      const moved = Math.hypot(he.x - old.x, he.y - old.y)
+    } else {
       seen.dashes += next[24] > view[24]
       seen.jumps += next[3] > 0 && view[3] === 0
       seen.hits += next[6] > view[6]
       blocked += (dx || dy) && next[0] === view[0] && next[1] === view[1] ? 1 : 0
+    }
+    seen['longest tick'] = Math.max(seen['longest tick'], next.length)
+    for (const [i, he] of now.entries()) {
+      const far = Math.hypot(he.x - next[0], he.y - next[1])
+      const old = olds[i]
+      const is_down = (he.does & DOES.down) > 0
+      assert(feet_fit(room, he.x, he.y), `${where}: helper ${i} in a wall at ${he.x} ${he.y}`)
+      assert.equal(is_down, he.hp === 0, `${where}: helper ${i} has ${he.hp} hp`)
+      if (is_new_floor) {
+        assert(far < 60, `${where}: helper ${i} did not come along`)
+        assert(!is_down, `${where}: helper ${i} did not get up`)
+      }
+      if (is_down) {
+        // he lies where he fell
+        far_ms[i] = 0
+        seen['helper falls'] += old && !(old.does & DOES.down)
+        if (old?.does & DOES.down) assert(he.x === old.x && he.y === old.y, `${where}: a fallen helper moved`)
+        continue
+      }
+      far_ms[i] = far > FAR_PX ? far_ms[i] + ms : 0
+      assert(far_ms[i] <= FAR_MS, `${where}: helper ${i} ${Math.round(far)} px away for ${far_ms[i]} ms`)
+      seen.farthest = Math.max(seen.farthest, far)
+      if (!old) continue
+      assert(!(old.does & DOES.down), `${where}: helper ${i} got up on the same floor`)
+      const moved = Math.hypot(he.x - old.x, he.y - old.y)
       seen.crossed += moved > 0 && far < 20 && Math.hypot(old.x - view[0], old.y - view[1]) >= 20
-      if (moved > most_px(ms)) {
+      seen['helper dashes'] += (he.does & DOES.dash) > (old.does & DOES.dash)
+      seen['helper guards'] += (he.does & DOES.guard) > (old.does & DOES.guard)
+      // a short dash can be over within one long moment
+      if (moved > (has_role ? DASH_PX * ms / 1000 : 0) + most_px(ms)) {
         appeared++
-        seen.places.push(`${where}: from ${Math.round(old.x)},${Math.round(old.y)} hero ${Math.round(next[0])},${Math.round(next[1])}`)
+        seen.places.push(`${where}: helper ${i} from ${Math.round(old.x)},${Math.round(old.y)} hero ${Math.round(next[0])},${Math.round(next[1])}`)
       }
     }
     view = next
@@ -167,7 +194,7 @@ function walk(module, seed, floor, seen) {
 if (!isMainThread) {
   const module = new WebAssembly.Module(readFileSync(workerData.file))
   for (const { seed, floor } of workerData.jobs) {
-    const seen = { compared: 0, homes: 0, floors: 0, farthest: 0, dashes: 0, jumps: 0, hits: 0, corners: 0, crossed: 0, appeared: 0, places: [] }
+    const seen = { compared: 0, homes: 0, floors: 0, farthest: 0, dashes: 0, jumps: 0, hits: 0, corners: 0, crossed: 0, 'helper falls': 0, 'helper dashes': 0, 'helper guards': 0, 'longest tick': 0, appeared: 0, places: [] }
     const needed = walk(module, seed, floor, seen)
     parentPort.postMessage({ floor, needed, seen })
   }
@@ -183,12 +210,12 @@ if (!isMainThread) {
     const worker = new Worker(fileURLToPath(import.meta.url), { workerData: { file, jobs: jobs.filter((_, i) => i % worker_count === n) } })
     worker.on('message', ({ floor, needed, seen }) => {
       done++
-      const row = table[floor] ??= { walks: 0, 'walks he appeared in': 0 }
+      const row = table[floor] ??= { walks: 0, 'walks one appeared in': 0 }
       row.walks++
-      row['walks he appeared in'] += needed
+      row['walks one appeared in'] += needed
       places.push(...seen.places)
       delete seen.places
-      for (const [name, count] of Object.entries(seen)) row[name] = name === 'farthest' ? Math.round(Math.max(row[name] ?? 0, count)) : (row[name] ?? 0) + count
+      for (const [name, count] of Object.entries(seen)) row[name] = name === 'farthest' || name === 'longest tick' ? Math.round(Math.max(row[name] ?? 0, count)) : (row[name] ?? 0) + count
     })
     worker.on('error', reject)
     worker.on('exit', resolve)
@@ -199,11 +226,11 @@ if (!isMainThread) {
   assert.equal(done, jobs.length)
   console.table(table)
   if (process.argv.includes('--where')) console.log(places.sort().join('\n'))
-  for (const name of ['compared', 'homes', 'floors', 'dashes', 'jumps', 'hits', 'corners', 'crossed']) {
+  for (const name of ['compared', 'homes', 'floors', 'dashes', 'jumps', 'hits', 'corners', 'crossed', 'helper falls', 'helper dashes', 'helper guards']) {
     assert(Object.values(table).some(row => row[name] > 0), `${name} never happened, so this run proves nothing about it`)
   }
   for (const [floor, row] of Object.entries(table)) {
-    assert(row['walks he appeared in'] < row.walks * MOST_APPEAR, `floor ${floor}: he had to appear in ${row['walks he appeared in']} of ${row.walks} walks`)
+    assert(row['walks one appeared in'] < row.walks * MOST_APPEAR, `floor ${floor}: a helper had to appear in ${row['walks one appeared in']} of ${row.walks} walks`)
   }
   console.log(`good: ${jobs.length} walks of ${WALK_MS / 1000} s in ${Math.round((performance.now() - started) / 1000)} s`)
 }

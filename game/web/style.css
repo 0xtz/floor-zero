@@ -567,12 +567,11 @@ body {
   background: #62d18c;
 }
 
-/* the helpers' faces, just under my own bars */
+/* the helpers' faces, just under my own bars. no z-index: an open window lies on top of them */
 .map_faces {
   position: absolute;
   left: 14px;
   top: 126px;
-  z-index: 2;
   display: flex;
   gap: 6px;
 }

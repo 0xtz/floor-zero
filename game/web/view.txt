@@ -4509,7 +4509,7 @@ test "a helper hits every 900 ms, the nearest monster within 350 pixels of me" {
             reach.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: ROOM_SPAWN_X - far }, state: FOE_REST })
             tick(mut reach, 0, 0, 0u32, 16u32)
         }
-        assert distance(reach.dungeon.fighters[1].hero, Walker { x: ROOM_SPAWN_X - far }) < 50.0 == (far < LEAD_REACH)
+        assert distance(reach.dungeon.fighters[1].hero, Walker { x: ROOM_SPAWN_X - far }) < 50.0 == (far < 350.0)
     }
     let two = with_helpers([IRON_DELVER], 0u32)
     two.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: ROOM_SPAWN_X + 250.0 } })
@@ -4628,6 +4628,19 @@ test "a shield uses GUARD when a monster winds up at him, a scout rushes at 70 t
             let damage = part_of(4u32, SKILLS[look.to_u64()][0].power)
             assert s.dungeon.foes[0].hp <= 9000u32 - damage && s.dungeon.fighters[1].dash == 0.0 && s.dungeon.fighters[ME].dash == 0.0
         }
+    }
+}
+
+test "a rush of a scout ends with my lead" {
+    for (lead_ms, will_hit) in [(20u32, false), (500u32, true)] {
+        let s = with_helpers([8u32], 0u32)
+        s.dungeon.fighters[1].hero = Walker {}
+        s.dungeon.fighters[ME].lead_ms = lead_ms
+        s.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: ROOM_SPAWN_X + 140.0 }, state: FOE_REST })
+        tick(mut s, 0, 0, 0u32, 10u32)
+        assert s.dungeon.fighters[1].dash > 0.0
+        for _ in 0u32..30u32 { tick(mut s, 0, 0, 0u32, 10u32) }
+        assert s.dungeon.fighters[1].dash == 0.0 && s.dungeon.foes[0].hp < 9000u32 == will_hit
     }
 }
 
