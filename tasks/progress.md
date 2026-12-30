@@ -57,6 +57,11 @@ special items, X and C keys).
 - [~] `017-two-browsers-walk` - Two browsers see each other walk on a test page
   - Owner: `Antigravity / Gemini Neon, medium`
   - Depends on: `008`
+  - Update: Built and merged, waits for the user's test. Parent fixed: the server took 9 seconds to stop with players connected
+  - Validation: 19 server tests, two pages in Chrome, checked again by the parent with the rules of 011. Phone and real server are open
+- [~] `018-party-room` - Friends join with a code, choose heroes, press Ready
+  - Owner: `Claude Opus 5.6, medium`
+  - Depends on: `017`
 - [!] `009-go-online`, `010-backup-and-undo` - Wait: Railway and the domain come later
 
 ## Audit work, 2026-12-30 (task files in tasks/)
