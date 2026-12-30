@@ -458,13 +458,12 @@ if (import.meta.main) {
     }, SHUTDOWN_TIMEOUT_MS)
     force_timer.unref()
 
+    // first the room: stopping the server waits until every socket is closed
+    active_test_room?.stop()
+    active_test_room = null
     void server
       .stop(false)
-      .then(() => {
-        active_test_room?.stop()
-        active_test_room = null
-        return close_pg_pool_if_open()
-      })
+      .then(() => close_pg_pool_if_open())
       .finally(() => {
         clearTimeout(force_timer)
         process.exit(0)
