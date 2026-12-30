@@ -97,6 +97,7 @@ The steps that are built are in `tasks/progress.md`, ticked when confirmed.
 - If the browser has no room for the copy, nothing is saved over the refused hero.
 - In the database `hero_save_history` has the words from before the first change of each hour, the newest 20 for each hero, written in the same transaction as the save. The table must exist before the site that writes it goes live, or every save to an account fails.
 - The exports are named `read_surface_save` / `read_surface_load` because the preview package only allows `read_surface_*` symbols.
+- Changed the code, but not the game? `node game/web/replay.test.mjs BEFORE.wasm` plays the same random keys in an older `surface.wasm` (copy it out of the repo first) and in the new one, and compares every number. It takes a few seconds, also prints what happened in the fights, and fails when something never happened. `--speed` measures the time per tick instead.
 - Tests: after `./run.sh build`, run `blood --db db test preview` inside `/home/tz/.local/blood/src/.blood/ui-preview`.
 
 ## Content and art
@@ -132,11 +133,18 @@ The steps that are built are in `tasks/progress.md`, ticked when confirmed.
 - `assets/heroes_map/NAME.jpg` is the hero from above: 4 columns, 3 rows (down, up, right). Left is the right row flipped.
 - `assets/heroes_map/NAME_1.jpg` is the same hero's action sheet: 4 columns, 4 rows (attack down, up, right, then hurt and 3 fall poses). Optional: without it the walk sheet is used.
 
+### Fighters
+- `Dungeon.fighters` holds one `Fighter` for each hero or helper, at most `MOST_FIGHTERS` (4). What belongs to one of them is there (place, waits, guard, rage, dash, `sight`...), what belongs to the floor is in `Dungeon`. There is only one today: `ME` (0) in `floor_zero_ui.blood`.
+- `who` in `swing`, `cast`, `rush`, `hurt` and `pick_up_stones`, and `owner` in a `Prop`, are places in that list. So taking one out of the middle breaks `owner`, `Foe.target` and the bits in `hit_by`.
+- `Foe.target` is who a monster is after. It keeps him while it sees him, else `find_target` takes the nearest one it can see, and with nobody in sight it follows the old one. A strike that began (`FOE_WINDUP`) stays on its target. A hit that wakes a monster makes the one who hit its target.
+- `move_foes` returns the attack that hit each fighter (0 = none). `move_props` takes the attack of each fighter and returns the kills of each.
+- `sight` is how far monsters see that fighter, so a lantern works for the one who carries it.
+
 ### Hero skills
 - `SKILLS` in `game/content.blood`, next to `LOOKS`: two for each hero, `V` from level 0 and `Z` from `SECOND_SKILL_LEVEL` (4). Seven kinds (DASH, RING, SHOT, GUARD, HEAL, RAGE, CHILL), all started by `cast` in `dungeon.blood`; no code is about a single hero. The hero picker shows them too; the site has its own copy of names and kinds, `HERO_SKILLS` in `site/src/lib/avatars.ts`, checked by `account.test.mjs`. `use_skill` in `floor_zero_ui.blood` decides whether one may start.
 - Keys are held bits like X and C (`HOLDS_SKILL`, `HOLDS_SECOND_SKILL`). He aims the way he walks (8 ways), standing still the way he looks.
 - `skill_ms` is the wait of each key. It belongs to the key, not to the hero, so another hero does not end it. It goes on in town. It is not saved: every load sets `WHOLE_WAIT`, which becomes the whole wait of the hero's skill at the first moment of play, and again when the account answers with another hero.
-- `rush` moves a dash in steps of `DASH_STEP` with `feet_fit`, so it stops at walls and painted stones. `hit_by` in `Foe` has one bit for each dash or shot (`skill_bit`), so each hits a monster once. While `is_guarded` (GUARD or a dash) no hit lands.
+- `rush` moves a dash in steps of `DASH_STEP` with `feet_fit`, so it stops at walls and painted stones. `hit_by` in `Foe` has one bit for each dash or shot (`skill_bit`), so each hits a monster once. Four fighters with 8 bits each use all 32: a fifth needs another way. While `is_guarded` (GUARD or a dash) no hit lands.
 - A chilled monster gets half of the time in `move_foes`. `attack_now` is the attack with RAGE, use it for everything the hero does.
 - `end_skills` stops what is at work: on death, in town and on each new floor. A window or a pause only holds it.
 - In the hotbar the slots of V and Z fill up while they wait (`ready_part`, drawn again in `FILL_STEPS` steps). On a touch screen, or when the row would be too wide, they are two buttons at the right edge instead (`needs_skill_buttons`, `skill_buttons`).
