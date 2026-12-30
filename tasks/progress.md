@@ -64,6 +64,8 @@ special items, X and C keys).
 - [~] `018-party-room` - Friends join with a code, choose heroes, press Ready
   - Owner: `Claude Opus 5.6, medium`
   - Depends on: `017`
+  - Update: Built and merged, waits for the user's test. It also fixed the Docker image, which did not start since 017
+  - Validation: 47 server tests, and by the parent in the final Docker image: two accounts in two Chrome profiles, 24 checks. Real phone, Safari, Firefox and two houses are open
 - [!] `009-go-online`, `010-backup-and-undo` - Wait: Railway and the domain come later
 
 ## Audit work, 2026-12-30 (task files in tasks/)
