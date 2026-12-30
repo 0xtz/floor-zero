@@ -1,1 +1,4 @@
 graphify-out/
+.env
+.env.local
+.env.*.local

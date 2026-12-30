@@ -183,19 +183,44 @@ body {
   color: var(--color_muted);
 }
 
-#error {
-  position: fixed;
-  left: 16px;
-  right: 16px;
-  bottom: 16px;
-  margin: 0;
-  padding: 10px 14px;
-  background: var(--color_inset);
-  border: 1px solid var(--color_error_border);
-  color: var(--color_error);
-  font-size: 13px;
+.error_dialog {
+  width: min(100% - 32px, 400px);
+  padding: 24px;
+  background: var(--color_panel);
+  border: 2px solid var(--color_copper);
+  color: var(--color_text);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.error_dialog::backdrop {
+  background: rgb(0 0 0 / 0.75);
+}
+
+.error_help {
+  margin: 14px 0 8px;
+}
+
+.error_detail {
+  margin: 0 0 20px;
+  color: var(--color_muted);
+  font-size: 12px;
   overflow-wrap: anywhere;
-  z-index: 10;
+}
+
+.error_button {
+  width: 100%;
+  padding: 12px;
+  background: var(--color_gold);
+  border: 0;
+  color: var(--color_bg);
+  font: 700 14px var(--font_display);
+  cursor: pointer;
+}
+
+.error_button:focus-visible {
+  outline: 2px solid var(--color_text);
+  outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -250,13 +275,15 @@ body {
 }
 
 .map_world,
-.map_tiles,
-.map_tile,
+.map_front,
 .map_shadow,
 .map_stairs,
 .map_heal,
 .map_guild,
+.map_prompt,
 .map_stone,
+.map_crack,
+.map_prop,
 .map_slash,
 .map_hp,
 .map_foe,
@@ -266,48 +293,18 @@ body {
   top: 0;
 }
 
-.map_tile {
-  width: 48px;
-  height: 48px;
-  box-sizing: border-box;
-}
-
-.map_tile.is_floor {
-  background:
-    radial-gradient(circle at 25% 30%, rgb(255 255 255 / 0.03) 0 4px, transparent 5px),
-    radial-gradient(circle at 75% 70%, rgb(0 0 0 / 0.14) 0 5px, transparent 6px),
-    #1f2c2b;
-  border: 1px solid #182322;
-}
-
-.map_tile.is_path {
-  background:
-    linear-gradient(90deg, transparent 22px, rgb(0 0 0 / 0.18) 22px 24px, transparent 24px),
-    linear-gradient(transparent 22px, rgb(0 0 0 / 0.18) 22px 24px, transparent 24px),
-    #352e25;
-  border: 1px solid #28221b;
-}
-
-.map_tile.is_wall {
-  background:
-    linear-gradient(180deg, rgb(255 255 255 / 0.06) 0 2px, transparent 2px),
-    #465e5b;
-}
-
-.map_tile.has_front {
-  background: linear-gradient(#465e5b 0 15px, #587470 15px 17px, #2a3c3a 17px 44px, #151f1e 44px);
-  box-shadow: 0 5px 8px rgb(0 0 0 / 0.42);
-}
-
-/* town plaza uses the hand-crafted pixel-art isekai starter town map */
-.map.is_town .map_world {
-  background: url('./art/maps/town.webp') center / 100% 100% no-repeat;
+/* the painting of the town or of this floor, set by map.js */
+.map_world,
+.map_front {
+  background: center / 100% 100% no-repeat;
   image-rendering: pixelated;
-  box-shadow: 0 0 60px rgb(0 0 0 / 0.85);
 }
 
-.map.is_town .map_tiles {
-  opacity: 0;
+/* parts of it that hide whoever is behind them */
+.map_front {
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
 .map_shadow {
@@ -351,40 +348,46 @@ body {
   background: #d9503c;
 }
 
+/* the painted arch in the north wall: dark while closed, lit when open */
 .map_stairs {
-  width: 44px;
-  height: 44px;
-  margin: -34px 0 0 -22px;
-  box-sizing: border-box;
-  border: 2px solid #354c4a;
-  background: #1a2727;
+  width: 96px;
+  height: 138px;
+  margin: -150px 0 0 -48px;
+  border-radius: 48px 48px 0 0;
 }
 
 .map_stairs.is_open {
-  border-color: #f3c45d;
-  background: repeating-linear-gradient(#c99658 0 5px, #4b371f 5px 10px);
-  box-shadow: 0 0 18px #f3c45d;
+  background: radial-gradient(ellipse at 50% 70%, rgb(243 196 93 / 0.75), rgb(243 196 93 / 0.28) 75%);
+  box-shadow: 0 0 30px rgb(243 196 93 / 0.7);
+}
+
+/* beside the arch, on the rock */
+.map_stairs.is_open::after,
+.map_heal.is_exit::after {
+  position: absolute;
+  left: 100%;
+  top: auto;
+  bottom: 52px;
+  margin-left: 24px;
+  transform: none;
+  padding: 1px 5px 2px;
+  background: rgb(16 24 25 / 0.82);
+  font: 700 10px var(--font_display);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
 }
 
 .map_stairs.is_open::after {
   content: 'DEEPER';
-  position: absolute;
-  left: 50%;
-  top: -17px;
-  transform: translateX(-50%);
   color: #f3c45d;
-  font: 700 9px var(--font_display);
-  letter-spacing: 0.06em;
-  white-space: nowrap;
-  text-shadow: 0 1px 2px #000;
 }
 
 /* town north landmark: subtle interactive marker over the stone archway */
 .map_stairs.is_gate {
   width: 68px;
   height: 36px;
-  margin: -22px 0 0 -34px;
-  border: 0;
+  /* the spot that counts is on the steps, the name is at the arch */
+  margin: -54px 0 0 -34px;
   border-radius: 50%;
   background: radial-gradient(ellipse, rgb(243 196 93 / 0.24), transparent 70%);
   box-shadow: none;
@@ -432,23 +435,21 @@ body {
   text-shadow: 0 2px 3px #000, 0 0 8px rgb(0 0 0 / 0.9);
 }
 
-/* dungeon south landmark: exit door back to town (always open) */
+/* the painted arch in the south wall already glows, it only needs its name */
 .map_heal.is_exit {
-  width: 60px;
-  height: 40px;
-  margin: -28px 0 0 -30px;
-  border-radius: 0;
-  border: 2px solid #62d18c;
-  background: radial-gradient(circle at 50% 45%, #1d3c30, #0c1614 75%);
-  box-shadow: 0 0 18px rgb(98 209 140 / 0.45);
+  width: 96px;
+  height: 90px;
+  margin: -78px 0 0 -48px;
+  background: none;
+  box-shadow: none;
   animation: none;
 }
 
 .map_heal.is_exit::after {
-  content: 'EXIT TO TOWN';
-  top: -17px;
+  content: 'EXIT';
+  /* high beside the arch, so the hotbar never reaches it */
+  bottom: 100px;
   color: #62d18c;
-  font-size: 9px;
 }
 
 /* town east landmark: subtle interactive marker in front of the guild stall */
@@ -465,7 +466,7 @@ body {
 
 /* a dark backing keeps the town labels readable over the painting */
 .map_stairs.is_gate::after,
-.map_heal:not(.is_exit)::after,
+.map_heal::after,
 .map_guild::after {
   padding: 1px 5px 2px;
   background: rgb(16 24 25 / 0.82);
@@ -476,13 +477,49 @@ body {
   position: absolute;
   left: 50%;
   /* over the striped roof of the stall */
-  top: -74px;
+  top: -100px;
   transform: translateX(-50%);
   color: #f3c45d;
   font: 700 10px var(--font_display);
   letter-spacing: 0.06em;
   white-space: nowrap;
   text-shadow: 0 2px 3px #000, 0 0 8px rgb(0 0 0 / 0.9);
+}
+
+/* the painted stall can be clicked too */
+.map_guild::before {
+  content: '';
+  position: absolute;
+  inset: -106px 0 0;
+}
+
+.map_guild.is_near::after {
+  display: none;
+}
+
+/* what to press, over the hero's head at the Guild */
+.map_prompt {
+  z-index: 2000;
+  width: max-content;
+  margin: -138px 0 0;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 9px 5px 5px;
+  background: rgb(13 20 21 / 0.92);
+  box-shadow: 0 4px 0 rgb(0 0 0 / 0.5);
+  color: var(--color_text);
+  font: 700 12px var(--font_display);
+  cursor: pointer;
+}
+
+.map_prompt b {
+  width: 20px;
+  background: var(--color_rivet);
+  color: #16120b;
+  font: 400 13px/20px var(--font_body);
+  text-align: center;
 }
 
 .item_icon {
@@ -519,6 +556,23 @@ body {
   animation: stone_bob 1400ms ease-in-out infinite alternate;
 }
 
+/* a purple crystal lies there the same way, with its picture from shop_2 */
+.map_stone.is_crystal::before {
+  background:
+    radial-gradient(15px 5px at 50% 28px, rgb(0 0 0 / 0.55) 90%, transparent),
+    radial-gradient(closest-side, rgb(176 108 255 / 0.6), transparent);
+}
+
+.map_stone.is_crystal::after {
+  left: -30px;
+  top: -54px;
+  width: 60px;
+  height: 60px;
+  clip-path: none;
+  background: url('./art/items/shop_2.png') 100% 100% / 400% 200%;
+  image-rendering: pixelated;
+}
+
 @keyframes stone_bob {
   to { transform: translateY(-5px); }
 }
@@ -529,20 +583,159 @@ body {
   }
 }
 
-.map_slash {
-  width: 124px;
-  height: 124px;
-  margin: -62px 0 0 -62px;
+/* a monster is about to come out of this wall, see draw_crack in map.js. it has no z-index: it lies on the painting,
+   under everyone. the element itself is the dust and the glow */
+.map_crack {
+  width: 96px;
+  height: 96px;
+  margin: -48px 0 0 -48px;
+  background:
+    radial-gradient(34px 12px at 50% 88%, rgb(150 160 150 / calc(0.5 * var(--part))), transparent),
+    radial-gradient(closest-side, rgb(255 150 70 / calc(0.5 * var(--part))), transparent);
+  filter: drop-shadow(0 0 3px rgb(255 150 70 / 0.9));
+}
+
+.map_crack::before,
+.map_crack::after {
+  content: '';
+  position: absolute;
+}
+
+.map_crack::before {
+  inset: 8px 14px;
+  /* thin at first, then it splits open */
+  transform: scale(calc(1.3 * var(--part) * var(--part)), var(--part));
+  clip-path: polygon(52% 0, 49% 17%, 62% 33%, 79% 24%, 100% 33%, 80% 30%, 64% 42%, 54% 54%, 61% 70%, 78% 78%, 88% 97%, 73% 84%, 57% 80%, 46% 100%, 47% 78%, 40% 62%, 22% 52%, 0 57%, 20% 45%, 38% 48%, 46% 37%, 38% 22%, 24% 15%, 14% 0, 28% 9%, 42% 13%);
+  background: radial-gradient(closest-side, #050808 0 40%, #1b0f0a 60%, #b5542a 100%);
+}
+
+/* small stones that break off and fall */
+.map_crack::after {
+  left: 46px;
+  top: 40px;
+  width: 5px;
+  height: 5px;
+  color: #7d8a82;
+  opacity: calc(1.4 - var(--fall));
+  background: currentcolor;
+  transform: translate(calc(-14px * var(--fall)), calc(48px * var(--fall) * var(--fall)));
+  box-shadow: 16px 8px, -13px 14px #56635e, 30px 1px #56635e, 23px -9px;
+}
+
+.map_crack.is_side::before {
+  inset: 10px 26px;
+}
+
+.map_crack.is_floor {
+  width: 200px;
+  height: 120px;
+  margin: -60px 0 0 -100px;
+}
+
+.map_crack.is_floor::before {
+  inset: 16px 30px;
+}
+
+.map_crack.is_floor::after {
+  left: 90px;
+  top: 60px;
+  /* thrown up, not falling */
+  transform: translate(calc(-20px * var(--fall)), calc(-50px * var(--fall)));
+}
+
+/* bombs, chests and the fire bolt, see draw_prop in map.js. one picture cell is 60px, its foot at 51px */
+.map_prop.is_bomb,
+.map_prop.is_chest {
+  width: 60px;
+  height: 60px;
+  margin: -51px 0 0 -30px;
+  background:
+    url('./art/items/shop_2.png') 0 0 / 400% 200%,
+    radial-gradient(24px 6px at 50% 49px, rgb(0 0 0 / 0.55) 80%, transparent);
+  image-rendering: pixelated;
+}
+
+.map_prop.is_chest {
+  background-position: 66.667% 0, 0 0;
+}
+
+.map_prop.is_lit {
+  filter: brightness(1.9) sepia(0.6) saturate(4) hue-rotate(-20deg) drop-shadow(0 0 6px #ff8a3c);
+}
+
+/* there is no picture of an open chest: light comes out of the lid */
+.map_prop.is_open {
+  filter: brightness(1.25) drop-shadow(0 0 8px var(--color_gold));
+}
+
+.map_prop.is_open::before {
+  content: '';
+  position: absolute;
+  left: -14px;
+  bottom: 38px;
+  width: 88px;
+  height: 58px;
+  clip-path: polygon(24% 100%, 0 22%, 16% 10%, 38% 78%, 40% 0, 60% 0, 62% 78%, 84% 10%, 100% 22%, 76% 100%);
+  background: linear-gradient(to top, #fff3c4, rgb(243 196 93 / 0.75) 35%, transparent);
+}
+
+/* the ring is as wide as the blast hurts, 110px to each side */
+.map_prop.is_explosion {
+  width: 220px;
+  height: 220px;
+  margin: -110px 0 0 -110px;
   box-sizing: border-box;
-  border: 9px solid transparent;
+  border: 4px solid var(--color_gold);
+  border-radius: 50%;
+}
+
+.map_prop.is_explosion::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  transform: scale(var(--grow));
+  background: radial-gradient(closest-side, #fff6d8 0 22%, rgb(255 196 84 / 0.9) 45%, rgb(232 96 40 / 0.65) 78%, rgb(150 44 24 / 0.4));
+}
+
+/* flies at chest height, its light falls on the floor below */
+.map_prop.is_bolt::before,
+.map_prop.is_bolt::after {
+  content: '';
+  position: absolute;
+}
+
+.map_prop.is_bolt::before {
+  inset: -62px -34px -10px;
+  background:
+    radial-gradient(26px 8px at 50% 62px, rgb(255 140 50 / 0.45), transparent),
+    radial-gradient(34px 34px at 50% 34px, rgb(255 140 50 / 0.6), transparent);
+}
+
+.map_prop.is_bolt::after {
+  left: -20px;
+  top: -36px;
+  width: 40px;
+  height: 16px;
+  transform: rotate(var(--turn));
+  clip-path: polygon(100% 50%, 82% 12%, 58% 0, 36% 20%, 12% 12%, 24% 38%, 0 50%, 24% 62%, 12% 88%, 36% 80%, 58% 100%, 82% 88%);
+  background: linear-gradient(to right, #c23a1c, #f28c38 40%, var(--color_gold) 62%, #fff6d8 85%);
+}
+
+.map_slash {
+  width: 105px;
+  height: 105px;
+  margin: -53px 0 0 -53px;
+  box-sizing: border-box;
+  border: 8px solid transparent;
   border-right-color: #f7dc96;
   border-radius: 50%;
 }
 
 .map_slash.is_power {
-  width: 176px;
-  height: 176px;
-  margin: -88px 0 0 -88px;
+  width: 156px;
+  height: 156px;
+  margin: -78px 0 0 -78px;
   border-color: #f3c45d;
 }
 
@@ -559,10 +752,10 @@ body {
   background: #121c1d;
 }
 
-/* same width as PHONE_WIDTH in blood, the hotbar has two rows there */
+/* same width as PHONE_WIDTH in blood: the buttons are there, and the K key already dims */
 @media (max-width: 659px) {
   .map_power {
-    bottom: 86px;
+    display: none;
   }
 }
 
@@ -575,8 +768,12 @@ body {
   background: #f3c45d;
 }
 
+.map.is_paused * {
+  animation-play-state: paused;
+}
+
 .map.is_paused::after {
-  content: 'Paused. Click to go on';
+  content: 'Paused. Esc or click to go on';
   position: absolute;
   inset: 0;
   z-index: 2;
@@ -585,4 +782,9 @@ body {
   background: rgb(0 0 0 / 0.6);
   color: #f3c45d;
   font: 16px 'JetBrains Mono', monospace;
+}
+
+/* another window has the keyboard, so Esc would not arrive */
+.map.is_away::after {
+  content: 'Paused. Click to go on';
 }

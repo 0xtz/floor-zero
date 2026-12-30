@@ -141,17 +141,18 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
     lastSave = text
     try { localStorage.setItem(SAVE_KEY, text) } catch {}
   }
-  // image names: hero, town background, this floor's monster, the one from the floor above. borrows the save buffer, which is only used inside one call
+  // image names: hero, town background, this floor's monster, the one from the floor above, this floor's map. borrows the save buffer, which is only used inside one call
   function readArt() {
     const n = e.read_surface_art(handle, savePtr, SAVE_CAP * 4) >>> 0
     return decoder.decode(new Uint8Array(e.memory.buffer, savePtr, n)).split(' ')
   }
   // dungeon calls, see map.js
-  const TICK_CAP = 256
+  // 22 + 16 monsters * 7 + 8 props * 4 = 166, which leaves room for 115 stones * 3
+  const TICK_CAP = 512
   let tickPtr = 0
   const map_game = {
     room() {
-      const cap = 4096
+      const cap = 8192
       const ptr = guard(() => alloc(cap))
       const n = guard(() => e.read_surface_room(handle, ptr, cap)) >>> 0
       const rows = decoder.decode(new Uint8Array(e.memory.buffer, ptr, n)).split('\n')
@@ -159,7 +160,8 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
       return { cols: rows[0].length, tiles: rows.join('') }
     },
     hero: () => readArt()[0],
-    monsters: () => readArt().slice(2),
+    monsters: () => readArt().slice(2, 4),
+    map: () => readArt()[4],
     tick(dx, dy, held, ms) {
       tickPtr ||= guard(() => alloc(TICK_CAP * 4))
       const n = guard(() => e.read_surface_tick(handle, dx, dy, held, ms, tickPtr, TICK_CAP)) >>> 0

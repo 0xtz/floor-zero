@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="Floor Zero — turn-based dungeon RPG built with Blood UI and WebAssembly." />
+    <meta name="description" content="Floor Zero — real-time dungeon RPG built with Blood UI and WebAssembly." />
     <title>Floor Zero</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -45,7 +45,13 @@
         </div>
       </div>
 
-      <p id="error" role="alert" hidden></p>
+      <!-- escape does not close it: the game behind it is broken until a reload -->
+      <dialog id="error" class="error_dialog" aria-labelledby="error_title" oncancel="return false">
+        <p id="error_title" class="loader_title">The game stopped</p>
+        <p class="error_help">Reload to play again. Your hero is saved and wakes up in town.</p>
+        <p id="error_detail" class="error_detail"></p>
+        <button class="error_button" onclick="location.reload()" autofocus>Reload</button>
+      </dialog>
     </main>
     <script type="module">
       const loader_el = document.getElementById('loader')
@@ -62,8 +68,8 @@
       // show loader error state cleanly if startup fails
       function show_loader_error(err) {
         if (error_el) {
-          error_el.textContent = 'Could not load Floor Zero: ' + err
-          error_el.hidden = false
+          document.getElementById('error_detail').textContent = 'Could not load Floor Zero: ' + err
+          if (!error_el.open) error_el.showModal()
         }
         hide_loader()
       }
@@ -83,7 +89,7 @@
         const access_el = document.getElementById('access')
         if (access_el && access_el.childElementCount === 0) {
           const observer = new MutationObserver(() => {
-            if (access_el.childElementCount > 0 || (error_el && !error_el.hidden)) {
+            if (access_el.childElementCount > 0 || error_el?.open) {
               observer.disconnect()
               requestAnimationFrame(hide_loader)
             }

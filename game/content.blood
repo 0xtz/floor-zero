@@ -63,6 +63,11 @@ fn deep_caves(floor: u32) -> Monster {
     }
 }
 
+// the painting of each floor: assets/maps/NAME.jpg. its walls are in map.blood
+fn deep_caves_map(floor: u32) -> str {
+    if floor == DEEP_CAVES_FLOORS { "deep_caves_boss" } else { "deep_caves" }
+}
+
 // how many kills open the stairs
 fn deep_caves_kills(floor: u32) -> u32 {
     match floor {
@@ -74,15 +79,36 @@ fn deep_caves_kills(floor: u32) -> u32 {
     }
 }
 
+// how fast monsters come out of the walls on a floor
+struct Pace {
+    // from one monster to the next
+    spawn_ms: u32
+    // how many at the same time
+    most: u32
+    // from an emptied floor to a fresh wave. the boss floor stays empty
+    wave_ms: u32
+}
+
+// deeper is faster
+fn deep_caves_pace(floor: u32) -> Pace {
+    match floor {
+        1u32 => Pace { spawn_ms: 1500u32, most: 3u32, wave_ms: 8000u32 }
+        2u32 => Pace { spawn_ms: 1200u32, most: 4u32, wave_ms: 7000u32 }
+        3u32 => Pace { spawn_ms: 950u32, most: 5u32, wave_ms: 6000u32 }
+        4u32 => Pace { spawn_ms: 700u32, most: 5u32, wave_ms: 5000u32 }
+        _ => Pace { spawn_ms: 1500u32, most: 1u32, wave_ms: 0u32 }
+    }
+}
+
 // what the Guild sells. gear of one kind does not add up: the strongest one owned is worn.
-// the place in this list is the picture number (shop.jpg, then shop_1.jpg) and the place in the save,
+// the place in this list is the picture number (shop.jpg, shop_1.jpg, shop_2.jpg) and the place in the save,
 // so put a new item at the end and raise ITEM_COUNT
 
 struct Item {
     name: str
     kind: u32
     price: u32
-    // potions: percent of max hp. gear: how much it adds. power ring: percent less waiting
+    // potions: percent of max hp. gear: how much it adds. power ring: percent less waiting. crystal: gold it sells for
     amount: u32
     // how many the hero can have
     most: u32
@@ -94,13 +120,22 @@ const ARMOR: u32 = 2u32
 const BOOTS: u32 = 3u32
 const LIFE_RINGS: u32 = 4u32
 const POWER_RINGS: u32 = 5u32
+const TOOLS: u32 = 6u32
+// only pictures and numbers: `most` is 0, so nobody can buy or own them
+const NOT_SOLD: u32 = 7u32
 
-const ITEM_COUNT: u64 = 12u64
-// the two that have a key in the dungeon
+const ITEM_COUNT: u64 = 20u64
 const POTION: u64 = 0u64
 const BIG_POTION: u64 = 4u64
+const BOMB: u64 = 12u64
+const GOLDEN_KEY: u64 = 13u64
+const SPELL_BOOK: u64 = 15u64
+const BLUE_POTION: u64 = 16u64
+const LANTERN: u64 = 17u64
+const SCROLL: u64 = 18u64
+const CRYSTAL: u64 = 19u64
 
-const SHOP: [Item; 12] = [
+const SHOP: [Item; 20] = [
     Item { name: "Potion", kind: POTIONS, price: 5u32, amount: 50u32, most: 5u32 },
     Item { name: "Iron Sword", kind: SWORDS, price: 30u32, amount: 3u32, most: 1u32 },
     Item { name: "Steel Sword", kind: SWORDS, price: 80u32, amount: 7u32, most: 1u32 },
@@ -113,6 +148,14 @@ const SHOP: [Item; 12] = [
     Item { name: "Wind Boots", kind: BOOTS, price: 120u32, amount: 7u32, most: 1u32 },
     Item { name: "Life Ring", kind: LIFE_RINGS, price: 100u32, amount: 20u32, most: 1u32 },
     Item { name: "Power Ring", kind: POWER_RINGS, price: 150u32, amount: 50u32, most: 1u32 },
+    Item { name: "Bomb", kind: TOOLS, price: 10u32, amount: 0u32, most: 5u32 },
+    Item { name: "Golden Key", kind: TOOLS, price: 20u32, amount: 0u32, most: 3u32 },
+    Item { name: "Chest", kind: NOT_SOLD, price: 0u32, amount: 0u32, most: 0u32 },
+    Item { name: "Spell Book", kind: TOOLS, price: 150u32, amount: 0u32, most: 1u32 },
+    Item { name: "Blue Potion", kind: TOOLS, price: 10u32, amount: 0u32, most: 3u32 },
+    Item { name: "Lantern", kind: TOOLS, price: 60u32, amount: 0u32, most: 1u32 },
+    Item { name: "Scroll", kind: TOOLS, price: 15u32, amount: 0u32, most: 2u32 },
+    Item { name: "Purple Crystal", kind: NOT_SOLD, price: 0u32, amount: 25u32, most: 0u32 },
 ]
 
 // gold for one stone dropped on this floor. the boss drops 5 of them

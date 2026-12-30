@@ -11,7 +11,7 @@ Single index of docs, scripts, and key files so you don't need to search the rep
 
 ## Project docs
 - [AGENTS.md](../AGENTS.md) — project goal, core loop, rules, scope boundaries, and working rules
-- [tasks/progress.md](../tasks/progress.md) — step-by-step checklist (steps 1–26); tick only after testing confirms it works
+- [tasks/progress.md](../tasks/progress.md) — step-by-step checklist; tick only after testing confirms it works
 - [docs/blood-ui.md](blood-ui.md) — toolchain paths, `pkg/ui` + `pkg/ui/web` API notes, text clipping gotcha, corner rivet pattern, and wasm/FFI rules
 
 ## Key game files

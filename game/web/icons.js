@@ -3,7 +3,7 @@ import catalog from './art/catalog.js'
 
 const FIRST_SLOT = 100
 const COLUMNS = 4
-// shop.jpg, then shop_1.jpg, row by row. an item without a picture stays empty
+// shop.jpg, shop_1.jpg, then shop_2.jpg, row by row. an item without a picture stays empty
 const pictures = Object.values(catalog.items ?? {}).flatMap(({ file, rows }) =>
   Array.from({ length: COLUMNS * rows }, (_, i) => ({ file, rows, col: i % COLUMNS, row: Math.floor(i / COLUMNS) })))
 const icons = []

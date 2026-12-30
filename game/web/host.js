@@ -1282,6 +1282,8 @@ export async function start(opts = {}) {
     listen(surface, 'pointerup', onPointerUp)
     listen(surface, 'pointerleave', () => { if (pointer === null) send(ev.move, 0, -16, -16) })
     listen(surface, 'lostpointercapture', onPointerCancel)
+    // floor zero: a lost graphics card empties the canvases, so draw the hud again when it is back
+    for (const canvas of surface.querySelectorAll('canvas')) listen(canvas, 'contextrestored', () => send())
     listen(surface, 'pointercancel', onPointerCancel)
     listen(surface, 'wheel', e => {
       if (tornDown || ui.dead || e.defaultPrevented || e.ctrlKey || e.metaKey) return
@@ -1402,8 +1404,8 @@ function fail(err) {
   setText('status', 'Preview unavailable')
   const errEl = el('error')
   if (errEl) {
-    errEl.hidden = false
-    errEl.textContent = err?.message ?? String(err)
+    el('error_detail').textContent = err?.message ?? String(err)
+    if (!errEl.open) errEl.showModal()
   }
 }
 

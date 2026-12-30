@@ -1,0 +1,10 @@
+node_modules
+dist
+.output
+.tanstack
+.nitro
+src/routeTree.gen.ts
+*.log
+.env
+.env.local
+.env.*.local

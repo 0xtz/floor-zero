@@ -82,7 +82,7 @@ To straddle a panel's border corners in pure Blood without negative offsets:
 - Layer 2: full-size `v.col` with `justify: ui.Justify.SpaceBetween` holding top/bottom `rivet_row`s of `10x10pt` copper squares (`border_w: 1.0`, `border: .Some(col_bg())`).
 
 ## Game status
-Steps 1–18 are built; see `tasks/progress.md` for what is confirmed.
+The steps that are built are in `tasks/progress.md`, ticked when confirmed.
 
 ## Save game
 - `game/web/window.js` is customized (do not overwrite it with the stock copy): it loads `localStorage.floor_zero_save` on open and writes it after any step that changes it.
@@ -96,30 +96,44 @@ Steps 1–18 are built; see `tasks/progress.md` for what is confirmed.
 - The file name is the link: `art: "cave_slime"` uses `assets/monsters/cave_slime.*`.
 - `run.sh` copies `content.blood`, `map.blood` and `dungeon.blood` next to the view in the preview package, because `build.sh` stages a single view file.
 - `read_surface_art` names the images. `game/web/stage.js` shows the idle hero in town (surface slot 1); `game/web/map.js` draws the dungeon (slot 2).
-- `assets/backgrounds/NAME.jpg` is one 8:3 picture for the town screen, picked by `first_town_background` in `content.blood`. `deep_caves_1` is not used now that fights happen on the map.
+- `assets/backgrounds/NAME.jpg` is an 8:3 picture from before the walkable maps, not shown now.
 
 ### Real-time world (Town & Dungeon)
 - `game/map.blood` owns both maps:
-  - `town_room()`: a scrollable `40×28` (`1920×1344`) isekai starter town (`assets/maps/town.jpg` → `game/web/art/maps/town.webp`) with solid castle walls, cottages, campfire park (`HEAL`), Adventurer's Guild Hall (`GUILD`), and north Dungeon Gate archway (`DUNGEON`).
-  - `first_room()`: a `20×14` (`960×672`) dungeon floor shared by floors 1–5.
-- `game/dungeon.blood` owns the monsters: spawning, sight, chase, attack, swings, kills, north stairs down (`DEEPER`, unlocked by kill count), south exit door (`EXIT TO TOWN`, always open), and wave respawning after an 8s cooldown (`RESPAWN_COOLDOWN_MS`) once a regular floor is emptied (the boss floor stays cleared).
-- Full-screen viewport + floating RPG HUD (`game/floor_zero_ui.blood`): top-left hero unit frame (LV badge, HP & XP bars, Gold, Stones), top-center place name (in town only for the first 2 seconds, `TITLE_MS`), top-right buttons, centered toggleable Hero Sheet & Adventurer's Guild Sheet, and bottom-center event toast above the action hotbar. Borders are only for buttons, bars and real panels.
-- Below `NARROW_WIDTH` (980) the place name goes under the top bar; below `PHONE_WIDTH` (660) the buttons do too and the dungeon hotbar has two rows. `map.js` (`top`, `bottom`) and one media query in `style.css` use the same widths, so the dungeon room never lies under the title or the toast at its edges.
-- Heal and Enter Dungeon buttons exist only on a touch screen without a keyboard, which has no way to walk: `map.js` sends the `IS_TOUCH` bit with the held keys.
+  - `town_room()`: a scrollable `80×56` grid of 24 px tiles (`TOWN_TILE`, `1920×1344`; dungeon rooms keep 48 px, `tile_size` tells them apart by width) isekai starter town (`assets/maps/town.jpg` → `game/web/art/maps/town.webp`) with solid castle walls, cottages, campfire park (`HEAL`), Adventurer's Guild Hall (`GUILD`), and north Dungeon Gate archway (`DUNGEON`).
+  - `deep_caves_room()` (floors 1 to 4) and `deep_caves_boss_room()` (floor 5): `42×28` (`2016×1344`), traced over `assets/maps/deep_caves.jpg` and `deep_caves_boss.jpg`. `deep_caves_map` in `content.blood` names the painting of a floor, `./run.sh art` makes its `.webp`.
+  - A new painting needs a new grid, and the spots at the top of `dungeon.blood` (`CAVE_SPAWNS`, `BOSS_SPAWN`, `STAIRS_X`, `EXIT_X`...) must fit it. A test checks that all of them are on connected floor.
+  - `FRONTS` in `map.js` cuts out the painted parts that hide whoever stands behind them (south arch, pillars).
+- Town spots are at the `TOWN_` constants in `map.blood`: the spot that heals is beside the fire, while `TOWN_FIRE_X/Y` carries the HEAL name. The names over the gate and the stall are moved onto the painting by margins in `style.css`. A test checks that all places can be walked to.
+- `round_corner` slides a blocked walker sideways only into an opening within `CORNER_REACH` that is `CORNER_DEPTH` deep, so walls with small corners do not pull him along. `leave_nook` does the same for diagonal walking, around a lamp post.
+- Esc (`TAPS_ESCAPE`, first thing in `tick`): closes the shop, else the Hero Sheet, else sets `is_paused`, and then `tick` returns at once. `scene_state` tells `map.js` (paused, at the Guild, shop open). `map.js` draws with its own `clock`, which stands still while paused. Another window having the focus also pauses, with its own text.
+- Monsters on floors 1 to 4 come out of the walls: `CAVE_SPAWNS` holds the landing spots and the way out of the wall (`facing`), the crack is `CRACK_AWAY` behind it. State `FOE_EMERGE` is `CRACK_MS` of cracking (`.map_crack`, pure CSS) and `LEAP_MS` of leaping. Until it lands nobody can hit it, it hits nobody, and it does count for the number on the floor. The boss rises out of the stone circle the same way (`FACE_UP`). The three numbers are also in `map.js`.
+- Pick only walls around the open middle: monsters that land behind the broken L walls stay there unseen, and the simulated player in the boss tests runs out of time.
+- `game/dungeon.blood` owns the monsters: spawning, sight, chase, attack, swings, kills, following a wall that blocks the chase (`chase`), north stairs down (glow and `DEEPER` when the kill count opens them), south arch (`EXIT`, always open), and wave respawning once a regular floor is emptied (the boss floor stays cleared). How fast each floor spawns is the `Pace` table in `content.blood` (`deep_caves_pace`). All doors use `walks_into`.
+- Full-screen viewport + floating RPG HUD (`game/floor_zero_ui.blood`): top-left hero unit frame (LV badge, HP & XP bars, Gold, Stones), top-center place name (in town only for the first 2 seconds, `TITLE_MS`), top-right buttons, centered toggleable Hero Sheet & Adventurer's Guild Sheet, event toast under the place name, and bottom-center action hotbar. Borders are only for buttons, bars and real panels.
+- Below `NARROW_WIDTH` (980) the place name goes under the top bar and a toast takes its place; below `PHONE_WIDTH` (660, also in one media query in `style.css`) the buttons sit above the hotbar. Keep the HUD above y 170 and in the lowest 92 px, or it covers the hero at the north and south arch.
+- The Heal, Guild, Dungeon and (in the dungeon) Town buttons exist only on a touch screen without a keyboard, which has no way to walk: `map.js` sends the `IS_TOUCH` bit with the held keys.
 - Every kill leaves a magic stone (the boss one worth 5). Touching it adds to `trip_stones`, which follows the same rule as `trip_xp`: kept in town, lost on death. The Guild buys them.
 - `deep_caves_kills` in `content.blood` is how many kills each floor needs.
-- `game/web/map.js` sends held keys through `read_surface_tick` every frame, uses a consistent camera zoom and hero size (64 px tall) across town and dungeon, sizes each monster next to him (`BODIES`), and draws the returned state.
+- `game/web/map.js` sends held keys through `read_surface_tick` every frame, uses a consistent camera zoom and hero size (64 px tall) across town and dungeon, sizes each monster next to him (`BODIES`, which the reaches in `dungeon.blood` fit), and draws the returned state.
 - A reload always wakes the hero in town.
 - `assets/heroes_map/NAME.jpg` is the hero from above: 4 columns, 3 rows (down, up, right). Left is the right row flipped.
 - `assets/heroes_map/NAME_1.jpg` is the same hero's action sheet: 4 columns, 4 rows (attack down, up, right, then hurt and 3 fall poses). Optional: without it the walk sheet is used.
 
 ### Guild and shop
 - `SHOP` in `game/content.blood` is the whole list: name, kind, price, amount and how many the hero can have. Gear of one kind does not add up, `bonus` picks the best one owned.
-- The place in `SHOP` is also the picture number and the place in the save. Add new items at the end, raise `ITEM_COUNT`, and raise the `12` in the array types and the `30` in the save tests.
-- Pictures: `assets/items/shop.jpg` (1 row of 4), then `shop_1.jpg` and `shop_2.jpg` (2 rows of 4 each, the last one is for the next step and not used yet). `game/web/icons.js` draws them in surface slots 100 and up. An item without a picture shows text only.
-- Standing in front of the Guild stall (`is_near_guild`, around `TOWN_GUILD_X`, `TOWN_GUILD_Y` in `map.blood`) sets `is_at_guild`, which shows the panel.
+- The place in `SHOP` is also the picture number and the place in the save. Add new items at the end, raise `ITEM_COUNT`, and raise the `20` in the array types and the `43` in the save tests. `read_save` tells old layouts apart by their length, so give the last one its own length there, like `OLD_ITEMS_SAVE_WORDS`.
+- Pictures: `assets/items/shop.jpg` (1 row of 4), then `shop_1.jpg` and `shop_2.jpg` (2 rows of 4 each). `game/web/icons.js` draws them in surface slots 100 and up. An item without a picture shows text only.
+- In front of the Guild (`is_near_guild`) a prompt shows, `X Open`. X, Enter or a click on it or on the stall (`TAPS_USE`) calls `open_guild`. Walking past opens nothing. On a touch screen the Guild button does it, or a tap on the stall.
+- While `is_at_guild` the hero stands still and `use_shop` gets the keys: `choice` is the gold frame (a place in `SHOP`, `CHOOSE_SELL` or `CHOOSE_CLOSE`), `move_choice` follows `shop_rows`, the same rows the panel draws. A held arrow repeats (`MENU_FIRST_MS`, `MENU_NEXT_MS`), X acts once for each press. Gold fill always means chosen; on touch there is no frame and all buttons are gold.
+- After Tab the browser's focus ring replaces the frame (`IS_TABBED`), Enter and X press that button, an arrow key goes back to the frame.
+- `show_choice` scrolls the list from Blood (`win.eph.scroll_by`). It counts on `CELL_HEIGHT` and `ROW_GAP`, and on the shop having the only `v.scroll`.
+- `change_text` shows gear against what is worn (`+4 Attack vs now`).
 - Walking is not a `Msg`, so the ui does not draw again by itself: whatever changes the HUD inside `tick` must raise `ui_rev`.
-- The save has 18 base words, then 12 item counts, then 5 stat-point words (`stat_points`, `spent_hp`, `spent_attack`, `spent_defense`, `spent_speed`) = 35 words. Older saves (13, 15, or 30 words) still load.
+- The save has 18 base words, then 20 item counts, then 5 stat-point words (`stat_points`, `spent_hp`, `spent_attack`, `spent_defense`, `spent_speed`) = 43 words. Older saves (13, 15, 18 to 30, or 35 words with 12 items) still load.
+- Tools (`TOOLS` in `SHOP`): bomb `B`, fire bolt `F` (needs the spell book), blue potion `E`, scroll `R`, golden key, lantern. Chest and purple crystal are `NOT_SOLD`: pictures only, with `most: 0`.
+- Bombs, blasts, bolts and chests are `props` in `dungeon.blood` (`move_props`), with their numbers at the top of that file. A crystal is a `Stone` with `is_crystal`, so it follows the rules of stones.
+- The hotbar lists only owned items (`hotbar_slots`) and drops its words when they do not fit.
 - Leveling follows a DanMachi-style steep curve (`50 * (level + 1)²`: 50 → 200 → 450 → 800 → 1250 XP). Each level up restores full HP and grants 2 spendable Stat Points (`+5 HP`, `+1 ATK`, `+1 DEF`, `+1 SPD`) in the Hero Sheet.
 
 ### Add a monster

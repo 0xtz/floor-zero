@@ -7,7 +7,7 @@ assets/heroes_map/NAME_1.jpg  4 rows, the same hero: attack down, attack up, att
 assets/monsters/NAME.jpg  4 rows: idle, attack, hurt, fall
 assets/items/shop.jpg     1 row: potion, iron sword, steel sword, magic sword
 assets/items/shop_1.jpg   2 rows, more of the same: big potion, 3 armors / 2 boots, 2 rings
-assets/items/shop_2.jpg   2 rows: bomb, key, chest, book / blue potion, lantern, scroll, crystal. not used yet
+assets/items/shop_2.jpg   2 rows: bomb, key, chest, book / blue potion, lantern, scroll, crystal
 Sheets have 4 columns of square cells on a magenta background.
 assets/backgrounds/NAME.jpg  one 8:3 picture with the ground at the bottom
 assets/maps/NAME.jpg  one 3:2 dungeon map. town.webp is made by hand, this script leaves it alone

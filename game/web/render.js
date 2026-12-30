@@ -886,8 +886,12 @@ function buildStrokeBuckets(data, count, clipCount, part) {
   return { order, baseFirst, ovFirst }
 }
 
+// floor zero: only the hud is drawn here, canvas 2d is enough for it, and a browser that
+// loses its graphics card (sleep, laptops with two cards) would stop the whole game
+const USE_GPU = false
+
 export async function renderer(back, fail, overlay = null) {
-  if (typeof navigator !== 'undefined' && navigator.gpu) {
+  if (USE_GPU && navigator.gpu) {
     let device = null
     let destroyed = false
     try {
@@ -916,7 +920,7 @@ export async function renderer(back, fail, overlay = null) {
         return { view: tex.createView(), width: Math.floor(tw), height: Math.floor(th) }
       }
       device.lost?.then?.(() => {
-        if (!destroyed) fail(Error('Graphics device lost. Reload to reconnect.'))
+        if (!destroyed) fail(Error('The browser lost the graphics card.'))
       })
       let overlayDirty = false
       const draw = (frame, w, h, scale, targets = null) => {

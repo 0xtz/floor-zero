@@ -4,7 +4,6 @@ set -euo pipefail
 blood_bin="${BLOOD:-/home/tz/.local/blood/blood}"
 blood_src="${BLOOD_SRC:-/home/tz/.local/blood/src}"
 preview_height="${PREVIEW_HEIGHT:-360}"
-port="${PORT:-8080}"
 src_file="game/floor_zero_ui.blood"
 out_dir="game/web"
 tmp_dir="game/blood-tmp"
@@ -27,8 +26,9 @@ cmd_build() {
 }
 
 cmd_serve() {
-  echo "serving ${out_dir} at http://localhost:${port}"
-  exec python3 -m http.server "${port}" -d "${out_dir}"
+  # the home page, and the game behind its Play button (site/public/game links to game/web)
+  [ -d site/node_modules ] || bun install --cwd site
+  exec bun run --cwd site dev
 }
 
 case "${1:-all}" in

@@ -1,29 +1,22 @@
+# Progress
 
-## Steps (one at a time, "Check" = what I should see)
-- [x] 1. Hello world builds to wasm. Check: build has no errors
-- [x] 2. Page loads the wasm. Check: text from Blood shows in browser
-- [x] 3. One button. Check: click it, a number goes up
-- [x] 4. Hero stats on screen. Check: Level 0, HP, Attack, Defense, Speed
-- [x] 5. One monster appears. Check: I see its name and HP
-- [x] 6. Attack button. Check: monster HP goes down
-- [x] 7. Monster hits back. Check: my HP goes down
-- [x] 8. Win and lose. Check: fight ends, death sends me to town
-- [x] 9. XP on win. Check: XP goes up
-- [x] 10. Level up. Check: level and stats go up
-- [x] 11. Town and heal button. Check: HP is full again
-- [x] 12. Run button. Check: I escape the fight
-- [x] 13. Floors 1 to 5. Check: deeper monsters are stronger
-- [x] 14. First skill, Tough Skin. Check: unlocks and lowers damage
-- [x] 15. Power Strike. Check: unlocks and shows as a button
-- [x] 16. Quick Feet. Check: unlocks after running a few times
-- [x] 17. Floor 5 boss. Check: beating it shows "You win"
-- [x] 18. Save game. Check: refresh the page, hero is still there
-- [ ] 19. Pixel art. Check: hero moves (built), monsters fight back (built), town background (built)
-- [ ] 20. Walk around one room, seen from above. Check: 4 directions, walls stop me
-- [ ] 21. Jump on the map. Check: Space jumps, the shadow stays on the ground
-- [ ] 22. Live monsters on the map. Check: they spawn, see me, chase and attack; I hit back with J
-- [ ] 23. Floors by kills. Check: enough kills opens the stairs, and I walk down to the boss
-- [ ] 24. Magic stones. Check: dead monsters drop one, I walk over it and the number goes up
-- [ ] 25. Hero moves. Check: the sword swings in 4 directions, I flinch when hit and fall when I die
-- [ ] 26. Guild and shop. Check: I sell stones, buy a potion and a sword, and feel stronger
-- [ ] 27. UI cleanup. Check: hotbar keys are readable, the Guild opens along its stall, and nothing covers the hero or the stairs
+Confirmed by the user: steps 1 to 31 (hello world, fights, skills, save, pixel art, walking,
+real-time dungeon, magic stones, hero moves, Guild and shop, UI cleanup, cave paintings, boss room,
+special items, X and C keys).
+
+## Now (one at a time, "Check" = what I should see)
+- [x] 32. Monsters come out of the walls. Check: the wall cracks first, then a monster jumps out
+- [x] 32b. No free Town button in the dungeon. Check: I leave by the exit or with a scroll
+- [x] 32c. Town and Guild feel good. Check: walls fit the painting, I open the Guild with a key, buy with the keyboard, and Esc closes or pauses
+- [x] 32d. Home page. Check: the first page shows Floor Zero and Play, and Play opens the game
+- [x] 32e. Walking and doors. Check: the legs move when I walk, each new floor starts in the south door, and leaving puts me at the town gate
+- [x] 32f. Deeper floors spawn faster. Check: floor 4 fills up about twice as fast as floor 1, and after killing everybody the next monster comes right away
+
+## Next, details in tasks/ideas.md
+- [ ] 33. Status update in town
+- [ ] 34. Rare drops
+- [ ] 35. Mini boss on floor 3
+- [ ] 36. Safe floor
+- [ ] 37. A different room for each floor
+- [ ] 38. Fire town and Ember Forge, then the other towns in docs/art_style.md
+- [ ] Later: login and saves online. Only then a web app framework (TanStack Start) and a database
