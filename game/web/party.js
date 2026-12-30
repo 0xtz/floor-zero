@@ -447,35 +447,29 @@ dialog.addEventListener('close', () => {
 // ---- the dungeon gate
 
 const gate = { is_town: false, x: 0, y: 0, hero_x: 0, hero_y: 0, is_off: false, let_in_until: 0 }
-// on a phone nobody walks in, blood has a button there
-let gate_button = null
+// on a touch screen nobody walks in, blood has a button there (enter_btn)
+let is_by_button = false
+const find_gate_button = () => [...document.querySelectorAll('#access button')]
+  .find(button => (button.getAttribute('aria-label') || button.textContent) === 'Dungeon')
 
 function let_in() {
-  if (gate_button) {
-    const button = gate_button
-    gate_button = null
-    gate.let_in_until = performance.now() + LET_IN_MS
-    button.click()
-    gate.let_in_until = 0
-  } else gate.let_in_until = performance.now() + LET_IN_MS
+  gate.let_in_until = performance.now() + LET_IN_MS
+  if (!is_by_button) return
+  find_gate_button()?.click()
+  gate.let_in_until = 0
 }
 
-const find_gate_button = e => {
-  for (const button of document.querySelectorAll('#access button')) {
-    if ((button.getAttribute('aria-label') || button.textContent) !== 'Dungeon') continue
-    if (button === e.target) return button
-    const { left, right, top, bottom } = button.getBoundingClientRect()
-    if (e.target.closest?.('#surface') && e.clientX >= left && e.clientX <= right && e.clientY >= top && e.clientY <= bottom) return button
-  }
-  return null
-}
 function catch_gate_button(e) {
   if (dialog.open || !gate.is_town || performance.now() < gate.let_in_until) return
-  const button = find_gate_button(e)
+  const button = find_gate_button()
   if (!button) return
+  // blood draws the button, the real one lies unseen above it and lets taps through
+  const { left, right, top, bottom } = button.getBoundingClientRect()
+  const is_hit = e.target.closest?.('#surface') && e.clientX >= left && e.clientX <= right && e.clientY >= top && e.clientY <= bottom
+  if (e.target !== button && !is_hit) return
   e.stopImmediatePropagation()
   if (e.type !== 'click') return
-  gate_button = button
+  is_by_button = true
   show_view('gate')
 }
 for (const type of ['pointerdown', 'click']) addEventListener(type, catch_gate_button, { capture: true })
@@ -512,7 +506,7 @@ export function create_party(options) {
       if (performance.now() < gate.let_in_until) return [to_gate(x), to_gate(y)]
       const is_near = Math.hypot(x, y) < GATE_REACH + 4 + ms * MAX_SPEED
       if (!is_near || dx * x + dy * y <= 0) return [dx, dy]
-      gate_button = null
+      is_by_button = false
       show_view('gate')
       return [0, 0]
     },

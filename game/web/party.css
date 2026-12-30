@@ -29,6 +29,7 @@
 
 .party_panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   width: min(100%, 420px);
   margin: auto;
@@ -100,6 +101,7 @@
 
 .party_form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   padding-top: 14px;
   border-top: 1px solid #354c4a;

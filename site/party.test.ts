@@ -1,6 +1,7 @@
 // friends connect to the real server.ts, with a made-up site behind it, so no database is needed
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import net from 'node:net'
 import { after, before, describe, test } from 'node:test'
 import { start_server } from './server'
 import { CLOSE_BAD_MESSAGE, CLOSE_STOPPING } from './src/rooms/lobby'
@@ -113,6 +114,38 @@ describe('/ws/party of site/server.ts', () => {
     assert.equal(await d.closed, CLOSE_BAD_MESSAGE)
     assert.equal(a.ws.readyState, WebSocket.OPEN)
     a.ws.close()
+  })
+
+  test('who never answers a ping is dropped, who answers stays', async () => {
+    const quick = await start_server({ port: 0, room_test: false, ping_ms: 50, site_app: new Function(`return ${FAKE_SITE}`)() })
+    const quick_port = quick.server.port!
+    const dead = net.connect(quick_port, '127.0.0.1')
+    try {
+      const alive = await connect(quick_port, 'a')
+      say(alive, { t: 'new' })
+      const { code } = await alive.wait_for(is_room_of(1))
+      const say_raw = (message: unknown) => {
+        const text = Buffer.from(JSON.stringify(message))
+        dead.write(Buffer.concat([Buffer.from([0x81, 0x80 | text.length, 0, 0, 0, 0]), text]))
+      }
+      dead.on('error', () => {})
+      const greeted = new Promise((resolve) => dead.once('data', resolve))
+      dead.write([
+        'GET /ws/party HTTP/1.1', `Host: 127.0.0.1:${quick_port}`, 'Upgrade: websocket', 'Connection: Upgrade', 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
+        'Sec-WebSocket-Version: 13', `Origin: http://127.0.0.1:${quick_port}`, 'Cookie: user=b', '', '',
+      ].join('\r\n'))
+      await greeted
+      say_raw({ t: 'join', code })
+      await alive.wait_for(is_room_of(2))
+      const is_gone = (message: any) => message.t === 'room' && message.seats.length === 1 && alive.messages.some(is_room_of(2))
+      await alive.wait_for(() => alive.messages.findIndex(is_room_of(2)) < alive.messages.findLastIndex(is_gone))
+      await Bun.sleep(400)
+      assert.equal(alive.ws.readyState, WebSocket.OPEN)
+      alive.ws.close()
+    } finally {
+      dead.destroy()
+      await quick.stop()
+    }
   })
 
   test('without ROOM_TEST the party works and the test page does not', async () => {

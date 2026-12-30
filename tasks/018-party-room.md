@@ -31,3 +31,29 @@ The room is plain HTML like the profile menu, so Blood does not change.
 - A guest gets a friendly "log in first" and comes back to the same room after that
 - A page from another address cannot connect
 - Two friends in two houses met in a room and walked together
+
+## Progress log
+- 2026-12-30: Built on `t3/018-party-room`, with 012 merged in. No change in Blood, no new table, no new package.
+- **The gate:** `party.at_gate()` in the tick of `window.js` knows from `read_surface_tick` where the hero and the gate are. Just before Blood
+  would let him in, it stops him and asks. "Alone" lets him walk the last steps. On a touch screen it catches the tap on Blood's "Dungeon" button (found by that word)
+- **The way in:** `/ws/party` checks our own address, then the login, then opens. Name, level and floor come from the site's own `/api/stats` on the server
+- **Decided here:** a second tab of the same account takes over the place, so a lost connection never locks anybody out. Who comes (back) during the walk goes straight in.
+  Any change of who is there starts the countdown from 3 again. At most 4 open tabs for each account
+- **Added:** on a touch screen you walk by holding a finger where you want to go. Without it a friend on a phone could only stand there
+- **Pings:** the server pings every 5 s and closes a connection after 20 s without an answer. `idleTimeout` of Bun is not enough: every message we send starts it again,
+  so a lost friend stood in the walk for ever
+- **Docker image fixed:** since 017 `server.ts` needs `src/`, which was not copied, so the image did not start
+- **Checked:** 47 tests of the server (`bun run test`), types, all `game/web/*.test.mjs`, and Chrome with the real server and a throwaway Postgres: two profiles (1280 x 800 and 390 x 844),
+  room, link, log in first and back, heroes, Ready, walking, reload, second tab, leaving, playing alone, last save before joining, a hidden tab silent for 30 s.
+  Stopping the server with two players walking took 10 ms. Four players start in about 5 ms
+- `./run.sh serve` has no rooms, the page says so. To try it: `bun run build` in `site/`, then `PORT=8082 BETTER_AUTH_URL=http://localhost:8082 bun server.ts`
+
+### Must be true on the real server
+- The proxy passes on `Host` as the browser sent it, and sets `x-forwarded-proto: https`. Otherwise every room answers 403
+- The proxy sets `x-forwarded-proto` itself and does not take it from the visitor
+- `BETTER_AUTH_URL` is the address people type
+- It lets WebSockets through, and there is only one server: rooms live in its memory
+
+### Still open
+- Two friends in two houses met in a room and walked together
+- A real phone, Safari and Firefox. Only Chrome was used, the phone was Chrome in phone size

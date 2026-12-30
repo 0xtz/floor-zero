@@ -255,6 +255,8 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
   // 25 + 8 monsters * 7 + 60 stones * 3 + 4 fighters * 13 props * 5 + 3 helpers * 8 = 545
   const TICK_CAP = 1024
   let tickPtr = 0
+  // same bit as in map.js
+  const IS_TOUCH = 32
   const map_game = {
     room() {
       const cap = 8192
@@ -276,7 +278,8 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
         handle,
         wait ? 0 : dx,
         wait ? 0 : dy,
-        wait ? 0 : held,
+        // a touch screen stays one, or its town buttons go away
+        wait ? held & IS_TOUCH : held,
         wait ? 0 : ms,
         tickPtr,
         TICK_CAP,

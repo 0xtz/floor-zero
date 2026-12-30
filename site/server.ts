@@ -9,7 +9,7 @@ interface SiteApp {
 }
 
 // what the server knows about a socket: the test page of 017, or a friend in a party room
-type SocketData = { account: Account | null }
+type SocketData = { account: Account | null; last_answer_ms: number }
 
 interface StaticAsset {
   raw: Uint8Array
@@ -54,9 +54,10 @@ const COMPRESSIBLE_EXTS = new Set([
 const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable'
 const NO_CACHE = 'no-cache'
 const SHUTDOWN_TIMEOUT_MS = 9_000
-// the server pings by itself and the browser answers by itself, also in a hidden tab.
-// a connection without any answer is closed after this time
-const SOCKET_IDLE_SECONDS = 20
+// the browser answers a ping by itself, also in a hidden tab where timers are slow.
+// not left to idleTimeout of Bun: it starts again with every message we send, and in a walk that is 20 a second
+const PING_MS = 5_000
+const MISSED_PINGS = 4
 
 function content_type_for(file_path: string): string {
   const ext = path.extname(file_path).toLowerCase()
@@ -349,6 +350,7 @@ export async function start_server(options?: {
   client_dir?: string
   site_app?: SiteApp
   room_test?: boolean
+  ping_ms?: number
 }) {
   const client_dir = options?.client_dir ?? path.resolve(import.meta.dir, 'dist', 'client')
   const real_root = fs.realpathSync(client_dir)
@@ -374,6 +376,19 @@ export async function start_server(options?: {
   const lobby = new Lobby(wasm_module)
   const lobby_timer = setInterval(() => lobby.advance(), STEP_MS)
   lobby_timer.unref()
+
+  const party_sockets = new Set<Bun.ServerWebSocket<SocketData>>()
+  const ping_ms = options?.ping_ms ?? PING_MS
+  const ping_timer = setInterval(() => {
+    for (const ws of party_sockets) {
+      if (performance.now() - ws.data.last_answer_ms > ping_ms * MISSED_PINGS) {
+        ws.terminate()
+      } else {
+        ws.ping()
+      }
+    }
+  }, ping_ms)
+  ping_timer.unref()
 
   const is_room_test = options?.room_test ?? process.env.ROOM_TEST === '1'
   let test_room: WalkRoom | null = null
@@ -402,7 +417,7 @@ export async function start_server(options?: {
     if (!lobby.can_connect(account.id)) {
       return new Response('Too many tabs', { status: 429 })
     }
-    if (bun_server.upgrade(request, { data: { account } })) {
+    if (bun_server.upgrade(request, { data: { account, last_answer_ms: performance.now() } })) {
       return undefined
     }
     return new Response('WebSocket upgrade required', { status: 400 })
@@ -437,7 +452,7 @@ export async function start_server(options?: {
         if (test_room.is_full()) {
           return new Response('Room is full', { status: 409 })
         }
-        const upgraded = bun_server.upgrade(request, { data: { account: null } })
+        const upgraded = bun_server.upgrade(request, { data: { account: null, last_answer_ms: 0 } })
         if (upgraded) {
           return undefined
         }
@@ -484,9 +499,9 @@ export async function start_server(options?: {
     },
     websocket: {
       maxPayloadLength: 1024,
-      idleTimeout: SOCKET_IDLE_SECONDS,
       open(ws) {
         if (ws.data.account) {
+          party_sockets.add(ws)
           lobby.connect(ws, ws.data.account)
         } else if (!test_room || test_room.add_player(ws) === null) {
           ws.close(1013, 'Room is full')
@@ -499,7 +514,11 @@ export async function start_server(options?: {
           test_room?.handle_message(ws, message)
         }
       },
+      pong(ws) {
+        ws.data.last_answer_ms = performance.now()
+      },
       close(ws) {
+        party_sockets.delete(ws)
         lobby.disconnect(ws)
         test_room?.remove_player(ws)
       },
@@ -512,6 +531,7 @@ export async function start_server(options?: {
     // first the rooms: stopping the server waits until every socket is closed
     async stop(): Promise<void> {
       clearInterval(lobby_timer)
+      clearInterval(ping_timer)
       lobby.stop()
       test_room?.stop()
       await server.stop(false)
