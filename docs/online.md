@@ -14,6 +14,7 @@ Go back: `vercel rollback` in `site/`, or "Instant Rollback" on the Vercel page.
 ## Settings (only on Vercel, never in git)
 - `DATABASE_URL`: the Neon database, Frankfurt. The functions run in `fra1`, next to it (`vite.config.ts`)
 - `BETTER_AUTH_SECRET`: made for Vercel, not the one of the local `.env`
+- `BETTER_AUTH_TRUSTED_ORIGINS`: `https://floor-zero.0xtz.me`, the second address where login works. Its DNS is at Namecheap
 - `BETTER_AUTH_URL`: exactly the address above, or login fails. Change it when a domain comes, then release again
 
 ## Good to know

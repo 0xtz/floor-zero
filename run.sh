@@ -62,6 +62,11 @@ cmd_vercel() {
   # builds here and sends only the finished site, no sources. how it is set up: docs/online.md
   (
     cd site
+    # without this file vercel would make a new project
+    if ! grep -qs '"projectName":"floor-zero"' .vercel/project.json; then
+      echo "error: first run: cd site && vercel link --project floor-zero --scope 0xdev-team" >&2
+      exit 1
+    fi
     [ -d node_modules ] || bun install
     # the settings of my own computer must not get into the build
     env -u DATABASE_URL -u BETTER_AUTH_SECRET -u BETTER_AUTH_URL VERCEL=1 bunx vite build
