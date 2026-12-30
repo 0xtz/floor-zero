@@ -515,7 +515,11 @@ function draw(now, state, wants_to_walk) {
   }
   const next_heard = {
     floor, height, swing_ms, is_power, safe_ms, fall_ms, power_part, stones: stone_count,
-    explosions: count_props(1), bolts: count_props(2), glows: count_props(7) + count_props(HEAL) + (guard_ms > 0) + (rage_ms > 0), chests: count_props(4),
+    dash, stairs_state,
+    explosions: count_props(1), bolts: count_props(2), chests: count_props(4),
+    shots: count_props(SHOT), rings: count_props(6),
+    chills: count_props(7), heals: count_props(HEAL),
+    is_guard: guard_ms > 0, is_rage: rage_ms > 0,
     foes: Array.from({ length: count }, (_, i) => {
       const at = HEADER + i * 7
       return { state: state[at + 4] % 10, state_ms: state[at + 5], hp: state[at + 6] }

@@ -4,6 +4,46 @@ import { MUSIC, SOUNDS, make_music, make_samples } from './sound.js'
 const STORE_KEY = 'floor_zero_sound'
 const MUSIC_RATE = 24000
 const FADE_S = 0.6
+const MAX_VOICES = 10
+const DEFAULT_COOLDOWN_MS = 45
+const DEFAULT_MAX_SAME = 2
+
+// prevent rapid duplicate stacking per sound
+const COOLDOWNS = {
+  step: 110,
+  jump: 90,
+  land: 90,
+  dash: 110,
+  swing: 70,
+  hit: 50,
+  power_ready: 180,
+  power_strike: 140,
+  hurt: 95,
+  fall: 300,
+  bolt: 65,
+  heal: 180,
+  guard: 140,
+  rage: 220,
+  chill: 160,
+  shot: 70,
+  ring: 120,
+  monster_windup: 140,
+  monster_attack: 90,
+  monster_fall: 80,
+  wall_crack: 160,
+  explosion: 90,
+  stone_pickup: 45,
+  chest_open: 220,
+  stairs_open: 400,
+}
+const MAX_SAME = {
+  step: 1,
+  fall: 1,
+  monster_windup: 1,
+  stairs_open: 1,
+  chest_open: 1,
+}
+
 const settings = { sound: 0.6, music: 0.4, is_muted: false }
 try {
   const saved = JSON.parse(localStorage.getItem(STORE_KEY))
@@ -13,9 +53,14 @@ try {
 
 let audio = null
 let gains = null
+let sfx_bus = null
 let track = ''
 let playing = null
-const buffers = {}
+let is_focused = document.hasFocus()
+const sfx_buffers = {}
+const music_buffers = {}
+const last_played = {}
+const active_voices = []
 
 function to_buffer(samples, rate) {
   const buffer = audio.createBuffer(1, samples.length, rate)
@@ -23,10 +68,21 @@ function to_buffer(samples, rate) {
   return buffer
 }
 
+function get_sfx_buffer(name) {
+  if (!sfx_buffers[name]) sfx_buffers[name] = to_buffer(make_samples(SOUNDS[name], audio.sampleRate), audio.sampleRate)
+  return sfx_buffers[name]
+}
+
 // ears hear steps of loudness, so the slider is squared
 const loudness = name => settings.is_muted ? 0 : settings[name] ** 2
 function apply() {
+  if (!gains || !audio) return
   for (const name in gains) gains[name].gain.setTargetAtTime(loudness(name), audio.currentTime, 0.02)
+}
+
+function remove_voice(entry) {
+  const at = active_voices.indexOf(entry)
+  if (at >= 0) active_voices.splice(at, 1)
 }
 
 // browsers keep a page silent until the first click or key
@@ -34,10 +90,19 @@ function unlock() {
   if (!audio) {
     audio = new AudioContext()
     gains = { sound: audio.createGain(), music: audio.createGain() }
-    for (const name in gains) {
-      gains[name].gain.value = loudness(name)
-      gains[name].connect(audio.destination)
-    }
+    // gentle compressor stops overlapping hits/explosions from clipping
+    sfx_bus = audio.createDynamicsCompressor()
+    sfx_bus.threshold.value = -10
+    sfx_bus.knee.value = 18
+    sfx_bus.ratio.value = 4
+    sfx_bus.attack.value = 0.003
+    sfx_bus.release.value = 0.14
+    gains.sound.gain.value = loudness('sound')
+    gains.sound.connect(sfx_bus).connect(audio.destination)
+    gains.music.gain.value = loudness('music')
+    gains.music.connect(audio.destination)
+    // pre-bake all SFX once so gameplay frames never synthesize on the fly
+    for (const name in SOUNDS) get_sfx_buffer(name)
     start_music()
   }
   if (audio.state !== 'running') audio.resume()
@@ -47,15 +112,49 @@ addEventListener('pointerdown', unlock, { capture: true })
 addEventListener('pointerup', unlock, { capture: true })
 addEventListener('keydown', unlock, { capture: true })
 // the game stops while the player is in another window, so its sound does too
-addEventListener('blur', () => { audio?.suspend() })
-addEventListener('focus', () => { audio?.resume() })
+addEventListener('blur', () => { is_focused = false; audio?.suspend() })
+addEventListener('focus', () => { is_focused = true; audio?.resume() })
 
 export function play(name) {
-  if (!audio || settings.is_muted || settings.sound === 0) return
+  // never queue sounds while unfocused/suspended, or they burst all at once on focus
+  if (!audio || !is_focused || settings.is_muted || settings.sound === 0) return
+  if (audio.state !== 'running') {
+    audio.resume()
+    return
+  }
+  if (!SOUNDS[name]) return
+
+  const now = performance.now()
+  const cooldown = COOLDOWNS[name] ?? DEFAULT_COOLDOWN_MS
+  if (now - (last_played[name] ?? -Infinity) < cooldown) return
+
+  const max_same = MAX_SAME[name] ?? DEFAULT_MAX_SAME
+  let same_count = 0
+  let oldest_same = null
+  for (let i = 0; i < active_voices.length; i++) {
+    if (active_voices[i].name !== name) continue
+    same_count++
+    if (!oldest_same) oldest_same = active_voices[i]
+  }
+  if (same_count >= max_same && oldest_same) {
+    if (name === 'step') return
+    try { oldest_same.source.stop() } catch {}
+    remove_voice(oldest_same)
+  }
+  if (active_voices.length >= MAX_VOICES) {
+    const oldest = active_voices.shift()
+    try { oldest.source.stop() } catch {}
+  }
+
+  last_played[name] = now
   const source = audio.createBufferSource()
-  // never quite the same twice, or a hundred steps sound like a machine
-  source.buffer = to_buffer(make_samples(SOUNDS[name], audio.sampleRate, 0.94 + Math.random() * 0.12), audio.sampleRate)
+  source.buffer = get_sfx_buffer(name)
+  // hardware-resampled pitch jitter: zero CPU cost, never sounds robotic
+  source.playbackRate.value = 0.94 + Math.random() * 0.12
   source.connect(gains.sound)
+  const entry = { name, source }
+  active_voices.push(entry)
+  source.onended = () => remove_voice(entry)
   source.start()
 }
 
@@ -66,11 +165,11 @@ function start_music() {
     source.stop(audio.currentTime + FADE_S)
     playing = null
   }
-  if (!track) return
-  buffers[track] ??= to_buffer(make_music(MUSIC[track], MUSIC_RATE), MUSIC_RATE)
+  if (!track || !MUSIC[track]) return
+  music_buffers[track] ??= to_buffer(make_music(MUSIC[track], MUSIC_RATE), MUSIC_RATE)
   const source = audio.createBufferSource()
   const fade = audio.createGain()
-  source.buffer = buffers[track]
+  source.buffer = music_buffers[track]
   source.loop = true
   source.connect(fade).connect(gains.music)
   source.start()

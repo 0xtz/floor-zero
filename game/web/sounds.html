@@ -36,15 +36,21 @@
       const GROUPS = {
         Music: ['town', 'dungeon', 'boss', 'stop_music'],
         'Try them together': Object.keys(SCENES),
-        Moves: ['step', 'jump', 'land'],
+        Moves: ['step', 'jump', 'land', 'dash'],
         Attacks: ['swing', 'hit', 'power_ready', 'power_strike', 'hurt', 'fall'],
-        Monsters: ['monster_windup', 'monster_attack', 'monster_fall', 'wall_crack'],
-        Dungeon: ['explosion', 'stone_pickup'],
+        Skills: ['bolt', 'heal', 'guard', 'rage', 'chill'],
+        Monsters: ['monster_windup', 'monster_attack', 'monster_fall', 'shot', 'ring', 'wall_crack'],
+        Dungeon: ['explosion', 'stone_pickup', 'chest_open', 'stairs_open'],
       }
       for (const name of ['sound', 'music']) {
         const slider = document.getElementById(name)
         slider.value = get_settings()[name]
         slider.oninput = () => change_settings({ [name]: slider.valueAsNumber, is_muted: false })
+      }
+      let scene_timers = []
+      const clear_scene = () => {
+        for (const id of scene_timers) clearTimeout(id)
+        scene_timers = []
       }
       const groups = document.getElementById('groups')
       for (const [title, names] of Object.entries(GROUPS)) {
@@ -59,7 +65,11 @@
           button.onclick = () => {
             if (get_settings().is_muted) change_settings({ is_muted: false })
             if (title === 'Music') return play_music(name === 'stop_music' ? '' : name)
-            for (const [ms, sound] of SCENES[name] ?? [[0, name]]) setTimeout(play, ms, sound)
+            if (SCENES[name]) clear_scene()
+            for (const [ms, sound] of SCENES[name] ?? [[0, name]]) {
+              const id = setTimeout(play, ms, sound)
+              if (SCENES[name]) scene_timers.push(id)
+            }
           }
           grid.append(button)
         }
