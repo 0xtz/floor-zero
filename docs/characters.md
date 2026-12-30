@@ -21,19 +21,17 @@ Box ticked = both sheets exist and are in `game/web/art/catalog.js`.
 - [x] `dawn_patron` — **Linnet Vale**: petite young woman, long black hair in twin high pigtails with small silver star clips, blue eyes, sleeveless white mini-dress, blue ribbon tied under the chest and around the arms, small glowing golden lantern-staff, gentle glowing golden aura
 - [x] `pack_scout` — **Tuck Pebblewick**: very short petite girl, brown hair in a side ponytail, brown eyes, oversized dark hooded cloak, carrying a massive heavy adventurer backpack, compact hand crossbow, alert scouting pose
 - [x] `spark_runner` — **Kit Larkin**: teenage boy, messy fluffy pale silver hair, bright amber eyes, light leather breastplate over a dark tunic, fingerless gloves, curved black short dagger with glowing teal runes, agile dashing stance, white-blue spark aura
+- [x] `forge_smith` — **Brann Emberforge**: tall athletic young man, spiky copper-orange hair, grey eyes, rugged red and black smith tunic with rolled-up sleeves, metal shoulder guard, holding a massive glowing crimson greatsword, flame slash effect
+- [x] `dusk_blade` — **Hana Kurogane**: slender teenage girl, long straight black hair with bangs, dark violet eyes, dark teal and cream light armor with a short cloth sash, long curved katana, dark purple gravity aura
+- [x] `gold_fox` — **Suzu Hanabi**: graceful young woman, long golden-blonde hair, green eyes, fluffy golden fox ears and a large bushy golden fox tail, elegant crimson and cream robe, holding a golden folding fan, swirling golden spirit aura
+- [x] `wind_rapier` — **Selene Aurelle**: slender young woman, long straight pale-gold hair, amber eyes, stoic expression, silver and blue breastplate over a white tunic, blue arm guards, sleek silver rapier, swirling green wind currents around the blade
+- [x] `gold_captain` — **Cael Brightspear**: youthful petite man, neat blond hair, blue eyes, white and blue noble armor with a cape, long silver spear, golden heroic aura
+- [x] `green_archmage` — **Elowen Thistle**: tall graceful elf woman, very long emerald-green hair, green eyes, pointed ears, ornate green and gold mage robes, tall wooden staff with a glowing crystal orb, swirling elemental magic circles
 
-## To make (17)
+## To make (11)
 Role in brackets is a first idea for play, not built.
 
-### Party
-- [ ] `forge_smith` — **Brann Emberforge** (fire greatsword): tall athletic young man, spiky copper-orange hair, grey eyes, rugged red and black smith tunic with rolled-up sleeves, metal shoulder guard, holding a massive glowing crimson greatsword, flame slash effect
-- [ ] `dusk_blade` — **Hana Kurogane** (gravity katana): slender teenage girl, long straight black hair with bangs, dark violet eyes, dark teal and cream light armor with a short cloth sash, long curved katana, dark purple gravity aura
-- [ ] `gold_fox` — **Suzu Hanabi** (spirit magic): graceful young woman, long golden-blonde hair, green eyes, fluffy golden fox ears and a large bushy golden fox tail, elegant crimson and cream robe, holding a golden folding fan, swirling golden spirit aura
-
 ### Heroes of the guild
-- [ ] `wind_rapier` — **Selene Aurelle** (wind rapier): slender young woman, long straight pale-gold hair, amber eyes, stoic expression, silver and blue breastplate over a white tunic, blue arm guards, sleek silver rapier, swirling green wind currents around the blade
-- [ ] `gold_captain` — **Cael Brightspear** (leader, spear): youthful petite man, neat blond hair, blue eyes, white and blue noble armor with a cape, long silver spear, golden heroic aura
-- [ ] `green_archmage` — **Elowen Thistle** (elder mage): tall graceful elf woman, very long emerald-green hair, green eyes, pointed ears, ornate green and gold mage robes, tall wooden staff with a glowing crystal orb, swirling elemental magic circles
 - [ ] `axe_bulwark` — **Dorn Stonebeard** (tank): short stocky muscular dwarf man, thick braided orange-brown beard, heavy full-plate silver and brown armor, dual-wielding massive battleaxes, rugged tank stance
 - [ ] `twin_blades` — **Vesh Ravenhart** (fast, two blades): tall tanned athletic woman, long dark brown hair in a ponytail, dark eyes, blue and gold warrior outfit, twin curved machete-like blades, fierce aggressive combat stance
 - [ ] `giant_sword` — **Vey Ravenhart** (sister, huge sword): tall tanned athletic woman, short dark brown hair, bright expressive eyes, yellow and brown warrior outfit, massive double-headed broadsword, energetic leaping pose

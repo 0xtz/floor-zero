@@ -189,6 +189,12 @@ Keep `explorer` as the built-in default. For each new starter character, generat
 | `dawn_patron` | Female | long black hair in twin high pigtails with silver star clips, blue eyes, sleeveless white mini-dress, blue ribbon under chest and around arms, small glowing golden lantern-staff | #1a2433 #f6f2e8 #4f8fd8 #f3c45d #101010 |
 | `pack_scout` | Female | very short petite girl, brown hair in a side ponytail, brown eyes, oversized dark hooded cloak, massive heavy adventurer backpack, compact hand crossbow | #23251e #49473a #8c6239 #d49a6a #c8b68e |
 | `spark_runner` | Male | teenage boy, messy fluffy pale silver hair, bright amber eyes, light leather breastplate over a dark tunic, fingerless gloves, curved black short dagger with glowing teal runes | #1a232b #4caeb6 #dce4ea #b17d5c #d3823d |
+| `forge_smith` | Male | tall athletic young man, spiky copper-orange hair, grey eyes, rugged red and black smith tunic with rolled-up sleeves, metal shoulder guard, massive glowing crimson greatsword | #26181a #d86838 #b83838 #f5a65b #7c808a |
+| `dusk_blade` | Female | slender teenage girl, long straight black hair with bangs, dark violet eyes, dark teal and cream light armor with a short cloth sash, long curved katana | #16262a #3b7a7d #e8d8b8 #7b5ca8 #282838 |
+| `gold_fox` | Female | graceful young woman, long golden-blonde hair, green eyes, fluffy golden fox ears and a large bushy golden fox tail, crimson and cream robe, golden folding fan | #2e181e #c84858 #f0b858 #f8e8c8 #3b8c58 |
+| `wind_rapier` | Female | slender young woman, long straight pale-gold hair, amber eyes, silver and blue breastplate over a white tunic, blue arm guards, sleek silver rapier | #1b2533 #8fa8c8 #c8ced8 #f0d490 #7fd89a |
+| `gold_captain` | Male | youthful petite man, neat blond hair, blue eyes, white and blue noble armor with a short cape, long silver spear | #192438 #4888c8 #e8eef4 #f2c665 #c8c8d8 |
+| `green_archmage` | Female | tall graceful elf woman, very long emerald-green hair, green eyes, pointed ears, ornate green and gold mage robes, tall wooden staff with a glowing crystal orb | #14261e #48a878 #386858 #e8c45a #b8e8d0 |
 
 Paste into the **hero, walking** prompt (`assets/heroes_map/<id>.jpg`) and replace the first line's outfit description with the row above; then attach the generated `<id>.jpg` when generating `<id>_1.jpg` with the **hero, attack, hurt and fall** prompt.
 

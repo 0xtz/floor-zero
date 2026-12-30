@@ -14,6 +14,12 @@ const AVATARS = {
   dawn_patron: ['#1a2433', '#4f8fd8'],
   pack_scout: ['#23251e', '#8c6239'],
   spark_runner: ['#1a232b', '#4caeb6'],
+  forge_smith: ['#26181a', '#d86838'],
+  dusk_blade: ['#16262a', '#7b5ca8'],
+  gold_fox: ['#2e181e', '#f0b858'],
+  wind_rapier: ['#1b2533', '#8fa8c8'],
+  gold_captain: ['#192438', '#4888c8'],
+  green_archmage: ['#14261e', '#48a878'],
 }
 
 const by_id = id => document.getElementById(id)

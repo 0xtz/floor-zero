@@ -21,6 +21,18 @@ export default {
       "feet": 58,
       "rows": 4
     },
+    "dusk_blade": {
+      "file": "heroes_map/dusk_blade.png",
+      "cell": 64,
+      "feet": 58,
+      "rows": 3
+    },
+    "dusk_blade_1": {
+      "file": "heroes_map/dusk_blade_1.png",
+      "cell": 64,
+      "feet": 58,
+      "rows": 4
+    },
     "ember_blade": {
       "file": "heroes_map/ember_blade.png",
       "cell": 64,
@@ -41,6 +53,54 @@ export default {
     },
     "explorer_1": {
       "file": "heroes_map/explorer_1.png",
+      "cell": 64,
+      "feet": 58,
+      "rows": 4
+    },
+    "forge_smith": {
+      "file": "heroes_map/forge_smith.png",
+      "cell": 64,
+      "feet": 58,
+      "rows": 3
+    },
+    "forge_smith_1": {
+      "file": "heroes_map/forge_smith_1.png",
+      "cell": 64,
+      "feet": 63,
+      "rows": 4
+    },
+    "gold_captain": {
+      "file": "heroes_map/gold_captain.png",
+      "cell": 64,
+      "feet": 57,
+      "rows": 3
+    },
+    "gold_captain_1": {
+      "file": "heroes_map/gold_captain_1.png",
+      "cell": 64,
+      "feet": 57,
+      "rows": 4
+    },
+    "gold_fox": {
+      "file": "heroes_map/gold_fox.png",
+      "cell": 64,
+      "feet": 57,
+      "rows": 3
+    },
+    "gold_fox_1": {
+      "file": "heroes_map/gold_fox_1.png",
+      "cell": 64,
+      "feet": 58,
+      "rows": 4
+    },
+    "green_archmage": {
+      "file": "heroes_map/green_archmage.png",
+      "cell": 64,
+      "feet": 57,
+      "rows": 3
+    },
+    "green_archmage_1": {
+      "file": "heroes_map/green_archmage_1.png",
       "cell": 64,
       "feet": 58,
       "rows": 4
@@ -115,6 +175,18 @@ export default {
       "file": "heroes_map/spark_runner_1.png",
       "cell": 64,
       "feet": 57,
+      "rows": 4
+    },
+    "wind_rapier": {
+      "file": "heroes_map/wind_rapier.png",
+      "cell": 64,
+      "feet": 57,
+      "rows": 3
+    },
+    "wind_rapier_1": {
+      "file": "heroes_map/wind_rapier_1.png",
+      "cell": 64,
+      "feet": 58,
       "rows": 4
     }
   },
