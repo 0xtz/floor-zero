@@ -1,15 +1,15 @@
 -- hero stats for the Guild board.
 -- the types are worked out from the queries in src/routes/api/stats.ts.
--- better-auth makes its own tables (user, session, ...) with its CLI.
+-- better-auth makes its own tables (user, session, rateLimit, ...). they come first: hero_stats points at "user".
 CREATE TABLE IF NOT EXISTS hero_stats (
-  user_id TEXT PRIMARY KEY,
+  user_id TEXT PRIMARY KEY REFERENCES "user" (id) ON DELETE CASCADE,
   hero_name TEXT NOT NULL,
   avatar_id TEXT NOT NULL DEFAULT 'explorer',
-  level INTEGER NOT NULL DEFAULT 0,
+  level INTEGER NOT NULL DEFAULT 0 CHECK (level >= 0),
   -- deepest floor cleared, 0 to 10
-  deepest_floor INTEGER NOT NULL DEFAULT 0,
-  gold INTEGER NOT NULL DEFAULT 0,
-  xp INTEGER NOT NULL DEFAULT 0,
+  deepest_floor INTEGER NOT NULL DEFAULT 0 CHECK (deepest_floor >= 0),
+  gold INTEGER NOT NULL DEFAULT 0 CHECK (gold >= 0),
+  xp INTEGER NOT NULL DEFAULT 0 CHECK (xp >= 0),
   skills TEXT[] NOT NULL DEFAULT '{}',
   save_words INTEGER[],
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()

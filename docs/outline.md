@@ -8,6 +8,7 @@ Single index of docs, scripts, and key files so you don't need to search the rep
 - `./run.sh build` — build only
 - `./run.sh serve` or `./run.sh dev` — serve only (skip build)
 - `./run.sh online` — build the Docker image (`Dockerfile` + `site/server.ts`) and run it on port 8081 (override with `PORT`; pass an env file via `ONLINE_ENV`)
+- `./run.sh vercel --prod` — release to the real address, see [online.md](online.md)
 - Override defaults with env vars: `BLOOD=/path/to/blood`, `PORT=8080`, `PREVIEW_HEIGHT=360`
 
 ## Project docs

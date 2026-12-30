@@ -20,6 +20,9 @@ export function get_db_pool(): Pool {
     connectionTimeoutMillis: 10_000,
   })
 
+  // neon closes waiting connections when it goes to sleep. without a listener that stops the whole server
+  pool.on('error', (error) => console.warn('db:idle', error.message))
+
   global_for_pg.__floor_zero_pg_pool = pool
   return pool
 }

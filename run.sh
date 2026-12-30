@@ -58,7 +58,30 @@ cmd_online() {
     "${image_name}"
 }
 
+cmd_vercel() {
+  # builds here and sends only the finished site, no sources. how it is set up: docs/online.md
+  (
+    cd site
+    [ -d node_modules ] || bun install
+    # the settings of my own computer must not get into the build
+    env -u DATABASE_URL -u BETTER_AUTH_SECRET -u BETTER_AUTH_URL VERCEL=1 bunx vite build
+    # nobody needs the tests and the game source there
+    cd .vercel/output/static/game
+    rm -f ./*.test.mjs view.txt room_test.html room_test.js sounds.html
+    cd - >/dev/null
+    if grep -rqE 'neon\.tech|BETTER_AUTH_SECRET=' .vercel/output; then
+      echo "error: a secret got into the build, nothing was sent" >&2
+      exit 1
+    fi
+    vercel deploy --prebuilt "$@"
+  )
+}
+
 case "${1:-all}" in
+  vercel)
+    shift
+    cmd_vercel "$@"
+    ;;
   art)
     cmd_art
     ;;
@@ -76,7 +99,7 @@ case "${1:-all}" in
     cmd_serve
     ;;
   *)
-    echo "usage: ./run.sh [all | art | build | serve | dev | online]"
+    echo "usage: ./run.sh [all | art | build | serve | dev | online | vercel [--prod]]"
     exit 1
     ;;
 esac

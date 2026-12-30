@@ -1,3 +1,5 @@
+import { Link } from '@tanstack/react-router'
+
 export function SiteFooter() {
   return (
     <footer className="site_footer">
@@ -14,7 +16,7 @@ export function SiteFooter() {
         </p>
 
         <p className="footer_tech">
-          Made with Blood and TanStack Start.
+          Made with Blood and TanStack Start. <Link to="/privacy">What we store</Link>
         </p>
       </div>
     </footer>
