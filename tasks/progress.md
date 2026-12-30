@@ -43,8 +43,8 @@ special items, X and C keys).
 - [~] `008-one-server` - One container for site, game and saves
   - Owner: `Antigravity / Gemini Neon, medium`
   - Depends on: none
-  - Update: Started 2026-12-30 in its own checkout
-  - Validation: Not run
+  - Update: Built and merged, waits for the user's test
+  - Validation: Type check, 8 server tests, container run and bad paths checked again by the parent. Login and saving tried by the worker on a throwaway database
 - [!] `009-go-online`, `010-backup-and-undo` - Wait: Railway and the domain come later
 
 ## Audit work, 2026-12-30 (task files in tasks/)
