@@ -49,6 +49,11 @@ special items, X and C keys).
 - [~] `011-many-fighters` - The dungeon can hold 4 fighters, nothing looks different
   - Owner: `Claude Opus 5.6, medium`
   - Depends on: boxes 33 to 37f
+  - Update: Built and merged, waits for the user's test
+  - Validation: Replay of 800,000 steps equal to the game before, 96 Blood tests, no old number changed, checked again by the parent
+- [~] `012-helper-follows` - One helper walks with me and never gets stuck
+  - Owner: `Claude Opus 5.6, medium`
+  - Depends on: `011`
 - [~] `017-two-browsers-walk` - Two browsers see each other walk on a test page
   - Owner: `Antigravity / Gemini Neon, medium`
   - Depends on: `008`

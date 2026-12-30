@@ -32,3 +32,39 @@ Keep today's file outside the repo for this.
 - The replay is equal for all 10 seeds, on floors 1, 5, 9 and 10
 - All Blood tests pass. Only names in them changed, no expected number
 - A new test: with 2 fighters the nearer one is attacked, and a hit on one does not hurt or protect the other
+
+## Progress log
+
+### 2026-12-30, built, waits for a check by hand
+Done:
+- `Fighter` and `Dungeon.fighters` as in the rules, `sight` moved there too (the lantern). `Foe.target`, `Prop.owner`
+- `who` is a new argument of `swing`, `cast`, `rush`, `hurt`, `hurt_once` and `pick_up_stones`
+- `move_foes` returns 4 numbers, one for each fighter. `move_props` takes 4 attacks and returns 4 `Kills`
+- `floor_zero_ui.blood` uses `fighters[ME]`, `ME` is 0. In 019 it becomes `s.me`
+- `read_surface_tick` and the save are unchanged
+
+Measured:
+- A fresh build of the unchanged code is the committed `surface.wasm`, byte for byte. That file is the "before"
+- Replay: equal. 10 seeds on floors 1, 5, 9 and 10, 20,000 steps each, 800,000 in all, 3 seconds. Every step compares the
+  numbers of the tick and the save, every 100 steps also the texts and counts of the HUD
+- In it: 821 kills, 4131 hits on monsters, 1360 hits on the hero, 41 deaths, 991 V and 574 Z, 3289 Power Strikes, 832 bombs,
+  3641 bolts, 3832 jumps, 234 stairs, 206 times home, 745 stones, 6 fangs, 8 chests
+- It can fail: not equal with a safe time of 601 ms, one `roll` more for each spawn, other chest odds, or a lantern that does nothing
+- Blood tests: 96 of 96. The 91 old ones have the same numbers as before. 5 new: who is attacked and hit, keeping and changing
+  the target, the owner of bombs, bolts and shots, the bits of 4 fighters, spawning far from all
+- The new tests fail when the wrong fighter gets the safe time, the farther one is attacked, or bolt kills all go to number 0
+- Time per tick, median of 7: floor 1 2.12 -> 2.15 us, floor 5 2.24 -> 2.25, floor 9 2.34 -> 2.37, floor 10 1.85 -> 1.87
+
+Different from the rules, or not said there:
+- The keys are not only random. Most of the time the hero walks to a monster, a stone, a chest or a door, or he would never fight.
+  Now and then a random hero is loaded, so that all 18 looks and all items come up
+- A strike that began stays on its target. A hit that wakes a monster makes the one who hit its target
+- `move_props` gets my attack 4 times, because I am the only fighter. 013 and 019 must give each one's own
+
+For later:
+- 012: a second fighter is seen and attacked at once. "Monsters ignore him" needs a check in `nearest_seen`, and `spawn` stays away from him too
+- 012: `enter_floor` puts all fighters on the same spot at the south door
+- 013, 021: monsters still go after a fallen fighter (`fall_ms`), as they do today
+- 019: `reward` knows a floor was just cleared from `killed` minus the kills of one player. With kills of two in one moment that can miss it
+- 019: `is_chased` asks if anyone is chased, not who. Going home while a friend fights would count as running away
+- 022: a fighter who leaves must keep his place in the list, or `target`, `owner` and `hit_by` point at somebody else

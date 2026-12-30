@@ -80,6 +80,9 @@ const BOLT_MS: u32 = 900u32
 const BOLT_SPEED: f32 = 480.0
 const BOLT_REACH: f32 = 36.0
 
+// how many heroes and helpers a dungeon can hold. `Foe.hit_by` has room for no more, see `skill_bit`
+const MOST_FIGHTERS: u64 = 4u64
+
 // hero skills, their numbers are SKILLS in content.blood. pixels a second
 const DASH_SPEED: f32 = 640.0
 // shorter than any wall is thick, so no wall is jumped over
@@ -169,6 +172,8 @@ pub struct Foe {
     chill_ms: u32 = 0u32
     // one bit for each dash or shot that already hit it, see `skill_bit`
     hit_by: u32 = 0u32
+    // the place in `fighters` of the one it is after
+    target: u64 = 0u64
 }
 
 // a magic stone on the floor. `kind` is the Foe.kind of the monster that dropped it
@@ -184,6 +189,8 @@ pub struct Stone {
 pub struct Prop {
     kind: u32 = 0u32
     at: Walker = Walker {}
+    // a bomb, bolt or shot: the place in `fighters` of whose it is
+    owner: u64 = 0u64
     // a bomb: time left. the others: time since it began
     ms: u32 = 0u32
     // a ring or chill: how far it goes
@@ -195,20 +202,12 @@ pub struct Prop {
     bit: u32 = 0u32
 }
 
-pub struct Dungeon {
+// one who walks and fights in the dungeon
+@derive(Copy)
+pub struct Fighter {
     hero: Walker = Walker {}
-    foes: Vec<Foe> = []
-    stones: Vec<Stone> = []
-    // at most 13: the 5 bombs one can carry, a bolt, a chest, 4 shots and 2 flashes of skills
-    props: Vec<Prop> = []
-    // how far monsters see
+    // how far monsters see him
     sight: f32 = SIGHT
-    spawned: u32 = 0u32
-    wave_spawned: u32 = 0u32
-    killed: u32 = 0u32
-    spawn_ms: u32 = 500u32
-    respawn_ms: u32 = 0u32
-    luck: u64 = 1u64
     // time left on each of these, 0 = ready
     swing_ms: u32 = 0u32
     power_ms: u32 = 0u32
@@ -236,6 +235,21 @@ pub struct Dungeon {
     is_off_exit: bool = false
     // the hero was already told that the chest needs a key
     is_at_chest: bool = false
+}
+
+pub struct Dungeon {
+    // number 0 is me. at most MOST_FIGHTERS
+    fighters: Vec<Fighter> = [Fighter {}]
+    foes: Vec<Foe> = []
+    stones: Vec<Stone> = []
+    // at most 13 for each fighter: the 5 bombs one can carry, a bolt, a chest, 4 shots and 2 flashes of skills
+    props: Vec<Prop> = []
+    spawned: u32 = 0u32
+    wave_spawned: u32 = 0u32
+    killed: u32 = 0u32
+    spawn_ms: u32 = 500u32
+    respawn_ms: u32 = 0u32
+    luck: u64 = 1u64
 }
 
 pub struct Kills {
@@ -272,7 +286,7 @@ fn shown_state_ms(f: Foe, floor: u32) -> f32 {
     }
 }
 // jump_ms also counts the wait on the ground, the air part comes first
-fn is_in_air(d: Dungeon) -> bool { d.jump_ms > JUMP_WAIT_MS - JUMP_MS }
+fn is_in_air(a: Fighter) -> bool { a.jump_ms > JUMP_WAIT_MS - JUMP_MS }
 
 fn less(time: u32, ms: u32) -> u32 { if time > ms { time - ms } else { 0u32 } }
 
@@ -283,14 +297,14 @@ fn distance(a: Walker, b: Walker) -> f32 {
 }
 
 // nothing can hurt him
-fn is_guarded(d: Dungeon) -> bool { d.guard_ms > 0u32 || d.dash > 0.0 }
+fn is_guarded(a: Fighter) -> bool { a.guard_ms > 0u32 || a.dash > 0.0 }
 
 // what a skill still does to the hero stops at once. the waits go on
-fn end_skills(mut d: Dungeon) {
-    d.guard_ms = 0u32
-    d.rage_ms = 0u32
-    d.rage = 0u32
-    d.dash = 0.0
+fn end_skills(mut a: Fighter) {
+    a.guard_ms = 0u32
+    a.rage_ms = 0u32
+    a.rage = 0u32
+    a.dash = 0.0
 }
 
 // `percent` of a number, to the nearest
@@ -304,22 +318,24 @@ fn roll(mut d: Dungeon, below: u64) -> u64 {
 
 // keeps the cooldowns and the luck, everything else starts over
 fn enter_floor(mut d: Dungeon) {
-    // he comes in through the south door
-    d.hero = Walker { x: EXIT_X, y: EXIT_Y, facing: FACE_UP }
     d.foes.clear()
     d.stones.clear()
     d.props.clear()
     if roll(mut d, CHEST_ODDS) == 0u64 { d.props.push(Prop { kind: PROP_CHEST, at: CHEST_SPOTS[roll(mut d, 8u64)] }) }
-    d.is_at_chest = false
     d.spawned = 0u32
     d.wave_spawned = 0u32
     d.killed = 0u32
     d.spawn_ms = 500u32
     d.respawn_ms = 0u32
-    d.is_off_stairs = false
-    d.is_off_exit = false
-    d.fall_ms = 0u32
-    end_skills(mut d)
+    for i in 0u64..d.fighters.len() {
+        // they come in through the south door
+        d.fighters[i].hero = Walker { x: EXIT_X, y: EXIT_Y, facing: FACE_UP }
+        d.fighters[i].is_at_chest = false
+        d.fighters[i].is_off_stairs = false
+        d.fighters[i].is_off_exit = false
+        d.fighters[i].fall_ms = 0u32
+        end_skills(mut d.fighters[i])
+    }
 }
 
 // looks for a wall every few steps on the straight line between them
@@ -337,7 +353,10 @@ fn spawn(mut d: Dungeon, floor: u32) {
     let kind = if is_mixed && roll(mut d, 3u64) == 0u64 { 1u32 } else { 0u32 }
     for _ in 0u32..20u32 {
         let at = if is_boss_floor(floor) { BOSS_SPAWN } else { CAVE_SPAWNS[roll(mut d, CAVE_SPAWN_COUNT)] }
-        let is_free = distance(at, d.hero) > SPAWN_DISTANCE
+        let is_free = true
+        for i in 0u64..d.fighters.len() {
+            if distance(at, d.fighters[i].hero) <= SPAWN_DISTANCE { is_free = false }
+        }
         for i in 0u64..d.foes.len() {
             if distance(at, d.foes[i].at) < SPAWN_APART { is_free = false }
         }
@@ -432,15 +451,46 @@ fn chase(mut f: Foe, room: str, hero: Walker, step: f32, ms: u32) {
     f.detour_ms = DETOUR_MS
 }
 
-// one foe for `ms`. returns true at the moment its attack lands on the hero
+// the nearest fighter a monster at `at` can see, fighters.len() when it sees nobody
+fn nearest_seen(d: Dungeon, room: str, at: Walker) -> u64 {
+    let found = d.fighters.len()
+    let nearest = LOSE_SIGHT
+    for i in 0u64..d.fighters.len() {
+        let a = d.fighters[i]
+        let far = distance(at, a.hero)
+        if far < a.sight && far < nearest && sees(room, at, a.hero) {
+            found = i
+            nearest = far
+        }
+    }
+    found
+}
+
+// a chasing monster that lost sight of its fighter goes for another one it sees. when it sees nobody, it still follows the old one
+fn find_target(d: Dungeon, mut f: Foe, room: str) {
+    if d.fighters.len() == 1u64 { return }
+    let old = d.fighters[f.target].hero
+    if distance(f.at, old) <= LOSE_SIGHT && sees(room, f.at, old) { return }
+    let seen = nearest_seen(d, room, f.at)
+    if seen == d.fighters.len() { return }
+    f.target = seen
+    // the wall it followed was on the way to the old one
+    f.detour_ms = 0u32
+}
+
+// one foe for `ms`. returns true at the moment its attack lands on its target
 fn think(mut d: Dungeon, mut f: Foe, room: str, floor: u32, ms: u32) -> bool {
     f.state_ms += ms
     f.hurt_ms = less(f.hurt_ms, ms)
-    let far = distance(f.at, d.hero)
+    if f.state == FOE_CHASE { find_target(d, mut f, room) }
+    let hero = d.fighters[f.target].hero
+    let far = distance(f.at, hero)
     let step = (50.0 + monster_of(floor, f.kind).speed.to_f32() * 8.0) * PACE * ms.to_f32() / 1000.0
     match f.state {
         FOE_WANDER => {
-            if far < d.sight && sees(room, f.at, d.hero) {
+            let seen = nearest_seen(d, room, f.at)
+            if seen < d.fighters.len() {
+                f.target = seen
                 set_state(mut f, FOE_CHASE)
                 return false
             }
@@ -454,17 +504,18 @@ fn think(mut d: Dungeon, mut f: Foe, room: str, floor: u32, ms: u32) -> bool {
         FOE_CHASE => {
             if far > LOSE_SIGHT {
                 set_state(mut f, FOE_WANDER)
-            } else if far < FOE_REACH && sees(room, f.at, d.hero) {
-                f.at.facing = if d.hero.x > f.at.x { FACE_RIGHT } else { FACE_LEFT }
+            } else if far < FOE_REACH && sees(room, f.at, hero) {
+                f.at.facing = if hero.x > f.at.x { FACE_RIGHT } else { FACE_LEFT }
                 set_state(mut f, FOE_WINDUP)
             } else {
-                chase(mut f, room, d.hero, step, ms)
+                chase(mut f, room, hero, step, ms)
             }
         }
         FOE_WINDUP => {
             if f.state_ms >= WINDUP_MS {
                 set_state(mut f, FOE_REST)
-                return far < FOE_HIT_REACH && !is_in_air(d) && !is_guarded(d) && d.safe_ms == 0u32
+                let a = d.fighters[f.target]
+                return far < FOE_HIT_REACH && !is_in_air(a) && !is_guarded(a) && a.safe_ms == 0u32
             }
         }
         _ => {
@@ -474,9 +525,9 @@ fn think(mut d: Dungeon, mut f: Foe, room: str, floor: u32, ms: u32) -> bool {
     false
 }
 
-// every foe moves. returns the attack strength of the one that hit the hero, 0 when nobody did
-fn move_foes(mut d: Dungeon, room: str, floor: u32, ms: u32) -> u32 {
-    let hit = 0u32
+// every foe moves. returns for each fighter the attack strength of the one that hit him, 0 when nobody did
+fn move_foes(mut d: Dungeon, room: str, floor: u32, ms: u32) -> [u32; 4] {
+    let hits = [0u32; 4]
     d.foes.retain(|f: Foe| -> bool { f.state != FOE_DYING || f.state_ms < DYING_MS })
     for i in 0u64..d.foes.len() {
         let f = d.foes[i]
@@ -495,8 +546,8 @@ fn move_foes(mut d: Dungeon, room: str, floor: u32, ms: u32) -> u32 {
         let own_ms = ms - cold + f.chill_ms / 2u32 - (f.chill_ms - cold) / 2u32
         f.chill_ms -= cold
         if think(mut d, mut f, room, floor, own_ms) {
-            hit = monster_of(floor, f.kind).attack
-            d.safe_ms = SAFE_MS
+            hits[f.target] = monster_of(floor, f.kind).attack
+            d.fighters[f.target].safe_ms = SAFE_MS
         }
         // keep some room between them, or they look like one monster
         for j in 0u64..d.foes.len() {
@@ -509,7 +560,7 @@ fn move_foes(mut d: Dungeon, room: str, floor: u32, ms: u32) -> u32 {
         }
         d.foes[i] = f
     }
-    hit
+    hits
 }
 
 // in front of the hero and close enough
@@ -525,8 +576,8 @@ fn drop_stone(mut d: Dungeon, stone: Stone) {
     if d.stones.len() < MAX_FLOOR_STONES { d.stones.push(stone) }
 }
 
-// one foe takes damage that comes from `from`
-fn hurt(mut d: Dungeon, i: u64, room: str, floor: u32, damage: u32, from: Walker, mut won: Kills) {
+// one foe takes damage by fighter `who`, that comes from `from`
+fn hurt(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, damage: u32, from: Walker, mut won: Kills) {
     let f = d.foes[i]
     f.hurt_ms = HURT_MS
     if damage >= f.hp {
@@ -548,7 +599,10 @@ fn hurt(mut d: Dungeon, i: u64, room: str, floor: u32, damage: u32, from: Walker
     } else {
         f.hp -= damage
         // being hit also wakes it up
-        if f.state == FOE_WANDER { set_state(mut f, FOE_CHASE) }
+        if f.state == FOE_WANDER {
+            f.target = who
+            set_state(mut f, FOE_CHASE)
+        }
         let far = distance(from, f.at)
         if far > 1.0 {
             slide(mut f.at, room, (f.at.x - from.x) / far * KNOCKBACK, (f.at.y - from.y) / far * KNOCKBACK)
@@ -558,17 +612,17 @@ fn hurt(mut d: Dungeon, i: u64, room: str, floor: u32, damage: u32, from: Walker
 }
 
 // hits every foe in front, or all around with a power swing
-fn swing(mut d: Dungeon, room: str, floor: u32, damage: u32, is_power: bool) -> Kills {
+fn swing(mut d: Dungeon, who: u64, room: str, floor: u32, damage: u32, is_power: bool) -> Kills {
     let won = Kills {}
-    d.swing_ms = SWING_MS
-    d.is_power_swing = is_power
-    if is_power { d.power_ms = POWER_MS }
+    let hero = d.fighters[who].hero
+    d.fighters[who].swing_ms = SWING_MS
+    d.fighters[who].is_power_swing = is_power
+    if is_power { d.fighters[who].power_ms = POWER_MS }
     for i in 0u64..d.foes.len() {
         let f = d.foes[i]
-        let is_hit = if is_power { distance(d.hero, f.at) < HERO_REACH + 12.0 } else { is_in_swing(d.hero, f.at) }
-        if !can_fight(f) || !is_hit || !sees(room, d.hero, f.at) { continue }
-        let from = d.hero
-        hurt(mut d, i, room, floor, damage, from, mut won)
+        let is_hit = if is_power { distance(hero, f.at) < HERO_REACH + 12.0 } else { is_in_swing(hero, f.at) }
+        if !can_fight(f) || !is_hit || !sees(room, hero, f.at) { continue }
+        hurt(mut d, who, i, room, floor, damage, hero, mut won)
     }
     won
 }
@@ -595,41 +649,44 @@ fn fly(mut d: Dungeon, mut p: Prop, room: str, floor: u32, damage: u32, ms: u32,
     }
     if first == d.foes.len() { return false }
     let from = p.at
-    hurt(mut d, first, room, floor, damage, from, mut won)
+    hurt(mut d, p.owner, first, room, floor, damage, from, mut won)
     true
 }
 
-// each shot and dash hits a monster once: 4 bits for V, 4 for Z. a skill is long over before it is ready again
-fn skill_bit(slot: u64, shot: u32) -> u32 { 1u32 << (slot.to_u32() * 4u32 + shot) }
+// the first of the 4 bits a skill has in `hit_by`: 8 for each fighter, 4 for V and 4 for Z
+fn skill_place(who: u64, slot: u64) -> u32 { (who * 8u64 + slot * 4u64).to_u32() }
+
+// each shot and dash hits a monster once. a skill is long over before it is ready again
+fn skill_bit(who: u64, slot: u64, shot: u32) -> u32 { 1u32 << (skill_place(who, slot) + shot) }
 
 // hits everyone within `reach` of `at` who this `bit` did not hit yet
-fn hurt_once(mut d: Dungeon, at: Walker, reach: f32, bit: u32, damage: u32, room: str, floor: u32, mut won: Kills) {
+fn hurt_once(mut d: Dungeon, who: u64, at: Walker, reach: f32, bit: u32, damage: u32, room: str, floor: u32, mut won: Kills) {
     for i in 0u64..d.foes.len() {
         let f = d.foes[i]
         if !can_fight(f) || f.hit_by & bit != 0u32 || distance(at, f.at) >= reach || !sees(room, at, f.at) { continue }
         d.foes[i].hit_by = f.hit_by | bit
-        hurt(mut d, i, room, floor, damage, at, mut won)
+        hurt(mut d, who, i, room, floor, damage, at, mut won)
     }
 }
 
 // starts skill `k`. way_x and way_y are where he aims, `attack` is his attack now. HEAL only shows here
-fn cast(mut d: Dungeon, slot: u64, k: Skill, way_x: f32, way_y: f32, attack: u32, room: str, floor: u32) -> Kills {
+fn cast(mut d: Dungeon, who: u64, slot: u64, k: Skill, way_x: f32, way_y: f32, attack: u32, room: str, floor: u32) -> Kills {
     let won = Kills {}
-    let hero = d.hero
+    let hero = d.fighters[who].hero
     let damage = part_of(attack, k.power)
-    for i in 0u64..d.foes.len() { d.foes[i].hit_by = d.foes[i].hit_by & ~(15u32 << (slot.to_u32() * 4u32)) }
-    if d.swing_ms == 0u32 && (k.kind == DASH || k.kind == RING || k.kind == SHOT) {
+    for i in 0u64..d.foes.len() { d.foes[i].hit_by = d.foes[i].hit_by & ~(15u32 << skill_place(who, slot)) }
+    if d.fighters[who].swing_ms == 0u32 && (k.kind == DASH || k.kind == RING || k.kind == SHOT) {
         // the pose of a normal hit. in the middle of one it goes on, so a skill never costs a hit
-        d.swing_ms = SWING_MS
-        d.is_power_swing = false
+        d.fighters[who].swing_ms = SWING_MS
+        d.fighters[who].is_power_swing = false
     }
     match k.kind {
         DASH => {
-            d.dash = k.reach
-            d.dash_x = way_x
-            d.dash_y = way_y
-            d.dash_damage = damage
-            d.dash_bit = skill_bit(slot, 0u32)
+            d.fighters[who].dash = k.reach
+            d.fighters[who].dash_x = way_x
+            d.fighters[who].dash_y = way_y
+            d.fighters[who].dash_damage = damage
+            d.fighters[who].dash_bit = skill_bit(who, slot, 0u32)
         }
         RING => {
             d.props.push(Prop { kind: PROP_RING, at: hero, reach: k.reach })
@@ -637,7 +694,7 @@ fn cast(mut d: Dungeon, slot: u64, k: Skill, way_x: f32, way_y: f32, attack: u32
                 let f = d.foes[i]
                 let far = distance(hero, f.at)
                 if !can_fight(f) || far >= k.reach || !sees(room, hero, f.at) { continue }
-                hurt(mut d, i, room, floor, damage, hero, mut won)
+                hurt(mut d, who, i, room, floor, damage, hero, mut won)
                 if far <= 1.0 || !can_fight(d.foes[i]) { continue }
                 // in small steps, so he comes to stand right at a wall
                 for _ in 0u32..6u32 { slide(mut d.foes[i].at, room, (f.at.x - hero.x) / far * RING_PUSH / 6.0, (f.at.y - hero.y) / far * RING_PUSH / 6.0) }
@@ -648,14 +705,14 @@ fn cast(mut d: Dungeon, slot: u64, k: Skill, way_x: f32, way_y: f32, attack: u32
                 // straight ahead, then one to each side
                 let side = if shot == 0u32 { 0.0 } else if shot == 1u32 { SPREAD_SIN } else { -SPREAD_SIN }
                 let ahead = if shot == 0u32 { 1.0 } else { SPREAD_COS }
-                d.props.push(Prop { kind: PROP_SHOT, at: hero, way_x: way_x * ahead - way_y * side, way_y: way_y * ahead + way_x * side, damage, bit: skill_bit(slot, shot) })
+                d.props.push(Prop { kind: PROP_SHOT, at: hero, owner: who, way_x: way_x * ahead - way_y * side, way_y: way_y * ahead + way_x * side, damage, bit: skill_bit(who, slot, shot) })
             }
         }
-        GUARD => { d.guard_ms = k.ms }
+        GUARD => { d.fighters[who].guard_ms = k.ms }
         HEAL => { d.props.push(Prop { kind: PROP_HEAL, at: hero }) }
         RAGE => {
-            d.rage_ms = k.ms
-            d.rage = k.power
+            d.fighters[who].rage_ms = k.ms
+            d.fighters[who].rage = k.power
         }
         _ => {
             d.props.push(Prop { kind: PROP_CHILL, at: hero, reach: k.reach })
@@ -669,31 +726,32 @@ fn cast(mut d: Dungeon, slot: u64, k: Skill, way_x: f32, way_y: f32, attack: u32
 }
 
 // the hero rushes on for `ms`, until the way is over or a wall stops him
-fn rush(mut d: Dungeon, room: str, floor: u32, ms: u32) -> Kills {
+fn rush(mut d: Dungeon, who: u64, room: str, floor: u32, ms: u32) -> Kills {
     let won = Kills {}
     let left = DASH_SPEED * ms.to_f32() / 1000.0
-    while left > 0.0 && d.dash > 0.0 {
+    while left > 0.0 && d.fighters[who].dash > 0.0 {
         let step = if left < DASH_STEP { left } else { DASH_STEP }
-        if d.dash < step { step = d.dash }
+        if d.fighters[who].dash < step { step = d.fighters[who].dash }
         left -= step
-        let x = d.hero.x + d.dash_x * step
-        let y = d.hero.y + d.dash_y * step
+        let x = d.fighters[who].hero.x + d.fighters[who].dash_x * step
+        let y = d.fighters[who].hero.y + d.fighters[who].dash_y * step
         if !feet_fit(room, x, y) {
-            d.dash = 0.0
+            d.fighters[who].dash = 0.0
         } else {
-            d.hero.x = x
-            d.hero.y = y
-            d.dash -= step
+            d.fighters[who].hero.x = x
+            d.fighters[who].hero.y = y
+            d.fighters[who].dash -= step
         }
-        let at = d.hero
-        hurt_once(mut d, at, DASH_HIT_REACH, d.dash_bit, d.dash_damage, room, floor, mut won)
+        let at = d.fighters[who].hero
+        hurt_once(mut d, who, at, DASH_HIT_REACH, d.fighters[who].dash_bit, d.fighters[who].dash_damage, room, floor, mut won)
     }
     won
 }
 
-// fuses burn, bombs blow up, bolts fly, and what is over goes away
-fn move_props(mut d: Dungeon, room: str, floor: u32, attack: u32, ms: u32) -> Kills {
-    let won = Kills {}
+// fuses burn, bombs blow up, bolts fly, and what is over goes away.
+// takes the attack of each fighter now, returns what each of them killed
+fn move_props(mut d: Dungeon, room: str, floor: u32, attacks: [u32; 4], ms: u32) -> [Kills; 4] {
+    let won = [Kills {}, Kills {}, Kills {}, Kills {}]
     let left: Vec<Prop> = []
     for i in 0u64..d.props.len() {
         let p = d.props[i]
@@ -706,7 +764,7 @@ fn move_props(mut d: Dungeon, room: str, floor: u32, attack: u32, ms: u32) -> Ki
                     for j in 0u64..d.foes.len() {
                         let f = d.foes[j]
                         if !can_fight(f) || distance(p.at, f.at) >= BLAST_REACH || !sees(room, p.at, f.at) { continue }
-                        hurt(mut d, j, room, floor, attack + BOMB_DAMAGE, p.at, mut won)
+                        hurt(mut d, p.owner, j, room, floor, attacks[p.owner] + BOMB_DAMAGE, p.at, mut won[p.owner])
                     }
                 }
             }
@@ -714,14 +772,14 @@ fn move_props(mut d: Dungeon, room: str, floor: u32, attack: u32, ms: u32) -> Ki
                 p.ms += ms
                 is_over = p.ms >= BLAST_MS
             }
-            PROP_BOLT => { is_over = fly(mut d, mut p, room, floor, attack, ms, mut won) }
+            PROP_BOLT => { is_over = fly(mut d, mut p, room, floor, attacks[p.owner], ms, mut won[p.owner]) }
             PROP_SHOT => {
                 p.ms += ms
                 let step = BOLT_SPEED * ms.to_f32() / 1000.0
                 p.at.x += p.way_x * step
                 p.at.y += p.way_y * step
                 is_over = is_wall(room, p.at.x, p.at.y) || p.ms >= BOLT_MS
-                if !is_over { hurt_once(mut d, p.at, SHOT_REACH, p.bit, p.damage, room, floor, mut won) }
+                if !is_over { hurt_once(mut d, p.owner, p.at, SHOT_REACH, p.bit, p.damage, room, floor, mut won[p.owner]) }
             }
             PROP_RING | PROP_CHILL | PROP_HEAL => {
                 p.ms += ms
@@ -739,9 +797,9 @@ fn move_props(mut d: Dungeon, room: str, floor: u32, attack: u32, ms: u32) -> Ki
     won
 }
 
-// takes every stone the hero touches off the floor
-fn pick_up_stones(mut d: Dungeon, floor: u32) -> Found {
-    let hero = d.hero
+// takes every stone fighter `who` touches off the floor
+fn pick_up_stones(mut d: Dungeon, who: u64, floor: u32) -> Found {
+    let hero = d.fighters[who].hero
     let found = Found {}
     for i in 0u64..d.stones.len() {
         let stone = d.stones[i]
@@ -778,29 +836,29 @@ fn walks_into(hero: Walker, door: Walker, mut is_off: bool) -> bool {
 }
 
 // true once, when the hero walks onto the open stairs down
-fn takes_stairs(mut d: Dungeon) -> bool {
-    walks_into(d.hero, Walker { x: STAIRS_X, y: STAIRS_Y }, mut d.is_off_stairs)
+fn takes_stairs(mut a: Fighter) -> bool {
+    walks_into(a.hero, Walker { x: STAIRS_X, y: STAIRS_Y }, mut a.is_off_stairs)
 }
 
 // true once, when the hero intentionally walks up to the south exit door
-fn takes_exit(mut d: Dungeon) -> bool {
-    walks_into(d.hero, Walker { x: EXIT_X, y: EXIT_Y }, mut d.is_off_exit)
+fn takes_exit(mut a: Fighter) -> bool {
+    walks_into(a.hero, Walker { x: EXIT_X, y: EXIT_Y }, mut a.is_off_exit)
 }
 
 test "the stairs and the exit work at both sides of their doorway" {
     for floor in 4u32..=5u32 {
         let room = dungeon_room(floor)
         for x in [STAIRS_X - 32.0, STAIRS_X, STAIRS_X + 32.0] {
-            let up = Dungeon { hero: Walker { x, y: STAIRS_Y + 61.0 } }
-            let down = Dungeon { hero: Walker { x, y: EXIT_Y - 61.0 } }
-            let is_down = takes_stairs(mut up)
-            let is_out = takes_exit(mut down)
+            let up = Dungeon { fighters: [Fighter { hero: Walker { x, y: STAIRS_Y + 61.0 } }] }
+            let down = Dungeon { fighters: [Fighter { hero: Walker { x, y: EXIT_Y - 61.0 } }] }
+            let is_down = takes_stairs(mut up.fighters[0])
+            let is_out = takes_exit(mut down.fighters[0])
             assert !is_down && !is_out
             for _ in 0u32..20u32 {
-                walk(mut up.hero, room, 0, -1, 4.0)
-                walk(mut down.hero, room, 0, 1, 4.0)
-                is_down = takes_stairs(mut up) || is_down
-                is_out = takes_exit(mut down) || is_out
+                walk(mut up.fighters[0].hero, room, 0, -1, 4.0)
+                walk(mut down.fighters[0].hero, room, 0, 1, 4.0)
+                is_down = takes_stairs(mut up.fighters[0]) || is_down
+                is_out = takes_exit(mut down.fighters[0]) || is_out
             }
             assert is_down && is_out
         }
@@ -816,7 +874,7 @@ test "monsters come from far away, on floor, and only as many as needed" {
             spawn_some(mut d, floor, 50u32)
             if d.foes.len() > before {
                 let f = d.foes[before]
-                assert feet_fit(room, f.at.x, f.at.y) && distance(f.at, d.hero) > SPAWN_DISTANCE
+                assert feet_fit(room, f.at.x, f.at.y) && distance(f.at, d.fighters[0].hero) > SPAWN_DISTANCE
                 assert f.hp == monster_of(floor, f.kind).max_hp
             }
             assert d.foes.len() <= 5u64
@@ -851,26 +909,26 @@ test "a monster in the wall cannot hit or be hit, counts, and then is a normal o
         let at = d.foes[0].at
         let full = d.foes[0].hp
         let crack = monster_of(floor, d.foes[0].kind).crack_ms
-        d.hero = at
+        d.fighters[0].hero = at
         for _ in 0u32..(crack + LEAP_MS) / 50u32 - 1u32 {
-            assert swing(mut d, room, floor, 999u32, true).count == 0u32
+            assert swing(mut d, 0u64, room, floor, 999u32, true).count == 0u32
             d.props.push(Prop { kind: PROP_BOMB, at, ms: 1u32 })
             d.props.push(Prop { kind: PROP_BOLT, at })
-            assert move_props(mut d, room, floor, 999u32, 1u32).count == 0u32
-            assert move_foes(mut d, room, floor, 50u32) == 0u32
+            assert move_props(mut d, room, floor, [999u32; 4], 1u32)[0].count == 0u32
+            assert move_foes(mut d, room, floor, 50u32)[0] == 0u32
             assert d.foes[0].state == FOE_EMERGE && d.foes[0].hp == full && distance(d.foes[0].at, at) == 0.0 && !is_chased(d)
         }
-        assert move_foes(mut d, room, floor, 50u32) == 0u32
+        assert move_foes(mut d, room, floor, 50u32)[0] == 0u32
         assert d.foes[0].state == FOE_WANDER && d.foes[0].state_ms == 0u32
         // nobody fights back: it fills up to the most allowed and stays there
-        d.hero = Walker {}
+        d.fighters[0].hero = Walker {}
         for _ in 0u32..2000u32 {
             spawn_some(mut d, floor, 50u32)
             let _ = move_foes(mut d, room, floor, 50u32)
             assert alive_foes(d) <= most
         }
         assert alive_foes(d) == most
-        assert swing(mut d, room, floor, 0u32, false).count == 0u32
+        assert swing(mut d, 0u64, room, floor, 0u32, false).count == 0u32
     }
 }
 
@@ -944,11 +1002,11 @@ test "regular floors respawn after a cooldown once cleared, bosses do not" {
 
 test "a monster sees the hero, chases and hits, but not through a wall" {
     let room = deep_caves_room()
-    let d = Dungeon { hero: Walker { x: 1008.0, y: 600.0 } }
+    let d = Dungeon { fighters: [Fighter { hero: Walker { x: 1008.0, y: 600.0 } }] }
     d.foes.push(Foe { hp: 12u32, at: Walker { x: 1168.0, y: 600.0 } })
     let hit = 0u32
     for _ in 0u32..100u32 {
-        if hit == 0u32 { hit = move_foes(mut d, room, 1u32, 50u32) }
+        if hit == 0u32 { hit = move_foes(mut d, room, 1u32, 50u32)[0] }
     }
     assert hit == cave_slime().attack
     // the rock in the middle of the room is between these two
@@ -956,32 +1014,145 @@ test "a monster sees the hero, chases and hits, but not through a wall" {
     assert sees(room, Walker { x: 1008.0, y: 600.0 }, Walker { x: 1168.0, y: 600.0 })
 }
 
+test "with two fighters the nearer one is attacked, and a hit on one neither hurts nor protects the other" {
+    let room = deep_caves_room()
+    let left = Fighter { hero: Walker { x: 1008.0, y: 600.0 } }
+    let right = Fighter { hero: Walker { x: 1208.0, y: 600.0 } }
+    // whoever is nearer, number 0 or number 1
+    for near in 0u64..2u64 {
+        let far = 1u64 - near
+        let d = Dungeon { fighters: if near == 0u64 { [right, left] } else { [left, right] } }
+        d.foes.push(Foe { at: Walker { x: 1148.0, y: 600.0 } })
+        let hits = [0u32; 4]
+        for _ in 0u32..100u32 { if hits[0] + hits[1] == 0u32 { hits = move_foes(mut d, room, 1u32, 50u32) } }
+        assert hits[near] == cave_slime().attack && hits[far] == 0u32
+        assert d.fighters[near].safe_ms == SAFE_MS && d.fighters[far].safe_ms == 0u32
+        // he is safe now, the other one is not. a guard is also only for the one who has it
+        d.fighters[near].guard_ms = 5000u32
+        d.foes.clear()
+        d.foes.push(Foe { at: Walker { x: d.fighters[near].hero.x + 30.0, y: 600.0 }, state: FOE_WINDUP, state_ms: 440u32, target: near })
+        d.foes.push(Foe { at: Walker { x: d.fighters[far].hero.x + 30.0, y: 600.0 }, state: FOE_WINDUP, state_ms: 440u32, target: far })
+        hits = move_foes(mut d, room, 1u32, 20u32)
+        assert hits[near] == 0u32 && hits[far] == cave_slime().attack
+        // and both can be hit in one moment
+        for i in 0u64..2u64 {
+            d.fighters[i].safe_ms = 0u32
+            d.fighters[i].guard_ms = 0u32
+            d.foes[i].state = FOE_WINDUP
+            d.foes[i].state_ms = 440u32
+        }
+        hits = move_foes(mut d, room, 1u32, 20u32)
+        assert hits[0] == cave_slime().attack && hits[1] == cave_slime().attack
+    }
+}
+
+test "a monster stays with its fighter while it sees him, else it takes another one it sees" {
+    let room = deep_caves_room()
+    let d = Dungeon { fighters: [Fighter { hero: Walker { x: 1008.0, y: 600.0 } }, Fighter { hero: Walker { x: 1208.0, y: 600.0 } }] }
+    d.foes.push(Foe { hp: 99u32, at: Walker { x: 1148.0, y: 600.0 }, state: FOE_CHASE })
+    let _ = move_foes(mut d, room, 1u32, 16u32)
+    assert d.foes[0].target == 0u64
+    // behind the rock
+    d.fighters[0].hero.y = 740.0
+    d.foes[0].at = Walker { x: 1008.0, y: 600.0 }
+    let _ = move_foes(mut d, room, 1u32, 16u32)
+    assert d.foes[0].target == 1u64
+    // nobody in sight: it keeps going after the last one
+    d.fighters[1].hero = Walker { x: 1008.0, y: 760.0 }
+    let _ = move_foes(mut d, room, 1u32, 16u32)
+    assert d.foes[0].target == 1u64 && d.foes[0].state == FOE_CHASE
+    // a lantern hides only the one who carries it
+    d.fighters[0] = Fighter { hero: Walker { x: 1108.0, y: 560.0 }, sight: 50.0 }
+    d.fighters[1].hero = Walker { x: 1258.0, y: 600.0 }
+    d.foes[0] = Foe { at: Walker { x: 1008.0, y: 560.0 } }
+    let _ = move_foes(mut d, room, 1u32, 16u32)
+    assert d.foes[0].target == 1u64 && d.foes[0].state == FOE_CHASE
+    // whoever wakes it with a hit is the one it goes for
+    d.foes[0] = Foe { hp: 99u32, at: Walker { x: 1238.0, y: 600.0 }, target: 0u64 }
+    d.fighters[1].hero.facing = FACE_LEFT
+    let _ = swing(mut d, 1u64, room, 1u32, 1u32, false)
+    assert d.foes[0].target == 1u64 && d.foes[0].state == FOE_CHASE
+}
+
+test "a bomb, bolt or shot has the attack of its owner, and its kills count for him" {
+    let room = deep_caves_room()
+    let foe = Foe { hp: 40u32, at: Walker { x: ROOM_SPAWN_X + 20.0 }, state: FOE_REST }
+    for owner in 0u64..MOST_FIGHTERS {
+        let attacks = [1u32; 4]
+        attacks[owner] = 40u32
+        for kind in [PROP_BOMB, PROP_BOLT, PROP_SHOT] {
+            let d = Dungeon { fighters: [Fighter {}, Fighter {}, Fighter {}, Fighter {}] }
+            d.foes.push(foe)
+            d.props.push(Prop { kind, owner, ms: 1u32, damage: 40u32, bit: skill_bit(owner, 0u64, 0u32) })
+            let won = move_props(mut d, room, 1u32, attacks, 1u32)
+            for i in 0u64..MOST_FIGHTERS { assert won[i].count == if i == owner { 1u32 } else { 0u32 } }
+            assert won[owner].xp == cave_slime().xp && d.killed == 1u32
+        }
+    }
+}
+
+test "the skills of four fighters hit the same monster once each" {
+    let room = deep_caves_room()
+    let d = Dungeon { fighters: [Fighter {}, Fighter {}, Fighter {}, Fighter {}] }
+    let used = 0u32
+    d.foes.push(Foe { hp: 100u32, state: FOE_REST })
+    for who in 0u64..MOST_FIGHTERS {
+        for slot in 0u64..2u64 {
+            for shot in 0u32..4u32 {
+                let bit = skill_bit(who, slot, shot)
+                assert used & bit == 0u32
+                used = used | bit
+                let won = Kills {}
+                for _ in 0u32..3u32 { hurt_once(mut d, who, d.foes[0].at, 40.0, bit, 1u32, room, 1u32, mut won) }
+            }
+        }
+    }
+    assert d.foes[0].hp == 68u32 && d.foes[0].hit_by == used
+    // a new cast of one skill forgets only its own hits
+    let _ = cast(mut d, 3u64, 1u64, SKILLS[4][0], 1.0, 0.0, 5u32, room, 1u32)
+    assert d.foes[0].hit_by == used & 268435455u32
+    assert d.props[0].owner == 3u64 && d.fighters[3].swing_ms > 0u32 && d.fighters[0].swing_ms == 0u32
+}
+
+test "monsters come far away from every fighter" {
+    let d = Dungeon { fighters: [Fighter { hero: Walker { x: 800.0, y: 268.0 } }, Fighter { hero: Walker { x: 1216.0, y: 268.0 } }, Fighter { hero: Walker { x: 200.0, y: 775.0 } }, Fighter { hero: Walker { x: 1816.0, y: 775.0 } }] }
+    for i in 0u64..300u64 {
+        d.luck = i + 1u64
+        d.foes.clear()
+        spawn(mut d, 1u32)
+        // most places are taken here, so now and then it finds none and tries again later
+        if d.foes.len() == 0u64 { continue }
+        for a in d.fighters { assert distance(a.hero, d.foes[0].at) > SPAWN_DISTANCE }
+    }
+    assert d.spawned > 250u32
+}
+
 test "a jump or a step back dodges the hit" {
     let room = deep_caves_room()
     let ready = Foe { hp: 12u32, state: FOE_WINDUP, state_ms: 440u32, at: Walker { x: ROOM_SPAWN_X + 30.0 } }
     let still = Dungeon {}
     still.foes.push(ready)
-    assert move_foes(mut still, room, 1u32, 20u32) > 0u32
-    let jumping = Dungeon { jump_ms: JUMP_WAIT_MS }
+    assert move_foes(mut still, room, 1u32, 20u32)[0] > 0u32
+    let jumping = Dungeon { fighters: [Fighter { jump_ms: JUMP_WAIT_MS }] }
     jumping.foes.push(ready)
-    assert move_foes(mut jumping, room, 1u32, 20u32) == 0u32
-    let away = Dungeon { hero: Walker { x: ROOM_SPAWN_X - 30.0 } }
+    assert move_foes(mut jumping, room, 1u32, 20u32)[0] == 0u32
+    let away = Dungeon { fighters: [Fighter { hero: Walker { x: ROOM_SPAWN_X - 30.0 } }] }
     away.foes.push(ready)
-    assert move_foes(mut away, room, 1u32, 20u32) == 0u32
+    assert move_foes(mut away, room, 1u32, 20u32)[0] == 0u32
 }
 
 test "a swing hits only in front, a power swing all around" {
     let room = deep_caves_room()
-    let d = Dungeon { hero: Walker { facing: FACE_RIGHT } }
+    let d = Dungeon { fighters: [Fighter { hero: Walker { facing: FACE_RIGHT } }] }
     d.foes.push(Foe { hp: 12u32, at: Walker { x: ROOM_SPAWN_X + 30.0 } })
     d.foes.push(Foe { hp: 12u32, at: Walker { x: ROOM_SPAWN_X - 30.0 } })
-    assert swing(mut d, room, 1u32, 5u32, false).count == 0u32
+    assert swing(mut d, 0u64, room, 1u32, 5u32, false).count == 0u32
     assert d.foes[0].hp == 7u32 && d.foes[1].hp == 12u32
     assert d.foes[0].at.x > ROOM_SPAWN_X + 30.0
-    let won = swing(mut d, room, 1u32, 12u32, true)
+    let won = swing(mut d, 0u64, room, 1u32, 12u32, true)
     assert won.count == 2u32 && won.xp == 2u32 * cave_slime().xp && d.killed == 2u32
     // the dead are not hit again and disappear
-    assert swing(mut d, room, 1u32, 12u32, true).count == 0u32
+    assert swing(mut d, 0u64, room, 1u32, 12u32, true).count == 0u32
     let _ = move_foes(mut d, room, 1u32, DYING_MS)
     let _ = move_foes(mut d, room, 1u32, 1u32)
     assert d.foes.len() == 0u64
@@ -990,15 +1161,15 @@ test "a swing hits only in front, a power swing all around" {
 test "the dead drop a stone where they fell, and touching it picks it up once" {
     let room = deep_caves_room()
     for floor in 1u32..=DEEP_CAVES_FLOORS {
-        let d = Dungeon { hero: Walker { facing: FACE_RIGHT } }
+        let d = Dungeon { fighters: [Fighter { hero: Walker { facing: FACE_RIGHT } }] }
         d.foes.push(Foe { at: Walker { x: ROOM_SPAWN_X + 30.0 } })
-        assert swing(mut d, room, floor, 5u32, false).count == 1u32
+        assert swing(mut d, 0u64, room, floor, 5u32, false).count == 1u32
         assert d.stones.len() == 1u64 && d.stones[0].at.x == ROOM_SPAWN_X + 30.0 && d.stones[0].at.y == ROOM_SPAWN_Y
-        assert pick_up_stones(mut d, floor).count == 0u32
-        d.hero.x += 20.0
-        let found = pick_up_stones(mut d, floor)
+        assert pick_up_stones(mut d, 0u64, floor).count == 0u32
+        d.fighters[0].hero.x += 20.0
+        let found = pick_up_stones(mut d, 0u64, floor)
         assert found.count == 1u32 && found.value == monster_of(floor, 0u32).stone_value
-        assert d.stones.len() == 0u64 && pick_up_stones(mut d, floor).count == 0u32
+        assert d.stones.len() == 0u64 && pick_up_stones(mut d, 0u64, floor).count == 0u32
     }
 }
 
@@ -1046,10 +1217,10 @@ test "walls and pillars do not hold up a chasing monster" {
         let floor = if i == 4u64 { DEEP_CAVES_FLOORS } else { 1u32 }
         let room = dungeon_room(floor)
         assert feet_fit(room, heroes[i].x, heroes[i].y) && feet_fit(room, foes[i].x, foes[i].y) && !sees(room, heroes[i], foes[i])
-        let d = Dungeon { hero: heroes[i] }
+        let d = Dungeon { fighters: [Fighter { hero: heroes[i] }] }
         d.foes.push(Foe { hp: 12u32, at: foes[i], state: FOE_CHASE })
         let hit = 0u32
-        for _ in 0u32..1800u32 { if hit == 0u32 { hit = move_foes(mut d, room, floor, 16u32) } }
+        for _ in 0u32..1800u32 { if hit == 0u32 { hit = move_foes(mut d, room, floor, 16u32)[0] } }
         assert hit > 0u32
     }
 }
