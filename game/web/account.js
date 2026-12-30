@@ -140,6 +140,9 @@ export function createCloudSync({ onStatus, onRemoteSave, onFreshHero, getLocalW
     signOut: sign_out,
     getAvatarId: () => runner.get_avatar_id(),
     saveAvatar: id => runner.save_avatar(id),
+    getState: () => runner.get_state(),
+    // true once the account has the newest save
+    sendLastSave: async () => await runner.flush() && runner.get_state() === 'ready',
     isWaiting: () => runner.is_waiting(),
     onSave: words => runner.on_save(words),
     close() {

@@ -5,6 +5,8 @@ import {
 } from './abi.js'
 import { readRuns } from './render.js'
 import { formatTrap } from './trap.js'
+// before map.js: the party window must get the keys first
+import { create_party } from './party.js'
 import { update_stage } from './stage.js'
 import { update_map } from './map.js'
 import { update_icons } from './icons.js'
@@ -237,6 +239,7 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
     onFreshHero: () => applyWords(FRESH_SAVE),
     getLocalWords: () => loadedWords ?? readCurrentWords(),
   })
+  const party = create_party({ account: cloudSync, save: saveGame })
   showSettings()
   // image names: hero, town background, this floor's monster, the one from the floor above, this floor's map. borrows the save buffer, which is only used inside one call
   function readArt() {
@@ -261,7 +264,8 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
     map: () => readArt()[4],
     tick(dx, dy, held, ms) {
       tickPtr ||= guard(() => alloc(TICK_CAP * 4))
-      const wait = cloudSync.isWaiting()
+      ;[dx, dy] = party.at_gate(dx, dy, ms)
+      const wait = cloudSync.isWaiting() || party.is_open()
       const n = guard(() => e.read_surface_tick(
         handle,
         wait ? 0 : dx,
@@ -274,6 +278,7 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
       const state = [...new Float32Array(e.memory.buffer, tickPtr, n)]
       // dying: save now, not at the next step, so a reload does not dodge it
       if (!wait && state[13] > 0) saveGame()
+      party.see(state)
       return state
     },
     sync: () => onSync?.(),

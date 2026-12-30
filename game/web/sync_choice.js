@@ -247,6 +247,7 @@ export function create_sync_runner({
   let user_name = 'Guest'
   let ready = false
   let waiting = false
+  let booting = true
   let closed = false
 
   let pending_words = null
@@ -466,6 +467,7 @@ export function create_sync_runner({
   async function boot() {
     if (closed) return
     clear_boot_timer()
+    booting = true
     try {
       const response = await fetch_fn(stats_url, { credentials: 'include' })
       if (closed) return
@@ -570,7 +572,17 @@ export function create_sync_runner({
         boot_timer = null
         void boot()
       }, next_retry_ms(boot_failures))
+    } finally {
+      booting = false
     }
+  }
+
+  // 'loading', 'choosing' which hero to keep, 'guest', 'ready', or 'failed'
+  function get_state() {
+    if (waiting) return 'choosing'
+    if (booting) return 'loading'
+    if (signed_in) return ready ? 'ready' : 'failed'
+    return boot_failures > 0 ? 'failed' : 'guest'
   }
 
   function retry_now() {
@@ -624,6 +636,7 @@ export function create_sync_runner({
     pagehide,
     retry_now,
     close,
+    get_state,
     get_avatar_id: () => avatar_id,
     save_avatar,
     is_waiting: () => waiting,
