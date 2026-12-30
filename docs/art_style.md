@@ -171,7 +171,7 @@ Crisp square pixels, dark outline, no blur, no anti-aliasing. Flat solid magenta
 ```
 
 ## Pictures for steps 007 to 025
-Helpers and friends use the hero pictures we have. Only one new picture is needed.
+Helpers and friends use the hero pictures we have. New pictures: `badges.jpg` for 015, and two for the Guild hall (026).
 
 ### Needed for step 015: badges
 Attach `assets/items/shop_2.jpg`. Save as `assets/items/badges.jpg`. Shown small, so big and simple shapes.
@@ -181,6 +181,40 @@ Row 1: a round iron shield with a copper rim, a short wooden staff with a glowin
 Row 2: a rolled parchment contract with a red wax seal, a round copper guild medal with a plain star, a curved war horn made of bone with copper rings, two small crossed banners in teal and gold
 Main colors: #10191c #354c4a #7f6343 #c99658 #f3c45d #62d18c #e8e0cf, violet #7e63a3.
 Crisp square pixels, dark outline, no blur, no anti-aliasing. Flat solid magenta background #FF00FF, no magenta on the icons. No shadow, no text, no letters, no numbers, no grid lines, no borders.
+```
+
+### Needed for step 026: the Guild hall from inside
+Attach `assets/maps/town.jpg` and `assets/maps/deep_caves.jpg`. Save as `assets/maps/guild_hall.jpg`.
+```text
+Top-down 3/4 orthogonal 2D pixel-art RPG interior map: the inside of an adventurers' Guild Hall. Same pixel-art style, pixel size, outlines and camera angle as the attached images: the building style of the attached town, and the room layout, floor slab size and scale of the attached dungeon room. 3:2 wide landscape, biggest size. One single closed room filling the whole image edge to edge. A standing person would be about 1/20 of the image height.
+
+Layout, seen from above:
+- Thick walls along all 4 edges: dark timber beams on grey stone, thin border, about 1/20 of the image width on the sides.
+- Bottom center, in the south wall: a wide open double door with warm daylight, same place and size as the south archway in the attached dungeon room.
+- Top center: a long reception counter of dark wood with copper edges, an open ledger, a small brass bell and one lantern on it. Clear free floor behind the counter, wide enough for one person to stand there, and shelves with scrolls on the wall behind.
+- Left side, halfway up: a shop corner with an L-shaped counter, and behind it racks with swords, armor and potion bottles.
+- Right side, halfway up: a big teal rug with gold trim, completely empty, with three round copper plates set flat into the floor in one row from left to right, far apart. This is where helpers wait.
+- Upper right wall: a large wooden notice board with blank parchment sheets and red wax seals.
+- Lower left corner: a stone fireplace with a warm fire, two round tables and a few stools close to the wall.
+- Lower right corner: barrels, crates and a few plants close to the wall.
+- Everything else is open flat walkable floor of worn wooden planks. A wide clear path leads from the door to the reception, to the shop corner and to the rug.
+
+Mood and colors: cozy, warm and safe, main colors #10191c #1a2727 #354c4a #7f6343 #c99658 #f3c45d #62d18c, light from copper lanterns and the fireplace, teal banners with a plain gold star on the walls. Floor calmer and darker than the furniture, so characters stand out clearly. Even light over the whole floor.
+
+Crisp pixel art, clean readable edges between floor, furniture and wall.
+No characters, no people, no animals, no text, no letters, no numbers, no labels, no UI, no border frame, no perspective tilt, no blur.
+```
+
+### Needed for step 026: Mumble, the Guild mascot
+Attach `assets/heroes_map/explorer.jpg`. Save as `assets/heroes_map/mumble.jpg`. No second sheet: he never fights.
+```text
+Pixel art sprite sheet for a top-down 2.5D game, same style, pixel size, outline and camera angle as the attached hero, but a different character: Mumble, the friendly mascot of an adventurers' guild. A small, round, chubby mole standing on two legs, soft dark brown fur, big pink nose, tiny happy eyes, round copper goggles pushed up on his forehead, a teal guild vest with gold trim and one round copper medal with a plain star, a little lantern on his belt, big digging paws. No weapon. Cute and funny, an original design. He is shorter and wider than the hero, about 60% of the cell height.
+Exactly 4 columns and 3 rows, equal square cells, image size 1664x1248, one full-body pose per cell, facing the viewer in every cell, same size and same foot position in every cell.
+Row 1, waiting: standing, breathing in, standing, blinking with closed eyes.
+Row 2, welcome: one paw half up, paw high up waving to the left, paw high up waving to the right, paw half up with a big smile.
+Row 3, talking: mouth open, mouth closed and pointing to the side, both paws up and happy, small bow.
+Main colors: #2b2118 #6b4a34 #e89b8c #3f7f86 #c99658 #f3c45d #e8e0cf.
+Flat solid magenta #FF00FF background, no magenta on the character. No text, letters, grid lines, shadows or scenery.
 ```
 
 ### Only when the idea is chosen (tasks/ideas.md)
