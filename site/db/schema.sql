@@ -14,3 +14,15 @@ CREATE TABLE IF NOT EXISTS hero_stats (
   save_words INTEGER[],
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- the hero as he was before a save replaced him: the first change in each hour (UTC), the newest 20 hours.
+-- to set a hero back, copy save_words from here into hero_stats
+CREATE TABLE IF NOT EXISTS hero_save_history (
+  user_id TEXT NOT NULL,
+  -- the hour in which he was replaced
+  replaced_hour TIMESTAMPTZ NOT NULL,
+  -- when these words were saved
+  saved_at TIMESTAMPTZ NOT NULL,
+  save_words INTEGER[] NOT NULL,
+  PRIMARY KEY (user_id, replaced_hour)
+);

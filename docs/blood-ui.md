@@ -86,7 +86,16 @@ The steps that are built are in `tasks/progress.md`, ticked when confirmed.
 
 ## Save game
 - `game/web/window.js` is customized (do not overwrite it with the stock copy): it loads `localStorage.floor_zero_save` on open and writes it after any step that changes it.
-- The save is a list of `u32` words written by `write_save` and validated by `read_save` in `game/floor_zero_ui.blood`. Bump `SAVE_VERSION` when the layout changes; old saves are then ignored.
+- The save is a list of `u32` words written by `write_save` and validated by `read_save` in `game/floor_zero_ui.blood`.
+- Adding words to the save, all in one change:
+  - Only at the end. Never move, remove or reuse a word, and leave `SAVE_VERSION` alone: another version refuses every old hero.
+  - The new layout gets a length of its own, in `read_save` (the old length becomes an `OLD_..._SAVE_WORDS`) and in `is_valid_save_length` in `site/src/routes/api/stats.ts`.
+  - A test that a save of the length before still loads.
+  - A new hero must have 0 in every new word. If not, teach `is_fresh_hero` in `sync_choice.js` about it, or kept heroes never come back.
+  - `SAVE_CAP` in `window.js` (128 words) must have room for it.
+- A save the game refuses is never written over (`open_save_slot` in `sync_choice.js`). It moves to `floor_zero_save_kept`, a list of `{ words, marker }`, where `marker` says whose account it was. On a start with a new hero (`is_fresh_hero`) the newest kept one that loads comes back and leaves the list. A hero with any progress is not replaced: then both stay, and there is no button yet to get the kept one.
+- If the browser has no room for the copy, nothing is saved over the refused hero.
+- In the database `hero_save_history` has the words from before the first change of each hour, the newest 20 for each hero, written in the same transaction as the save. The table must exist before the site that writes it goes live, or every save to an account fails.
 - The exports are named `read_surface_save` / `read_surface_load` because the preview package only allows `read_surface_*` symbols.
 - Tests: after `./run.sh build`, run `blood --db db test preview` inside `/home/tz/.local/blood/src/.blood/ui-preview`.
 

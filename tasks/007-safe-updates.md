@@ -33,3 +33,21 @@ Put the "keep or bring back" choice into `sync_choice.js`, so plain node can tes
 - Test: a normal save still loads and leaves no kept copy
 - On a local Postgres: 30 saves with changed times leave 20 rows, and a second save in the same hour adds none
 - `blood check`, `blood test`, `node game/web/account.test.mjs` and `bun run --cwd site typecheck` pass
+
+## Progress log
+- Browser: `open_save_slot` in `sync_choice.js` loads, keeps and writes the hero, `window.js` only calls it. The kept
+  save is a list, because going back twice can leave two heroes, and each one remembers his account
+- A new hero made after a refused one no longer counts as the newer save of that account: after the next update the game
+  asks which one to keep. Before, he was uploaded over the hero in the account without asking
+- `SAVE_CAP` is 128. No Blood change
+- Database: `hero_save_history`, one transaction, saves of one hero wait for each other
+- Measured on Postgres 17 in Docker, with the real POST handler and a fake session: 30 saves an hour apart leave 20 rows,
+  one more in the same hour adds none, the same words add none. 20 times two first saves at once: 1 row each, nothing lost.
+  20 saves at once: all good, 1 row. A failing history insert, a failing save and a cut connection: 500, the old save is whole
+- In headless Chrome with the real game: 60 words are kept and stay kept on the next start, a kept save the game knows
+  comes back, a normal save leaves no copy
+- `node game/web/account.test.mjs` and the typecheck pass (a fresh worktree needs `bun run build` in `site` first, it makes
+  `routeTree.gen.ts`)
+- `blood check` and `blood test` in `game/` refuse to load (`ui.Cmds is not bound`), the same without this change: they
+  cannot see `pkg/ui`, see task 003. The preview tests were not run, no Blood changed
+- Before this goes live: run `site/db/schema.sql` on the real database. Without the table every account save answers 500
