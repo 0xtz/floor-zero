@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { compile_surface_wasm, TestRoom } from './src/rooms/room'
 
 interface SiteApp {
   fetch: (request: Request) => Response | Promise<Response>
@@ -193,6 +194,29 @@ export function check_request_path(raw_url: string, real_root: string): PathChec
   return { ok: true, pathname: decoded }
 }
 
+// verify a WebSocket upgrade request came from the server's own origin
+export function is_same_origin(request: Request): boolean {
+  const origin = request.headers.get('origin')
+  if (!origin) {
+    return false
+  }
+  let origin_url: URL
+  let req_url: URL
+  try {
+    origin_url = new URL(origin)
+    req_url = new URL(request.url)
+  } catch {
+    return false
+  }
+  const forwarded_proto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase()
+  const expected_proto =
+    forwarded_proto === 'http' || forwarded_proto === 'https'
+      ? `${forwarded_proto}:`
+      : req_url.protocol
+  const host = (request.headers.get('host') ?? req_url.host).toLowerCase()
+  return origin_url.protocol === expected_proto && origin_url.host.toLowerCase() === host
+}
+
 function accepts_gzip(header: string | null): boolean {
   if (!header) {
     return false
@@ -277,6 +301,7 @@ export async function start_server(options?: {
   port?: number
   client_dir?: string
   site_app?: SiteApp
+  room_test?: boolean
 }) {
   const client_dir = options?.client_dir ?? path.resolve(import.meta.dir, 'dist', 'client')
   const real_root = fs.realpathSync(client_dir)
@@ -294,9 +319,20 @@ export async function start_server(options?: {
         ? Number(raw_port)
         : 8080
 
-  const server = Bun.serve({
+  const is_room_test = options?.room_test ?? process.env.ROOM_TEST === '1'
+  let test_room: TestRoom | null = null
+  if (is_room_test) {
+    const wasm_bytes =
+      assets.get('/game/surface.wasm')?.raw ??
+      new Uint8Array(fs.readFileSync(path.resolve(import.meta.dir, '..', 'game', 'web', 'surface.wasm')))
+    const wasm_module = compile_surface_wasm(wasm_bytes)
+    test_room = new TestRoom(wasm_module)
+    test_room.start()
+  }
+
+  const server = Bun.serve<undefined>({
     port,
-    fetch(request) {
+    fetch(request, bun_server) {
       const path_check = check_request_path(request.url, real_root)
       if (!path_check.ok) {
         return new Response(path_check.status === 400 ? 'Bad Request' : 'Not Found', {
@@ -305,6 +341,26 @@ export async function start_server(options?: {
       }
 
       const { pathname } = path_check
+
+      if (test_room !== null && pathname === '/ws/room-test') {
+        if (request.method !== 'GET') {
+          return new Response('Method Not Allowed', {
+            status: 405,
+            headers: { allow: 'GET' },
+          })
+        }
+        if (!is_same_origin(request)) {
+          return new Response('Forbidden', { status: 403 })
+        }
+        if (test_room.is_full()) {
+          return new Response('Room is full', { status: 409 })
+        }
+        const upgraded = bun_server.upgrade(request, { data: undefined })
+        if (upgraded) {
+          return undefined
+        }
+        return new Response('WebSocket upgrade required', { status: 400 })
+      }
 
       if (pathname === '/health') {
         if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -344,10 +400,36 @@ export async function start_server(options?: {
 
       return site_app.fetch(request)
     },
+    websocket: {
+      maxPayloadLength: 1024,
+      open(ws) {
+        if (!test_room) {
+          ws.close(1008, 'Disabled')
+          return
+        }
+        const id = test_room.add_player(ws)
+        if (id === null) {
+          ws.close(1013, 'Room is full')
+        }
+      },
+      message(ws, message) {
+        if (!test_room) {
+          ws.close(1008, 'Disabled')
+          return
+        }
+        test_room.handle_message(ws, message)
+      },
+      close(ws) {
+        test_room?.remove_player(ws)
+      },
+    },
   })
 
+  active_test_room = test_room
   return server
 }
+
+let active_test_room: TestRoom | null = null
 
 async function close_pg_pool_if_open(): Promise<void> {
   const global_state = globalThis as {
@@ -378,7 +460,11 @@ if (import.meta.main) {
 
     void server
       .stop(false)
-      .then(() => close_pg_pool_if_open())
+      .then(() => {
+        active_test_room?.stop()
+        active_test_room = null
+        return close_pg_pool_if_open()
+      })
       .finally(() => {
         clearTimeout(force_timer)
         process.exit(0)

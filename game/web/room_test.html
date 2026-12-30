@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Floor Zero — Room Test</title>
+    <style>
+      :root {
+        --bg: #10191c;
+        --panel: rgb(26 39 39 / 0.9);
+        --copper: #7f6343;
+        --gold: #f3c45d;
+        --text: #e8e0cf;
+        --muted: #b3aa98;
+        --ok: #62d18c;
+        --err: #e86b5e;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #000;
+        color: var(--text);
+        font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace;
+        user-select: none;
+      }
+
+      #viewport {
+        position: fixed;
+        inset: 0;
+        overflow: hidden;
+        background: #000;
+      }
+
+      #world {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 2016px;
+        height: 1344px;
+        transform-origin: 0 0;
+        background-image:
+          linear-gradient(rgb(181 116 46 / 0.14), rgb(181 116 46 / 0.14)),
+          url('./art/maps/deep_caves.webp');
+        background-size: 100% 100%;
+        image-rendering: pixelated;
+      }
+
+      .arch_front {
+        position: absolute;
+        inset: 0;
+        background-image:
+          linear-gradient(rgb(181 116 46 / 0.14), rgb(181 116 46 / 0.14)),
+          url('./art/maps/deep_caves.webp');
+        background-size: 100% 100%;
+        clip-path: path('M936 1210V1200A72 72 0 0 1 1080 1200V1210H1056V1200A48 48 0 0 0 960 1200V1210Z');
+        z-index: 1250;
+        pointer-events: none;
+      }
+
+      .campfire_glow {
+        position: absolute;
+        left: 936px;
+        top: 600px;
+        width: 144px;
+        height: 144px;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgb(255 170 70 / 0.35), rgb(255 120 40 / 0.08) 55%, transparent 72%);
+        pointer-events: none;
+      }
+
+      .campfire {
+        position: absolute;
+        left: 984px;
+        top: 642px;
+        width: 48px;
+        height: 54px;
+        z-index: 672;
+        pointer-events: none;
+      }
+
+      .campfire::before {
+        content: '';
+        position: absolute;
+        left: 6px;
+        bottom: 4px;
+        width: 36px;
+        height: 14px;
+        border-radius: 50%;
+        background: #4b3322;
+        box-shadow: 0 2px 0 #26180f;
+      }
+
+      .campfire::after {
+        content: '';
+        position: absolute;
+        left: 12px;
+        bottom: 10px;
+        width: 24px;
+        height: 30px;
+        border-radius: 50% 50% 40% 40%;
+        background: radial-gradient(circle at 50% 70%, #fff3b0, #f59e3d 55%, #d6492a 88%, transparent);
+        animation: flicker 280ms steps(2) infinite;
+      }
+
+      @keyframes flicker {
+        0% {
+          transform: scale(1, 1);
+        }
+        100% {
+          transform: scale(0.94, 1.07);
+        }
+      }
+
+      .hero_shadow {
+        position: absolute;
+        left: -22px;
+        top: -8px;
+        width: 44px;
+        height: 16px;
+        border-radius: 50%;
+        background: rgb(0 0 0 / 0.45);
+        pointer-events: none;
+      }
+
+      .hero_sprite {
+        position: absolute;
+        left: 0;
+        top: 0;
+        image-rendering: pixelated;
+        pointer-events: none;
+      }
+
+      .hero_tag {
+        position: absolute;
+        left: 0;
+        top: 0;
+        transform: translate(-50%, -100%);
+        padding: 2px 6px;
+        background: rgb(16 25 28 / 0.85);
+        border: 1px solid var(--copper);
+        color: var(--text);
+        font-size: 11px;
+        font-weight: 700;
+        white-space: nowrap;
+        pointer-events: none;
+      }
+
+      .hero_tag.is_me {
+        border-color: var(--gold);
+        color: var(--gold);
+      }
+
+      .hud {
+        position: fixed;
+        top: 12px;
+        left: 12px;
+        z-index: 2000;
+        min-width: 240px;
+        padding: 10px 12px;
+        background: var(--panel);
+        border: 2px solid var(--copper);
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .hud_title {
+        color: var(--gold);
+        font-weight: 700;
+        font-size: 14px;
+      }
+
+      .hud_status {
+        color: var(--ok);
+      }
+
+      .hud_status.is_error {
+        color: var(--err);
+      }
+
+      .hud_row {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        color: var(--muted);
+      }
+
+      .hud_row b {
+        color: var(--text);
+        font-weight: 700;
+      }
+
+      .hud_hint {
+        margin-top: 4px;
+        padding-top: 4px;
+        border-top: 1px solid rgb(127 99 67 / 0.45);
+        color: var(--muted);
+        font-size: 11px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="viewport">
+      <div id="world">
+        <div class="campfire_glow"></div>
+        <div class="campfire"></div>
+        <div class="arch_front"></div>
+      </div>
+    </div>
+
+    <aside class="hud" aria-label="Room status">
+      <div class="hud_title">Floor 6 · Room Test</div>
+      <div id="status" class="hud_status">Connecting...</div>
+      <div class="hud_row"><span>Players</span><b id="players_count">0 / 4</b></div>
+      <div class="hud_row"><span>Ping</span><b id="ping">—</b></div>
+      <div class="hud_row"><span>Biggest gap</span><b id="max_gap">—</b></div>
+      <div class="hud_hint">Walk: WASD or Arrow keys</div>
+    </aside>
+
+    <script type="module" src="./room_test.js"></script>
+  </body>
+</html>

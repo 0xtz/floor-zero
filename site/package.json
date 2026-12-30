@@ -6,7 +6,7 @@
     "dev": "vite dev --port 8080",
     "build": "vite build",
     "start": "bun server.ts",
-    "test": "bun test server.test.ts",
+    "test": "bun test server.test.ts src/rooms/room.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
