@@ -18,6 +18,8 @@ struct Monster {
     attack: u32
     speed: u32
     xp: u32
+    // gold for the magic stone it drops
+    stone_value: u32
 }
 
 // heroes, with their level 0 stats
@@ -29,23 +31,23 @@ fn explorer() -> Hero {
 // monsters, each written once. any dungeon may use any of them
 
 fn cave_slime() -> Monster {
-    Monster { art: "cave_slime", name: "Cave Slime", max_hp: 12u32, attack: 5u32, speed: 3u32, xp: 5u32 }
+    Monster { art: "cave_slime", name: "Cave Slime", max_hp: 12u32, attack: 5u32, speed: 3u32, xp: 5u32, stone_value: 1u32 }
 }
 
 fn bone_rat() -> Monster {
-    Monster { art: "bone_rat", name: "Bone Rat", max_hp: 20u32, attack: 8u32, speed: 5u32, xp: 9u32 }
+    Monster { art: "bone_rat", name: "Bone Rat", max_hp: 20u32, attack: 8u32, speed: 5u32, xp: 9u32, stone_value: 2u32 }
 }
 
 fn tunnel_goblin() -> Monster {
-    Monster { art: "tunnel_goblin", name: "Tunnel Goblin", max_hp: 32u32, attack: 11u32, speed: 7u32, xp: 15u32 }
+    Monster { art: "tunnel_goblin", name: "Tunnel Goblin", max_hp: 32u32, attack: 11u32, speed: 7u32, xp: 15u32, stone_value: 3u32 }
 }
 
 fn stone_golem() -> Monster {
-    Monster { art: "stone_golem", name: "Stone Golem", max_hp: 50u32, attack: 15u32, speed: 9u32, xp: 25u32 }
+    Monster { art: "stone_golem", name: "Stone Golem", max_hp: 50u32, attack: 15u32, speed: 9u32, xp: 25u32, stone_value: 4u32 }
 }
 
 fn deep_wraith() -> Monster {
-    Monster { art: "deep_wraith", name: "Deep Wraith", max_hp: 180u32, attack: 20u32, speed: 12u32, xp: 60u32 }
+    Monster { art: "deep_wraith", name: "Deep Wraith", max_hp: 180u32, attack: 20u32, speed: 12u32, xp: 60u32, stone_value: 50u32 }
 }
 
 // dungeons: which monster waits on each floor, the last one is the boss.
@@ -157,9 +159,6 @@ const SHOP: [Item; 20] = [
     Item { name: "Scroll", kind: TOOLS, price: 15u32, amount: 0u32, most: 2u32 },
     Item { name: "Purple Crystal", kind: NOT_SOLD, price: 0u32, amount: 25u32, most: 0u32 },
 ]
-
-// gold for one stone dropped on this floor. the boss drops 5 of them
-fn stone_value(floor: u32) -> u32 { if floor == DEEP_CAVES_FLOORS { 10u32 } else { floor } }
 
 // towns
 

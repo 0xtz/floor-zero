@@ -11,6 +11,7 @@ special items, X and C keys).
 - [x] 32d. Home page. Check: the first page shows Floor Zero and Play, and Play opens the game
 - [x] 32e. Walking and doors. Check: the legs move when I walk, each new floor starts in the south door, and leaving puts me at the town gate
 - [x] 32f. Deeper floors spawn faster. Check: floor 4 fills up about twice as fast as floor 1, and after killing everybody the next monster comes right away
+- [x] 32g. Stones by monster. Check: each monster drops its own stone, a slime on floor 2 gives 1 gold and a rat 2, and the boss drops one big red stone worth 50
 
 ## Next, details in tasks/ideas.md
 - [ ] 33. Status update in town

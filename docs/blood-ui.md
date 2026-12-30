@@ -113,7 +113,7 @@ The steps that are built are in `tasks/progress.md`, ticked when confirmed.
 - Full-screen viewport + floating RPG HUD (`game/floor_zero_ui.blood`): top-left hero unit frame (LV badge, HP & XP bars, Gold, Stones), top-center place name (in town only for the first 2 seconds, `TITLE_MS`), top-right buttons, centered toggleable Hero Sheet & Adventurer's Guild Sheet, event toast under the place name, and bottom-center action hotbar. Borders are only for buttons, bars and real panels.
 - Below `NARROW_WIDTH` (980) the place name goes under the top bar and a toast takes its place; below `PHONE_WIDTH` (660, also in one media query in `style.css`) the buttons sit above the hotbar. Keep the HUD above y 170 and in the lowest 92 px, or it covers the hero at the north and south arch.
 - The Heal, Guild, Dungeon and (in the dungeon) Town buttons exist only on a touch screen without a keyboard, which has no way to walk: `map.js` sends the `IS_TOUCH` bit with the held keys.
-- Every kill leaves a magic stone (the boss one worth 5). Touching it adds to `trip_stones`, which follows the same rule as `trip_xp`: kept in town, lost on death. The Guild buys them.
+- Every kill leaves one magic stone of the monster that died: `stone_value` in `content.blood` is its gold, `.map_stone.NAME` in `style.css` its color and size (without one it looks like the slime's). Touching it adds to `trip_stones`, which follows the same rule as `trip_xp`: kept in town, lost on death. The Guild buys them.
 - `deep_caves_kills` in `content.blood` is how many kills each floor needs.
 - `game/web/map.js` sends held keys through `read_surface_tick` every frame, uses a consistent camera zoom and hero size (64 px tall) across town and dungeon, sizes each monster next to him (`BODIES`, which the reaches in `dungeon.blood` fit), and draws the returned state.
 - A reload always wakes the hero in town.
@@ -138,5 +138,5 @@ The steps that are built are in `tasks/progress.md`, ticked when confirmed.
 
 ### Add a monster
 1. Save the sheet as `assets/monsters/fire_bat.jpg` (4 columns, 4 rows: idle, attack, hurt, fall, on magenta).
-2. In `game/content.blood`, add a `fire_bat()` function like the others and use it on a dungeon floor.
+2. In `game/content.blood`, add a `fire_bat()` function like the others and use it on a dungeon floor. Give its stone a look in `style.css` (`.map_stone.fire_bat`).
 3. Run `./run.sh art`, then `./run.sh build`.

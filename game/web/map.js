@@ -65,6 +65,7 @@ const CRACK_AT = [[0, -CRACK_AWAY], [0, 0], [-CRACK_AWAY, 0], [CRACK_AWAY, 0]]
 const HEADER = 22 // numbers in read_surface_tick before the first monster
 // kinds of props in read_surface_tick, by number
 const PROPS = ['is_bomb', 'is_explosion', 'is_bolt', 'is_chest', 'is_chest is_open']
+const CRYSTAL = 2 // the kind of a stone that is a purple crystal, 0 and 1 are the monster that dropped it
 const EXPLOSION_MS = 300
 const CHEST_OPEN_MS = 1500
 const reduced_motion = matchMedia('(prefers-reduced-motion: reduce)')
@@ -275,7 +276,7 @@ function draw(now, state, wants_to_walk) {
     floor = next_floor
     painted = null
     build_room(game.room(), floor === 0 ? 'town' : game.map())
-    if (floor > 0) monsters = game.monsters().map(name => ({ ...find_sheet('monsters', name), ...(BODIES[name] ?? OTHER_BODY) }))
+    if (floor > 0) monsters = game.monsters().map(name => ({ name, ...find_sheet('monsters', name), ...(BODIES[name] ?? OTHER_BODY) }))
   }
   if (ui_rev !== last_ui_rev) {
     last_ui_rev = ui_rev
@@ -321,7 +322,8 @@ function draw(now, state, wants_to_walk) {
     stones[i] ??= make(world, 'map_stone')
     stones[i].style.transform = `translate(${stone_x}px, ${stone_y}px)`
     stones[i].style.zIndex = Math.round(stone_y)
-    stones[i].classList.toggle('is_crystal', stone_kind === 1)
+    // style.css has a look for each monster's stone
+    stones[i].className = `map_stone ${stone_kind === CRYSTAL ? 'is_crystal' : monsters[stone_kind].name}`
   }
   for (const el of stones.splice(stone_count)) el.remove()
 

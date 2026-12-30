@@ -140,11 +140,11 @@ pub struct Foe {
     into_y: f32 = 0.0
 }
 
-// a magic stone on the floor, `count` stones in one pickup
+// a magic stone on the floor. `kind` is the Foe.kind of the monster that dropped it
 @derive(Copy)
 pub struct Stone {
+    kind: u32 = 0u32
     at: Walker = Walker {}
-    count: u32 = 1u32
     is_crystal: bool = false
 }
 
@@ -190,6 +190,13 @@ pub struct Kills {
     count: u32 = 0u32
     xp: u32 = 0u32
     name: str = ""
+}
+
+// stones picked up in one moment. count and value include the crystals
+pub struct Found {
+    count: u32 = 0u32
+    value: u32 = 0u32
+    crystals: u32 = 0u32
 }
 
 fn monster_of(floor: u32, kind: u32) -> Monster { deep_caves(floor - kind) }
@@ -437,7 +444,7 @@ fn hurt(mut d: Dungeon, i: u64, room: str, floor: u32, damage: u32, from: Walker
         f.hp = 0u32
         set_state(mut f, FOE_DYING)
         // monsters and the hero fit in the same places, so the hero can always stand here
-        d.stones.push(Stone { at: f.at, count: if floor == DEEP_CAVES_FLOORS { 5u32 } else { 1u32 } })
+        d.stones.push(Stone { kind: f.kind, at: f.at })
         if roll(mut d, CRYSTAL_ODDS) == 0u64 {
             d.stones.push(Stone { at: Walker { x: f.at.x + CRYSTAL_ASIDE, y: f.at.y }, is_crystal: true })
         }
@@ -535,14 +542,18 @@ fn move_props(mut d: Dungeon, room: str, floor: u32, attack: u32, ms: u32) -> Ki
     won
 }
 
-// takes every stone (or every crystal) the hero touches off the floor and returns how many that is
-fn pick_up_stones(mut d: Dungeon, is_crystal: bool = false) -> u32 {
+// takes every stone the hero touches off the floor
+fn pick_up_stones(mut d: Dungeon, floor: u32) -> Found {
     let hero = d.hero
-    let found = 0u32
+    let found = Found {}
     for i in 0u64..d.stones.len() {
-        if d.stones[i].is_crystal == is_crystal && distance(d.stones[i].at, hero) < PICKUP_REACH { found += d.stones[i].count }
+        let stone = d.stones[i]
+        if distance(stone.at, hero) >= PICKUP_REACH { continue }
+        found.count += 1u32
+        if stone.is_crystal { found.crystals += 1u32 }
+        found.value += if stone.is_crystal { SHOP[CRYSTAL].amount } else { monster_of(floor, stone.kind).stone_value }
     }
-    if found > 0u32 { d.stones.retain(|g: Stone| -> bool { g.is_crystal != is_crystal || distance(g.at, hero) >= PICKUP_REACH }) }
+    if found.count > 0u32 { d.stones.retain(|g: Stone| -> bool { distance(g.at, hero) >= PICKUP_REACH }) }
     found
 }
 
@@ -748,10 +759,11 @@ test "the dead drop a stone where they fell, and touching it picks it up once" {
         d.foes.push(Foe { at: Walker { x: ROOM_SPAWN_X + 30.0 } })
         assert swing(mut d, room, floor, 5u32, false).count == 1u32
         assert d.stones.len() == 1u64 && d.stones[0].at.x == ROOM_SPAWN_X + 30.0 && d.stones[0].at.y == ROOM_SPAWN_Y
-        assert pick_up_stones(mut d) == 0u32
+        assert pick_up_stones(mut d, floor).count == 0u32
         d.hero.x += 20.0
-        assert pick_up_stones(mut d) == if floor == DEEP_CAVES_FLOORS { 5u32 } else { 1u32 }
-        assert d.stones.len() == 0u64 && pick_up_stones(mut d) == 0u32
+        let found = pick_up_stones(mut d, floor)
+        assert found.count == 1u32 && found.value == monster_of(floor, 0u32).stone_value
+        assert d.stones.len() == 0u64 && pick_up_stones(mut d, floor).count == 0u32
     }
 }
 

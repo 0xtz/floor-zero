@@ -532,18 +532,56 @@ body {
   display: none;
 }
 
-/* a magic stone: shadow and glow stay on the floor, the gem floats above */
+/* a magic stone: shadow and glow stay on the floor, the gem floats above.
+   each monster has its own, bigger when it is worth more. the plain one is the Cave Slime's */
+.map_stone {
+  --size: 1;
+  --light: #c4fff2;
+  --color: #3fe0c5;
+  --dark: #14877a;
+}
+
+.map_stone.bone_rat {
+  --size: 1.15;
+  --light: #ffffff;
+  --color: #d9d3bd;
+  --dark: #8a8268;
+}
+
+.map_stone.tunnel_goblin {
+  --size: 1.35;
+  --light: #eaffa8;
+  --color: #8fd62f;
+  --dark: #47800f;
+}
+
+.map_stone.stone_golem {
+  --size: 1.6;
+  --light: #ffe9a8;
+  --color: #ffa81f;
+  --dark: #a85a08;
+}
+
+.map_stone.deep_wraith {
+  --size: 2.7;
+  --light: #ffc2b8;
+  --color: #f0283c;
+  --dark: #80091f;
+}
+
 .map_stone::before,
 .map_stone::after {
   content: '';
   position: absolute;
+  scale: var(--size);
 }
 
 .map_stone::before {
   inset: -28px -20px -8px;
+  transform-origin: 50% 28px;
   background:
     radial-gradient(9px 4px at 50% 28px, rgb(0 0 0 / 0.55) 90%, transparent),
-    radial-gradient(closest-side, rgb(63 224 197 / 0.5), transparent);
+    radial-gradient(closest-side, color-mix(in srgb, var(--color) 50%, transparent), transparent);
 }
 
 .map_stone::after {
@@ -551,8 +589,9 @@ body {
   top: -25px;
   width: 16px;
   height: 20px;
+  transform-origin: 50% 25px;
   clip-path: polygon(50% 0, 100% 35%, 50% 100%, 0 35%);
-  background: linear-gradient(100deg, #c4fff2 0 32%, #3fe0c5 32% 62%, #14877a 62%);
+  background: linear-gradient(100deg, var(--light) 0 32%, var(--color) 32% 62%, var(--dark) 62%);
   animation: stone_bob 1400ms ease-in-out infinite alternate;
 }
 
@@ -574,7 +613,7 @@ body {
 }
 
 @keyframes stone_bob {
-  to { transform: translateY(-5px); }
+  to { translate: 0 -5px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
