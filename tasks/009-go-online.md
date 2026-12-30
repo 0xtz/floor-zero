@@ -42,3 +42,9 @@ The game runs on a real address, and an account made there works.
 - 10 wrong passwords in a row are stopped, and another visitor can still log in
 - The game still works as a guest while the database is switched off
 - `git log --all -- '*.env'` is empty
+
+## Found on 2026-12-30
+- `site/db/schema.sql` is looser than the live database. Live `hero_stats` also has: `user_id` references `"user"(id)`
+  with `ON DELETE CASCADE`, and `level`, `deepest_floor`, `gold`, `xp` must be 0 or more. Put these in the file before
+  the new test database is made from it (better-auth tables first)
+- `hero_save_history` has no such link, so its rows stay when an account is deleted. The site has no delete button yet

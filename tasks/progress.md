@@ -38,9 +38,9 @@ special items, X and C keys).
 - [~] `007-safe-updates` - No update can cost anybody their hero
   - Owner: `Claude Opus 5.6, medium`
   - Depends on: none
-  - Update: Built on `t3/007-safe-updates-for-saves`, not merged. The new table must be in the Neon database first, or account saves fail
+  - Update: Merged. The table `hero_save_history` is in the Neon database since 2026-12-30, heroes and accounts unchanged
   - Validation: Save tests, type check, 91 Blood tests, and together with 008 on a throwaway database: history, 20 rows, 20 saves at once, a missing table
-  - Blocker: the user's OK to add the table `hero_save_history` to Neon
+  - Blocker: none, waits for the user's test
 - [~] `008-one-server` - One container for site, game and saves
   - Owner: `Antigravity / Gemini Neon, medium`
   - Depends on: none
