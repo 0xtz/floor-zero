@@ -54,7 +54,7 @@ cmd_online() {
     --add-host=host.docker.internal:host-gateway \
     "${env_args[@]}" \
     -e PORT=8080 \
-    -p "${online_port}:8080" \
+    -p "127.0.0.1:${online_port}:8080" \
     "${image_name}"
 }
 
