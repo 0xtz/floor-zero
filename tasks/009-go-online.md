@@ -48,3 +48,12 @@ The game runs on a real address, and an account made there works.
   with `ON DELETE CASCADE`, and `level`, `deepest_floor`, `gold`, `xp` must be 0 or more. Put these in the file before
   the new test database is made from it (better-auth tables first)
 - `hero_save_history` has no such link, so its rows stay when an account is deleted. The site has no delete button yet
+
+## Progress log
+- 2026-12-30: the user chose Vercel for now, for one player. Live, see `docs/online.md`. Railway comes back with the party
+- Done: new secret, ngrok only trusted locally, https cookies, login limit in the database (new table `rateLimit`),
+  `/privacy`, the note about passwords, a full backup, the live rules of `hero_stats` in `schema.sql`
+- Checked on the real address with a test account, deleted after: sign up, save, the same hero at phone size,
+  wrong passwords stopped after 3 also with faked addresses, a foreign page gets 403. 2 accounts and 2 heroes as before
+- Open: a real phone. An old hero logs in. Tests still use the live database: a second, empty Neon project is missing.
+  The database password was used for tests and is not changed yet. The game while the database is down was not tried online

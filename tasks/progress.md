@@ -66,7 +66,12 @@ special items, X and C keys).
   - Depends on: `017`
   - Update: Built and merged, waits for the user's test. It also fixed the Docker image, which did not start since 017
   - Validation: 47 server tests, and by the parent in the final Docker image: two accounts in two Chrome profiles, 24 checks. Real phone, Safari, Firefox and two houses are open
-- [!] `009-go-online`, `010-backup-and-undo` - Wait: Railway and the domain come later
+- [~] `009-go-online` - The game has a real address, on Vercel, for one player
+  - Owner: `parent`
+  - Depends on: `007`, `008`
+  - Update: Live on https://floor-zero-eight.vercel.app, waits for the user's test. Setup in `docs/online.md`
+  - Validation: Sign up, save, phone size, login limit and secrets checked on the real address
+- [!] `010-backup-and-undo` - Waits. Party online needs Railway or another server that stays on
 
 ## Audit work, 2026-12-30 (task files in tasks/)
 User decisions: 10 floors, one town. Cleared floors can be skipped. Very rare drops. Crack time by monster.
