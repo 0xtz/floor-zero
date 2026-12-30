@@ -13,6 +13,13 @@ function create_auth() {
     database: get_db_pool(),
     secret: env.better_auth_secret,
     baseURL: env.better_auth_url,
+    trustedOrigins: [
+      env.better_auth_url,
+      'https://*.ngrok-free.app',
+      'https://*.ngrok-free.dev',
+      'https://*.ngrok.io',
+      'https://*.ngrok.app',
+    ],
     emailAndPassword: {
       enabled: true,
     },

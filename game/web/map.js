@@ -1,6 +1,8 @@
 // draws the town or the dungeon inside the slot blood reserves, and sends it the held keys.
 // blood runs everything (map.blood, dungeon.blood), this file only shows it.
 import catalog from './art/catalog.js'
+import { connect_controls, play, play_music } from './audio.js'
+import { find_sounds } from './sound.js'
 
 // tile sizes in map.blood
 const TILE = 48
@@ -14,10 +16,24 @@ const BODIES = {
   tunnel_goblin: { scale: 1.53, wide: 34, tall: 34 },
   stone_golem: { scale: 1.74, wide: 58, tall: 52 },
   deep_wraith: { scale: 1.96, wide: 48, tall: 57 },
+  low_level_slime: { scale: 0.71, wide: 59, tall: 48 },
+  kobold: { scale: 1.23, wide: 50, tall: 44 },
+  dungeon_lizard: { scale: 1.21, wide: 55, tall: 33 },
+  cave_bat: { scale: 0.66, wide: 89, tall: 79 },
+  crystal_beetle: { scale: 1.11, wide: 57, tall: 47 },
+  horn_brute: { scale: 2.07, wide: 54, tall: 56 },
+  killer_ant: { scale: 1.57, wide: 56, tall: 28 },
+  frog_shooter: { scale: 1.3, wide: 46, tall: 37 },
+  war_shadow: { scale: 1.64, wide: 45, tall: 45 },
+  silver_ape: { scale: 1.92, wide: 52, tall: 50 },
 }
 const OTHER_BODY = { scale: 1.36, wide: 40, tall: 45 }
+// body of each hero in art pixels, so all of them stand 64 px tall on screen
+const HERO_PX = 64
+const HERO_TALL = { explorer: 47, moss_scout: 47, iron_delver: 50, ember_blade: 53, lantern_sage: 56, rose_blade: 50, dawn_patron: 44, pack_scout: 55, spark_runner: 46 }
 const SHADOW_WIDE = 44 // same as .map_shadow in style.css
 const WALK_POSE_PX = 15 // ground covered by each of the 4 leg poses, so the feet do not slide
+const STEP_PX = 60 // ground covered between two step sounds
 const SWING_SHOWN_MS = 170
 const SWING_MS = 380
 const FALL_MS = 900
@@ -37,7 +53,8 @@ const ACTIONS = { KeyJ: SWING, KeyX: SWING, KeyK: 2, KeyC: 2, Space: 4, KeyF: 12
 // used once for each press, however long the key is down
 const USE = 2048
 const ESCAPE = 4096
-const TAPS = { KeyH: 8, KeyG: 16, KeyB: 64, KeyE: 256, KeyR: 512, KeyX: USE, Enter: USE, Escape: ESCAPE }
+const SHEET = 8192
+const TAPS = { KeyH: 8, KeyG: 16, KeyB: 64, KeyE: 256, KeyR: 512, KeyX: USE, Enter: USE, Escape: ESCAPE, KeyI: SHEET }
 // the player went to a button with Tab, so its focus ring is shown instead of the gold frame
 const IS_TABBED = 1024
 // what scene_state in floor_zero_ui.blood returns
@@ -65,10 +82,14 @@ const CRACK_AT = [[0, -CRACK_AWAY], [0, 0], [-CRACK_AWAY, 0], [CRACK_AWAY, 0]]
 const HEADER = 22 // numbers in read_surface_tick before the first monster
 // kinds of props in read_surface_tick, by number
 const PROPS = ['is_bomb', 'is_explosion', 'is_bolt', 'is_chest', 'is_chest is_open']
-const CRYSTAL = 2 // the kind of a stone that is a purple crystal, 0 and 1 are the monster that dropped it
+// kinds of stones that are not a monster's own, 0 and 1 are the monster that dropped it
+const STONES = { 2: 'is_crystal', 3: 'is_fang' }
 const EXPLOSION_MS = 300
 const CHEST_OPEN_MS = 1500
 const reduced_motion = matchMedia('(prefers-reduced-motion: reduce)')
+
+// before the key listeners below, which stop every key while the game is paused
+connect_controls()
 
 // kept, or the browser drops them and the first swing or step shows nothing for a moment
 const loaded = []
@@ -128,6 +149,7 @@ let clock = 0
 let foes = []
 const stones = []
 const props = []
+let hero_name = ''
 let sheet = null
 // attack, hurt and fall, the _1 sheet. a hero without one keeps the walk sheet
 let action_sheet = null
@@ -144,6 +166,8 @@ let floor = -1
 let fronts = []
 let last_ui_rev = -1
 let monsters = []
+// the last frame, to hear what changed since
+let heard = null
 
 const find_sheet = (kind, name) => {
   if (!catalog[kind][name]) console.error(`map: no art for ${kind}/${name}, add the image and run ./run.sh art`)
@@ -168,7 +192,9 @@ function build_room({ cols, tiles }, name) {
   })
 }
 
-function build(hero_name) {
+function build(name) {
+  hero_name = name
+  painted = null
   world.append(stairs, heal_spot, guild_spot, prompt, shadow, hero, slash)
   sheet = find_sheet('heroes_map', hero_name)
   action_sheet = catalog.heroes_map[`${hero_name}_1`]
@@ -266,7 +292,9 @@ function draw(now, state, wants_to_walk) {
   const moved = Math.hypot(exact_x - last_x, exact_y - last_y)
   // against a wall he stands still
   const is_walking = wants_to_walk && moved > 0
+  const old_walked_px = walked_px
   walked_px = is_walking ? walked_px + moved : 0
+  if (is_walking && height === 0 && Math.ceil(walked_px / STEP_PX) > Math.ceil(old_walked_px / STEP_PX)) play('step')
   last_x = exact_x
   last_y = exact_y
   // whole pixels like the camera, or he trembles while it follows him
@@ -275,7 +303,9 @@ function draw(now, state, wants_to_walk) {
   if (next_floor !== floor) {
     floor = next_floor
     painted = null
-    build_room(game.room(), floor === 0 ? 'town' : game.map())
+    const room_name = floor === 0 ? 'town' : game.map()
+    build_room(game.room(), room_name)
+    play_music(floor === 0 ? 'town' : room_name.endsWith('_boss') ? 'boss' : 'dungeon')
     if (floor > 0) monsters = game.monsters().map(name => ({ name, ...find_sheet('monsters', name), ...(BODIES[name] ?? OTHER_BODY) }))
   }
   if (ui_rev !== last_ui_rev) {
@@ -288,8 +318,8 @@ function draw(now, state, wants_to_walk) {
   const cam_y = camera(y, box.clientHeight / zoom, size.height)
   world.style.transformOrigin = '0 0'
   world.style.transform = `scale(${zoom}) translate(${-cam_x}px, ${-cam_y}px)`
-  const hero_scale = 64 / 47 // 64 px tall on screen, his body is 47 art pixels
-  shadow.style.transform = `translate(${x}px, ${y}px) scale(${(hero_scale / SCALE) * (1 - height / 120)})`
+  const hero_scale = HERO_PX / (HERO_TALL[hero_name] ?? 47)
+  shadow.style.transform = `translate(${x}px, ${y}px) scale(${0.68 * (1 - height / 120)})`
   stairs.hidden = stairs_state === 0
   stairs.classList.toggle('is_open', stairs_state === 2)
   stairs.classList.toggle('is_gate', stairs_state === 3)
@@ -323,13 +353,29 @@ function draw(now, state, wants_to_walk) {
     stones[i].style.transform = `translate(${stone_x}px, ${stone_y}px)`
     stones[i].style.zIndex = Math.round(stone_y)
     // style.css has a look for each monster's stone
-    stones[i].className = `map_stone ${stone_kind === CRYSTAL ? 'is_crystal' : monsters[stone_kind].name}`
+    stones[i].className = `map_stone ${STONES[stone_kind] ?? monsters[stone_kind].name}`
   }
   for (const el of stones.splice(stone_count)) el.remove()
 
   const props_at = stones_at + stone_count * 3
   for (let i = 0; i < prop_count; i++) draw_prop(i, state.slice(props_at + i * 4, props_at + 4 + i * 4))
   for (const el of props.splice(prop_count)) el.remove()
+
+  const count_props = kind => {
+    let found = 0
+    for (let i = 0; i < prop_count; i++) if (state[props_at + i * 4] === kind) found++
+    return found
+  }
+  const next_heard = {
+    floor, height, swing_ms, is_power, safe_ms, fall_ms, power_part, stones: stone_count,
+    explosions: count_props(1), bolts: count_props(2), chests: count_props(4),
+    foes: Array.from({ length: count }, (_, i) => {
+      const at = HEADER + i * 7
+      return { state: state[at + 4] % 10, state_ms: state[at + 5], hp: state[at + 6] }
+    }),
+  }
+  for (const name of find_sounds(heard, next_heard)) play(name)
+  heard = next_heard
 
   if (!sheet) return
   const cell = sheet.cell * hero_scale
@@ -361,7 +407,9 @@ function tick(now) {
   // asked for first: draw can call update_map, which would start a second loop, and that one stops the legs
   frame = requestAnimationFrame(tick)
   // nobody should die while the player is in another window
-  const is_away = !document.hasFocus()
+  const is_away = !document.hasFocus() || is_menu_open()
+  // the account may answer after the first frames
+  if (game.hero() !== hero_name) build(game.hero())
   const ms = is_away ? 0 : Math.max(0, Math.round(now - last_ms))
   last_ms = now
   let dx = 0
@@ -382,13 +430,17 @@ function tick(now) {
   draw(clock, state, (dx !== 0 || dy !== 0) && !is_paused && state[21] !== SCENE_SHOP)
 }
 
+// the profile menu, see account.js
+const is_menu_open = () => document.querySelector(':popover-open') !== null
+export const toggle_sheet = () => { tapped |= SHEET }
+
 // the button reached with Tab, if any
-const focused_button = () => is_tabbed ? document.activeElement.closest('#access button, #access-overlay button') : null
+const focused_button = () => is_tabbed ? document.activeElement.closest('#access button, #access-overlay button, #profile_button') : null
 
 // capture, so the keys neither scroll the page nor press ui buttons while the dungeon is open.
 // just after it closes they are still swallowed: somebody mashing Space must not press a town button
 addEventListener('keydown', e => {
-  if (error_dialog.open || e.ctrlKey || e.metaKey || e.altKey) return
+  if (error_dialog.open || is_menu_open() || e.ctrlKey || e.metaKey || e.altKey) return
   if (e.code === 'Tab' && scene !== SCENE_PAUSED) is_tabbed = true
   if (!MOVES[e.code] && !ACTIONS[e.code] && !TAPS[e.code] && scene !== SCENE_PAUSED) return
   if (box.hidden && performance.now() - hidden_at > 600) return
@@ -415,7 +467,7 @@ addEventListener('keydown', e => {
 }, { capture: true })
 addEventListener('pointerdown', e => {
   is_tabbed = false
-  if (scene !== SCENE_PAUSED || box.hidden || error_dialog.open) return
+  if (scene !== SCENE_PAUSED || box.hidden || error_dialog.open || e.target.closest('.profile_button, .profile_menu')) return
   // a click anywhere goes on, and does nothing else
   e.preventDefault()
   e.stopImmediatePropagation()
@@ -432,7 +484,7 @@ const hits_hud_button = e => {
 }
 
 box.addEventListener('pointerdown', e => {
-  if (e.button !== 0 || hits_hud_button(e)) return
+  if (e.button !== 0 || is_menu_open() || hits_hud_button(e)) return
   if (floor > 0) tapped |= SWING
   else if (e.target === prompt || e.target.parentElement === prompt || e.target === guild_spot) tapped |= USE
 })

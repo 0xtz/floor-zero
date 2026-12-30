@@ -13,6 +13,7 @@ pub enum Msg {
     OpenGuild,
     CloseGuild,
     ToggleStats,
+    CloseVictory,
     Refresh,
 }
 
@@ -43,6 +44,8 @@ pub struct Model {
     items: [u32; 20] = [0u32; 20]
     in_town: bool = true
     floor: u32 = 1u32
+    // deepest floor ever cleared (0..10), kept across death and reloads
+    best_floor: u32 = 0u32
     // play counters that unlock skills
     damage_taken: u32 = 0u32
     fights_won: u32 = 0u32
@@ -69,6 +72,10 @@ pub struct Model {
     is_tabbed: bool = false
     is_paused: bool = false
     show_stats: bool = false
+    show_victory: bool = false
+    // the hero as he left town, and whether the sheet shows what grew since then
+    before: Status = Status {}
+    is_status_update: bool = false
     toast_ms: u32 = 0u32
     // time left to show the town's name
     title_ms: u32 = TITLE_MS
@@ -78,6 +85,19 @@ pub struct Model {
     dungeon: Dungeon = Dungeon {}
     // a Refresh is on its way, see `on`
     is_refreshing: bool = false
+}
+
+// what a trip can improve
+@derive(Copy)
+pub struct Status {
+    level: u32 = 0u32
+    max_hp: u32 = 0u32
+    attack: u32 = 0u32
+    defense: u32 = 0u32
+    speed: u32 = 0u32
+    has_tough_skin: bool = false
+    has_power_strike: bool = false
+    has_quick_feet: bool = false
 }
 
 priv const TOAST_MS: u32 = 3400u32
@@ -95,14 +115,37 @@ priv fn has_tough_skin(s: Model) -> bool { s.damage_taken >= TOUGH_SKIN_AT }
 priv fn has_power_strike(s: Model) -> bool { s.fights_won >= POWER_STRIKE_AT }
 priv fn has_quick_feet(s: Model) -> bool { s.times_run >= QUICK_FEET_AT }
 
+priv fn status_of(s: Model) -> Status {
+    Status {
+        level: s.hero_level
+        max_hp: s.hero_max_hp
+        attack: s.hero_attack
+        defense: s.hero_defense
+        speed: s.hero_speed
+        has_tough_skin: has_tough_skin(s)
+        has_power_strike: has_power_strike(s)
+        has_quick_feet: has_quick_feet(s)
+    }
+}
+
+// a new level or a new skill. gear alone is no reason for a status update
+priv fn has_grown(before: Status, now: Status) -> bool {
+    now.level > before.level || now.has_tough_skin && !before.has_tough_skin || now.has_power_strike && !before.has_power_strike || now.has_quick_feet && !before.has_quick_feet
+}
+
 // hp left after a hit, never below 0
 priv fn hp_after_hit(hp: u32, damage: u32) -> u32 {
     if damage >= hp { 0u32 } else { hp - damage }
 }
 
-// defense blocks damage, but a hit always takes at least 1
+// defense blocks damage, but a hit always does at least a quarter of the attack, rounded up
 priv fn damage_dealt(attack: u32, defense: u32) -> u32 {
-    if attack > defense { attack - defense } else { 1u32 }
+    let least = if attack == 0u32 { 1u32 } else { (attack + 3u32) / 4u32 }
+    if attack > defense + least { attack - defense } else { least }
+}
+
+priv fn is_floor_open(s: Model) -> bool {
+    s.floor <= s.best_floor || is_cleared(s.dungeon, s.floor)
 }
 
 priv fn stones_text(count: u32) -> str {
@@ -240,6 +283,8 @@ priv fn fall(mut s: Model, ms: u32) {
     s.hero_hp = s.hero_max_hp
     s.in_town = true
     reset_town_spawn(mut s)
+    s.is_status_update = has_grown(s.before, status_of(s))
+    s.show_stats = s.is_status_update
     s.ui_rev += 1u32
 }
 
@@ -280,6 +325,14 @@ priv fn level_up(mut s: Model) {
     }
     set_stats(mut s)
     if s.hero_level > old_level { s.hero_hp = s.hero_max_hp }
+}
+
+// the button opens the plain sheet, a status update is shown once
+priv fn toggle_stats(mut s: Model) {
+    if s.show_victory { return }
+    s.show_stats = !s.show_stats
+    s.is_at_guild = false
+    s.is_status_update = false
 }
 
 priv fn spend_stat(mut s: Model, stat: u32) {
@@ -324,7 +377,7 @@ priv fn return_home(mut s: Model, how: str) {
         let gained = (s.hero_level - old_level) * POINTS_PER_LEVEL
         s.message = "LEVEL UP! Lv ${s.hero_level} — HP restored"
         if s.note.len() == 0u64 {
-            s.note = "+${gained} Stat Points · Open Stats to spend"
+            s.note = "+${gained} Stat Points to spend"
         }
         s.toast_ms = 5000u32
     } else {
@@ -413,24 +466,44 @@ priv fn power_wait(s: Model) -> u32 { POWER_MS * (100u32 - bonus(s, POWER_RINGS)
 priv fn enter_floor_now(mut s: Model) {
     s.in_town = false
     s.show_stats = false
+    s.show_victory = false
     s.is_at_guild = false
     enter_floor(mut s.dungeon)
     s.dungeon.sight = if s.items[LANTERN] > 0u32 { LANTERN_SIGHT } else { SIGHT }
     let needed = kills_needed(s.floor)
-    s.message = if s.floor == LAST_FLOOR { "Boss: ${monster_of(s.floor, 0u32).name}" } else { "Floor ${s.floor} · defeat ${needed} monsters" }
-    s.note = if s.floor == LAST_FLOOR { "Defeat the boss!" } else { "South door: Exit to town" }
+    let hint = deep_caves_level(s.floor)
+    let is_open = s.floor <= s.best_floor && s.floor < LAST_FLOOR
+    s.message = if s.floor == LAST_FLOOR {
+        "Boss: ${monster_of(s.floor, 0u32).name} · level ${hint}+"
+    } else if is_boss_floor(s.floor) {
+        "Mini boss: ${monster_of(s.floor, 0u32).name} · level ${hint}+"
+    } else if is_open {
+        "Floor ${s.floor} · stairs open · level ${hint}+"
+    } else {
+        "Floor ${s.floor} · defeat ${needed} · level ${hint}+"
+    }
+    s.note = if s.floor == LAST_FLOOR {
+        "Defeat the boss!"
+    } else if is_open {
+        "North stairs are open"
+    } else if is_boss_floor(s.floor) {
+        "Defeat the mini boss!"
+    } else {
+        "South door: Exit to town"
+    }
     s.toast_ms = TOAST_MS
     s.ui_rev += 1u32
 }
 
 priv fn enter_dungeon(mut s: Model) {
     if !s.in_town { return }
+    s.before = status_of(s)
     s.floor = 1u32
     enter_floor_now(mut s)
 }
 
 priv fn go_deeper(mut s: Model) {
-    if s.in_town || s.hero_hp == 0u32 || s.floor >= LAST_FLOOR || !is_cleared(s.dungeon, s.floor) { return }
+    if s.in_town || s.hero_hp == 0u32 || s.floor >= LAST_FLOOR || !is_floor_open(s) { return }
     s.floor += 1u32
     enter_floor_now(mut s)
 }
@@ -446,6 +519,9 @@ priv fn go_town(mut s: Model) {
     return_home(mut s, if is_running { "You got away" } else { "Back in town" })
     // he comes out of the dungeon gate. after dying or loading he wakes in the middle of town
     s.town_hero = Walker { x: TOWN_GATE_X, y: TOWN_GATE_Y, facing: FACE_DOWN }
+    s.is_status_update = has_grown(s.before, status_of(s))
+    s.show_stats = s.is_status_update
+    s.show_victory = false
 }
 
 priv fn hero_speed_px(s: Model) -> f32 {
@@ -473,8 +549,14 @@ priv fn reward(mut s: Model, won: Kills) {
     s.toast_ms = TOAST_MS
     s.ui_rev += 1u32
     if was_cleared || !is_cleared(s.dungeon, s.floor) { return }
+    if s.floor > s.best_floor { s.best_floor = s.floor }
     if s.floor == LAST_FLOOR {
+        let is_first = !s.boss_beaten
         s.boss_beaten = true
+        if is_first {
+            s.show_victory = true
+            s.show_stats = false
+        }
         s.message = "Victory! ${won.name} is defeated"
         s.note = "Take the south door to keep your ${s.trip_xp} XP"
     } else {
@@ -489,9 +571,15 @@ priv fn pick_up(mut s: Model) {
     s.trip_stones += found.count
     s.trip_stones_value += found.value
     // a cleared floor keeps saying so
-    let news = if !is_cleared(s.dungeon, s.floor) { "" } else if s.floor == LAST_FLOOR { " · Victory!" } else { " · Stairs open" }
-    s.message = if found.crystals > 0u32 { "+${SHOP[CRYSTAL].name}, worth ${SHOP[CRYSTAL].amount} gold${news}" } else { "+${stones_text(found.count)}, worth ${found.value} gold${news}" }
-    s.note = ""
+    let is_done = if s.floor == LAST_FLOOR { is_cleared(s.dungeon, s.floor) } else { is_floor_open(s) }
+    let news = if !is_done { "" } else if s.floor == LAST_FLOOR { " · Victory!" } else { " · Stairs open" }
+    if found.fang_value > 0u32 {
+        s.message = "Rare drop: ${found.fang_name} Fang, worth ${found.fang_value} gold"
+        s.note = if !is_done { "" } else if s.floor == LAST_FLOOR { "Victory!" } else { "North stairs are open" }
+    } else {
+        s.message = if found.crystals > 0u32 { "+${SHOP[CRYSTAL].name}, worth ${SHOP[CRYSTAL].amount} gold${news}" } else { "+${stones_text(found.count)}, worth ${found.value} gold${news}" }
+        s.note = ""
+    }
     s.toast_ms = TOAST_MS
     s.ui_rev += 1u32
 }
@@ -553,22 +641,19 @@ priv const IS_TABBED: u32 = 1024u32
 // X or Enter: opens the Guild and presses what is chosen there
 priv const TAPS_USE: u32 = 2048u32
 priv const TAPS_ESCAPE: u32 = 4096u32
+// the I key or the profile menu
+priv const TAPS_SHEET: u32 = 8192u32
 
 // one moment of the world (town or dungeon)
 priv fn tick(mut s: Model, dx: i32, dy: i32, held: u32, real_ms: u32) {
     // a slow frame must not carry anyone through a wall
     let ms = if real_ms > 50u32 { 50u32 } else { real_ms }
     if held & TAPS_ESCAPE != 0u32 {
-        if s.is_at_guild { s.is_at_guild = false } else if s.show_stats { s.show_stats = false } else { s.is_paused = !s.is_paused }
+        if s.show_victory { s.show_victory = false } else if s.is_at_guild { s.is_at_guild = false } else if s.show_stats { s.show_stats = false } else { s.is_paused = !s.is_paused }
         s.ui_rev += 1u32
         return
     }
     if s.is_paused { return }
-    s.dungeon.luck += ms.to_u64()
-    if s.toast_ms > 0u32 {
-        s.toast_ms = less(s.toast_ms, ms)
-        if s.toast_ms == 0u32 { s.ui_rev += 1u32 }
-    }
     let is_touch = held & IS_TOUCH != 0u32
     if is_touch != s.is_touch {
         s.is_touch = is_touch
@@ -578,6 +663,23 @@ priv fn tick(mut s: Model, dx: i32, dy: i32, held: u32, real_ms: u32) {
     if is_tabbed != s.is_tabbed {
         s.is_tabbed = is_tabbed
         s.ui_rev += 1u32
+    }
+    if s.show_victory {
+        if held & TAPS_USE != 0u32 {
+            s.show_victory = false
+            s.ui_rev += 1u32
+        }
+        return
+    }
+    if held & TAPS_SHEET != 0u32 {
+        toggle_stats(mut s)
+        s.ui_rev += 1u32
+    }
+    if !s.in_town && s.show_stats { return }
+    s.dungeon.luck += ms.to_u64()
+    if s.toast_ms > 0u32 {
+        s.toast_ms = less(s.toast_ms, ms)
+        if s.toast_ms == 0u32 { s.ui_rev += 1u32 }
     }
     if s.in_town {
         if s.title_ms > 0u32 {
@@ -634,7 +736,10 @@ priv fn tick(mut s: Model, dx: i32, dy: i32, held: u32, real_ms: u32) {
     if held & HOLDS_JUMP != 0u32 && s.dungeon.jump_ms == 0u32 { s.dungeon.jump_ms = JUMP_WAIT_MS }
     if s.dungeon.swing_ms == 0u32 {
         let is_power = held & HOLDS_POWER != 0u32 && has_power_strike(s) && s.dungeon.power_ms == 0u32
-        if is_power || held & HOLDS_SWING != 0u32 { swing_at_foes(mut s, is_power) }
+        if is_power || held & HOLDS_SWING != 0u32 {
+            swing_at_foes(mut s, is_power)
+            if s.show_victory { return }
+        }
     }
     let hero = s.dungeon.hero
     if held & TAPS_BOMB != 0u32 && s.items[BOMB] > 0u32 {
@@ -649,6 +754,7 @@ priv fn tick(mut s: Model, dx: i32, dy: i32, held: u32, real_ms: u32) {
     }
     let won = move_props(mut s.dungeon, room, s.floor, s.hero_attack, ms)
     reward(mut s, won)
+    if s.show_victory { return }
     use_chest(mut s)
     pick_up(mut s)
     spawn_some(mut s.dungeon, s.floor, ms)
@@ -665,13 +771,14 @@ priv fn tick(mut s: Model, dx: i32, dy: i32, held: u32, real_ms: u32) {
 // save slot layout, bump SAVE_VERSION when it changes.
 // words 5 to 8 were the old turn-based fight, kept so older saves still load.
 // words 13 and 14 are the magic stones, 15 to 17 their value and the gold,
-// 18..38 are SHOP item counts, 38..43 are stat_points and spent HP/ATK/DEF/SPD.
-// older saves stop after 13, 15, or 30 words, or have 12 items and the stat words right after them (35 words):
-// the missing words count as zero
+// 18..38 are SHOP item counts, 38..43 are stat_points and spent HP/ATK/DEF/SPD,
+// 43 is best_floor (deepest floor ever cleared, 0..10).
+// older saves stop after 13, 15, 18..35, or 43 words: missing words count as zero
 priv const SAVE_VERSION: u32 = 1u32
 priv const ITEMS_AT: u64 = 18u64
 priv const STATS_AT: u64 = ITEMS_AT + ITEM_COUNT
-priv const SAVE_WORDS: u64 = STATS_AT + 5u64
+priv const OLD_43_SAVE_WORDS: u64 = STATS_AT + 5u64
+priv const SAVE_WORDS: u64 = OLD_43_SAVE_WORDS + 1u64
 priv const OLD_SAVE_WORDS: u64 = 13u64
 priv const OLD_ITEM_COUNT: u64 = 12u64
 priv const OLD_ITEMS_SAVE_WORDS: u64 = ITEMS_AT + OLD_ITEM_COUNT + 5u64
@@ -681,11 +788,11 @@ priv fn write_save(s: Model, mut out: [u32]) -> u32 {
     if out.len() < SAVE_WORDS { return 0u32 }
     out[0] = SAVE_VERSION
     out[1] = s.hero_level
-    // a falling hero is already saved as awake in town, so a reload does not dodge the death
+    // a falling hero is already saved as dead and awake in town, so a reload does not dodge the death
     out[2] = if s.hero_hp == 0u32 { s.hero_max_hp } else { s.hero_hp }
     out[3] = s.hero_xp
     out[4] = s.trip_xp
-    out[5] = if s.in_town { 1u32 } else { 0u32 }
+    out[5] = if s.in_town || s.hero_hp == 0u32 { 1u32 } else { 0u32 }
     out[6] = s.floor
     out[7] = 0u32
     out[8] = 0u32
@@ -704,13 +811,16 @@ priv fn write_save(s: Model, mut out: [u32]) -> u32 {
     out[STATS_AT + 2u64] = s.spent_attack
     out[STATS_AT + 3u64] = s.spent_defense
     out[STATS_AT + 4u64] = s.spent_speed
+    out[OLD_43_SAVE_WORDS] = s.best_floor
     SAVE_WORDS.to_u32()
 }
 
 // browser storage can be stale or edited: refuse anything the game could not have written.
-// the hero always wakes in town: a reload in the dungeon is the same as the Town button
+// word 5 = 0 resumes at the south door of the saved floor with saved hp, trip xp and stones
 priv fn read_save(mut s: Model, data: [u32]) -> bool {
-    let has_shop = data.len() >= ITEMS_AT && data.len() <= OLD_ITEMS_SAVE_WORDS || data.len() == SAVE_WORDS
+    let is_new_save = data.len() == SAVE_WORDS
+    let has_all_items = data.len() == OLD_43_SAVE_WORDS || is_new_save
+    let has_shop = data.len() >= ITEMS_AT && data.len() <= OLD_ITEMS_SAVE_WORDS || has_all_items
     let has_stones = has_shop || data.len() == STONES_SAVE_WORDS
     if !has_stones && data.len() != OLD_SAVE_WORDS || data[0] != SAVE_VERSION { return false }
     for i in 1u64..data.len() {
@@ -718,13 +828,14 @@ priv fn read_save(mut s: Model, data: [u32]) -> bool {
     }
     let level = data[1]
     if level > 1000u32 || data[6] < 1u32 || data[6] > LAST_FLOOR { return false }
+    if is_new_save && data[OLD_43_SAVE_WORDS] > LAST_FLOOR { return false }
     if data[2] < 1u32 || data[3] >= xp_needed(level) { return false }
-    let item_count = if data.len() == SAVE_WORDS { ITEM_COUNT } else { OLD_ITEM_COUNT }
+    let item_count = if has_all_items { ITEM_COUNT } else { OLD_ITEM_COUNT }
     for i in 0u64..ITEM_COUNT {
         let count = if i < item_count && ITEMS_AT + i < data.len() { data[ITEMS_AT + i] } else { 0u32 }
         s.items[i] = if count > SHOP[i].most { SHOP[i].most } else { count }
     }
-    let has_stat_pts = data.len() == SAVE_WORDS || data.len() == OLD_ITEMS_SAVE_WORDS
+    let has_stat_pts = has_all_items || data.len() == OLD_ITEMS_SAVE_WORDS
     let stats_at = ITEMS_AT + item_count
     let max_pts = level * POINTS_PER_LEVEL
     let sp = if has_stat_pts { data[stats_at] } else { 0u32 }
@@ -750,6 +861,7 @@ priv fn read_save(mut s: Model, data: [u32]) -> bool {
     s.hero_hp = if data[2] > s.hero_max_hp { s.hero_max_hp } else { data[2] }
     s.hero_xp = data[3]
     s.trip_xp = data[4]
+    s.floor = data[6]
     s.magic_stones = if has_stones { data[13] } else { 0u32 }
     s.trip_stones = if has_stones { data[14] } else { 0u32 }
     // stones from before the shop sell for 1 gold each
@@ -759,11 +871,22 @@ priv fn read_save(mut s: Model, data: [u32]) -> bool {
     s.damage_taken = data[9]
     s.fights_won = data[10]
     s.times_run = data[11]
-    s.boss_beaten = data[12] == 1u32
-    s.note = ""
-    return_home(mut s, "Back in town")
-    s.message = "Welcome back"
-    s.toast_ms = 0u32
+    // older saves (<= 43 words) came from the 5-floor game: boss moved to floor 10
+    s.best_floor = if is_new_save { data[OLD_43_SAVE_WORDS] } else if data[12] == 1u32 { DEEP_CAVES_MINI_BOSS } else { data[6] - 1u32 }
+    s.boss_beaten = if is_new_save { data[12] == 1u32 } else { false }
+    s.is_paused = false
+    s.show_stats = false
+    s.show_victory = false
+    s.is_status_update = false
+    if data[5] == 0u32 {
+        s.before = status_of(s)
+        enter_floor_now(mut s)
+    } else {
+        s.note = ""
+        return_home(mut s, "Back in town")
+        s.message = "Welcome back"
+        s.toast_ms = 0u32
+    }
     true
 }
 
@@ -783,10 +906,9 @@ pub fn read_surface_load(handle: u64, data: [u32]) -> bool {
     read_save(mut s.model, data)
 }
 
-// art names to draw: hero, town background, this floor's monster, the monster from the floor above, this floor's map
+// art names to draw: hero, town background, this floor's main monster, its other monster, this floor's map
 priv fn art_names(s: Model) -> str {
-    let above = if s.floor > 1u32 { 1u32 } else { 0u32 }
-    "${current_hero().art} ${first_town_background()} ${monster_of(s.floor, 0u32).art} ${monster_of(s.floor, above).art} ${deep_caves_map(s.floor)}"
+    "${current_hero().art} ${first_town_background()} ${monster_of(s.floor, 0u32).art} ${monster_of(s.floor, 1u32).art} ${deep_caves_map(s.floor)}"
 }
 
 @export("read_surface_art")
@@ -814,9 +936,9 @@ pub fn read_surface_room(handle: u64, mut out: [u8]) -> u32 {
     room.len().to_u32()
 }
 
-// SCENE_ states in web/map.js
+// SCENE_ states in web/map.js. victory uses 3 (shop) so Enter/X close it and the hero stands still
 priv fn scene_state(s: Model) -> f32 {
-    if s.is_paused { 1.0 } else if s.is_at_guild { 3.0 } else if is_near_guild(s) && !s.show_stats { 2.0 } else { 0.0 }
+    if s.is_paused { 1.0 } else if s.is_at_guild || s.show_victory { 3.0 } else if is_near_guild(s) && !s.show_stats { 2.0 } else { 0.0 }
 }
 
 // moves the shop list just far enough to show the chosen row
@@ -908,7 +1030,7 @@ pub fn read_surface_tick(handle: u64, dx: i32, dy: i32, held: u32, ms: u32, mut 
     out[6] = s.model.dungeon.safe_ms.to_f32()
     out[7] = STAIRS_X
     out[8] = STAIRS_Y
-    out[9] = if s.model.floor == LAST_FLOOR { 0.0 } else if is_cleared(s.model.dungeon, s.model.floor) { 2.0 } else { 1.0 }
+    out[9] = if s.model.floor == LAST_FLOOR { 0.0 } else if is_floor_open(s.model) { 2.0 } else { 1.0 }
     out[10] = s.model.floor.to_f32()
     out[11] = if has_power_strike(s.model) { 1.0 - s.model.dungeon.power_ms.to_f32() / power_wait(s.model).to_f32() } else { 0.0 }
     out[12] = count.to_f32()
@@ -926,7 +1048,7 @@ pub fn read_surface_tick(handle: u64, dx: i32, dy: i32, held: u32, ms: u32, mut 
         out[at + 2u64] = f.at.y
         out[at + 3u64] = f.at.facing.to_f32()
         out[at + 4u64] = f.state.to_f32() + (if f.hurt_ms > 0u32 { 10.0 } else { 0.0 })
-        out[at + 5u64] = f.state_ms.to_f32()
+        out[at + 5u64] = shown_state_ms(f, s.model.floor)
         out[at + 6u64] = f.hp.to_f32() / monster_of(s.model.floor, f.kind).max_hp.to_f32()
     }
     for i in 0u64..stones_count {
@@ -934,7 +1056,7 @@ pub fn read_surface_tick(handle: u64, dx: i32, dy: i32, held: u32, ms: u32, mut 
         let at = stones_at + i * 3u64
         out[at] = stone.at.x
         out[at + 1u64] = stone.at.y
-        out[at + 2u64] = if stone.is_crystal { 2.0 } else { stone.kind.to_f32() }
+        out[at + 2u64] = if stone.is_fang { 3.0 } else if stone.is_crystal { 2.0 } else { stone.kind.to_f32() }
     }
     for i in 0u64..props_count {
         let p = s.model.dungeon.props[i]
@@ -947,11 +1069,16 @@ pub fn read_surface_tick(handle: u64, dx: i32, dy: i32, held: u32, ms: u32, mut 
     end.to_u32()
 }
 
-test "hits never go below zero hp or one damage" {
+test "hits never go below zero hp or a quarter of attack rounded up" {
     assert hp_after_hit(12u32, 5u32) == 7u32
     assert hp_after_hit(2u32, 5u32) == 0u32
     assert damage_dealt(5u32, 2u32) == 3u32
     assert damage_dealt(2u32, 5u32) == 1u32
+    assert damage_dealt(5u32, 5u32) == 2u32
+    assert damage_dealt(8u32, 100u32) == 2u32
+    assert damage_dealt(9u32, 100u32) == 3u32
+    assert damage_dealt(22u32, 100u32) == 6u32
+    assert damage_dealt(36u32, 100u32) == 9u32
 }
 
 test "death loses only the trip xp" {
@@ -973,11 +1100,12 @@ test "a falling hero cannot act, be hit or leave, and is saved as dead at once" 
     s.dungeon.foes.push(Foe { hp: 12u32, state: FOE_WINDUP, state_ms: 440u32, at: Walker { x: ROOM_SPAWN_X + 30.0 } })
     tick(mut s, 0, 0, 0u32, 16u32)
     assert s.hero_hp == 0u32 && !s.in_town
-    let words: [u32; 43] = [0u32; 43]
-    assert write_save(s, mut words[0u64..43u64]) == 43u32
+    let words: [u32; 44] = [0u32; 44]
+    assert write_save(s, mut words[0u64..44u64]) == 44u32
+    assert words[5] == 1u32
     let loaded = Model {}
-    assert read_save(mut loaded, words[0u64..43u64])
-    assert loaded.hero_xp == 7u32 && loaded.magic_stones == 2u32 && loaded.hero_hp == 20u32
+    assert read_save(mut loaded, words[0u64..44u64])
+    assert loaded.in_town && loaded.hero_xp == 7u32 && loaded.magic_stones == 2u32 && loaded.hero_hp == 20u32
     let taken = s.damage_taken
     // longer than a monster needs to hit again
     s.dungeon.foes.push(Foe { hp: 12u32, state: FOE_WINDUP, at: Walker { x: ROOM_SPAWN_X + 30.0, y: ROOM_SPAWN_Y + 6.0 } })
@@ -1026,6 +1154,33 @@ test "levels follow the DanMachi curve (50 then 200), restore full HP, and grant
     assert s.stat_points == 2u32 && s.hero_attack == 8u32 && s.hero_max_hp == 35u32 && s.hero_hp == 35u32
 }
 
+test "coming home with a new level or skill opens the status update, and only then" {
+    let s = Model {}
+    enter_middle(mut s)
+    // xp alone changes nothing before town
+    s.trip_xp = 50u32
+    tick(mut s, 0, 0, 0u32, 16u32)
+    assert s.hero_level == 0u32 && !s.show_stats
+    go_town(mut s)
+    assert s.hero_level == 1u32 && s.show_stats && s.is_status_update && s.before.level == 0u32
+    tick(mut s, 0, 0, TAPS_SHEET, 16u32)
+    assert !s.show_stats && !s.is_status_update
+    // now it is the plain sheet
+    tick(mut s, 0, 0, TAPS_SHEET, 16u32)
+    assert s.show_stats && !s.is_status_update
+    tick(mut s, 0, 0, TAPS_SHEET, 16u32)
+    // too little xp
+    enter_middle(mut s)
+    s.trip_xp = 5u32
+    go_town(mut s)
+    assert !s.show_stats && !s.is_status_update
+    // a skill without a level
+    enter_middle(mut s)
+    s.fights_won = POWER_STRIKE_AT
+    go_town(mut s)
+    assert s.show_stats && s.is_status_update && s.hero_level == 1u32
+}
+
 test "a new game starts with the hero's level 0 stats" {
     let s = Model {}
     let hero = current_hero()
@@ -1046,22 +1201,33 @@ test "heal works only in town" {
 }
 
 test "deeper floors are stronger" {
-    for floor in 2u32..=LAST_FLOOR {
-        let above = monster_of(floor - 1u32, 0u32)
+    for floor in 2u32..LAST_FLOOR {
+        if is_boss_floor(floor) { continue }
+        let prev = if is_boss_floor(floor - 1u32) { floor - 2u32 } else { floor - 1u32 }
+        let above = monster_of(prev, 0u32)
         let here = monster_of(floor, 0u32)
         assert here.max_hp > above.max_hp
         assert here.attack > above.attack
         assert here.xp > above.xp
     }
+    let mini = monster_of(DEEP_CAVES_MINI_BOSS, 0u32)
+    let boss = monster_of(LAST_FLOOR, 0u32)
+    assert mini.max_hp > monster_of(4u32, 0u32).max_hp && mini.attack > monster_of(4u32, 0u32).attack
+    assert boss.max_hp > mini.max_hp && boss.attack > mini.attack && boss.xp > mini.xp
+    assert boss.max_hp > monster_of(9u32, 0u32).max_hp && boss.attack > monster_of(9u32, 0u32).attack
 }
 
-test "the kill count opens the stairs and trips restart at floor 1" {
+test "the kill count opens the stairs, cleared floors stay open, and trips restart at floor 1" {
     let s = Model {}
     enter_middle(mut s)
+    assert s.message == "Floor 1 · defeat 4 · level 0+"
     s.dungeon.killed = 3u32
     go_deeper(mut s)
     assert s.floor == 1u32
-    s.dungeon.killed = 4u32
+    // clearing floor 1 raises best_floor at once
+    s.dungeon.foes.push(Foe { hp: 1u32 })
+    swing_at_foes(mut s, true)
+    assert s.dungeon.killed == 4u32 && s.best_floor == 1u32
     // the hero has to walk onto the stairs from outside
     s.dungeon.hero = Walker { x: STAIRS_X, y: STAIRS_Y }
     tick(mut s, 0, 0, 0u32, 16u32)
@@ -1069,22 +1235,34 @@ test "the kill count opens the stairs and trips restart at floor 1" {
     s.dungeon.hero = Walker { x: STAIRS_X, y: STAIRS_Y + 80.0 }
     for _ in 0u32..60u32 { if s.floor == 1u32 { tick(mut s, 0, -1, 0u32, 16u32) } }
     assert s.floor == 2u32 && s.dungeon.killed == 0u32
+    assert s.message == "Floor 2 · defeat 5 · level 1+"
     // he stands in the south door of the next floor, and it does not send him to town
     assert s.dungeon.hero.x == EXIT_X && s.dungeon.hero.y == EXIT_Y
     for _ in 0u32..30u32 { tick(mut s, 0, 0, 0u32, 16u32) }
     assert !s.in_town && s.floor == 2u32
-    go_town(mut s)
-    enter_middle(mut s)
-    assert s.floor == 1u32
+    // dying keeps best_floor
+    take_hit(mut s, 999u32)
+    for _ in 0u32..20u32 { tick(mut s, 0, 0, 0u32, 50u32) }
+    assert s.in_town && s.best_floor == 1u32
+    // re-entering floor 1: stairs are open from the start, toast says so, monsters still come
+    enter_dungeon(mut s)
+    assert s.floor == 1u32 && s.dungeon.killed == 0u32 && is_floor_open(s)
+    assert s.message == "Floor 1 · stairs open · level 0+" && s.note == "North stairs are open"
+    for _ in 0u32..30u32 { tick(mut s, 0, 0, 0u32, 50u32) }
+    assert s.dungeon.foes.len() > 0u64
+    // can walk straight through to floor 2 without killing anything
+    s.dungeon.hero = Walker { x: STAIRS_X, y: STAIRS_Y + 80.0 }
+    for _ in 0u32..60u32 { if s.floor == 1u32 { tick(mut s, 0, -1, 0u32, 16u32) } }
+    assert s.floor == 2u32 && s.dungeon.killed == 0u32
 }
 
 test "tough skin unlocks from damage and blocks 2" {
     let s = Model { damage_taken: 29u32, in_town: false }
-    take_hit(mut s, 5u32)
-    assert s.hero_hp == 17u32
+    take_hit(mut s, 8u32)
+    assert s.hero_hp == 14u32
     assert has_tough_skin(s)
-    take_hit(mut s, 5u32)
-    assert s.hero_hp == 16u32
+    take_hit(mut s, 8u32)
+    assert s.hero_hp == 10u32
 }
 
 test "power strike unlocks from wins, hits double and needs a pause" {
@@ -1126,52 +1304,75 @@ test "quick feet unlocks from running away, not from walking out" {
     }
 }
 
-test "a save round trips, wakes in town, and a bad one is refused" {
-    let words: [u32; 43] = [0u32; 43]
-    let s = Model { hero_xp: 2u32, trip_xp: 5u32, magic_stones: 4u32, trip_stones: 3u32, floor: 3u32, in_town: false, times_run: 3u32 }
-    assert write_save(s, mut words[0u64..43u64]) == 43u32
+test "a save round trips in town and in the dungeon, and a bad one is refused" {
+    let words: [u32; 44] = [0u32; 44]
+    let s = Model { hero_hp: 11u32, hero_xp: 2u32, trip_xp: 5u32, magic_stones: 4u32, trip_stones: 3u32, stones_value: 9u32, trip_stones_value: 12u32, floor: 3u32, best_floor: 4u32, in_town: false, times_run: 3u32 }
+    s.dungeon.killed = 2u32
+    assert write_save(s, mut words[0u64..44u64]) == 44u32
+    // word 5 = 0 resumes at the south door of the saved floor with saved hp, trip xp and stones
     let loaded = Model {}
-    assert read_save(mut loaded, words[0u64..43u64])
-    assert loaded.magic_stones == 7u32 && loaded.trip_stones == 0u32
-    assert loaded.hero_xp == 7u32
-    assert loaded.trip_xp == 0u32
-    assert loaded.in_town
-    assert has_quick_feet(loaded)
+    assert read_save(mut loaded, words[0u64..44u64])
+    assert !loaded.in_town && loaded.floor == 3u32 && loaded.best_floor == 4u32
+    assert loaded.dungeon.hero.x == EXIT_X && loaded.dungeon.hero.y == EXIT_Y && loaded.dungeon.killed == 0u32
+    assert loaded.hero_hp == 11u32 && loaded.hero_xp == 2u32 && loaded.trip_xp == 5u32
+    assert loaded.magic_stones == 4u32 && loaded.trip_stones == 3u32 && loaded.trip_stones_value == 12u32
+    assert is_floor_open(loaded) && has_quick_feet(loaded)
+    // can walk on to floor 4 without kills since best_floor is 4
+    go_deeper(mut loaded)
+    assert loaded.floor == 4u32
+    // word 5 = 1 wakes in town
+    words[5] = 1u32
+    let in_town = Model {}
+    assert read_save(mut in_town, words[0u64..44u64])
+    assert in_town.in_town && in_town.magic_stones == 7u32 && in_town.trip_stones == 0u32
+    assert in_town.hero_xp == 7u32 && in_town.trip_xp == 0u32 && in_town.best_floor == 4u32
     // a save from before magic stones still loads, with none
     let old = Model {}
     assert read_save(mut old, words[0u64..13u64])
-    assert old.hero_xp == 7u32 && old.magic_stones == 0u32
+    assert old.hero_xp == 7u32 && old.magic_stones == 0u32 && old.best_floor == 2u32
     assert !read_save(mut old, words[0u64..14u64])
     // stones from before the shop count as 1 gold each
     assert read_save(mut old, words[0u64..15u64])
     assert old.magic_stones == 7u32 && old.stones_value == 7u32 && old.gold == 0u32 && old.items[1] == 0u32
     // a save with fewer shop items than today
     assert read_save(mut old, words[0u64..20u64])
-    words[6] = 9u32
+    // floor > 10 or best_floor > 10 is refused
+    words[6] = 11u32
     let fresh = Model {}
-    assert !read_save(mut fresh, words[0u64..30u64])
+    assert !read_save(mut fresh, words[0u64..44u64])
     assert fresh.hero_xp == 0u32
+    words[6] = 3u32
+    words[43] = 11u32
+    assert !read_save(mut fresh, words[0u64..44u64])
 }
 
-// a simple player: walks at the nearest monster and swings, jumps when `can_jump` and an attack is coming.
+// a simple player: spends stat points (attack, defense, hp in turn), starts on `floor`,
+// walks at the nearest monster and swings, jumps when `can_jump` and an attack is coming.
 // after bumping into a wall it goes some other way for a moment
-priv fn beats_boss(level: u32, has_skills: bool, can_jump: bool, gear: [u32; 20], seed: u64) -> bool {
+priv fn beats_boss(floor: u32, level: u32, has_skills: bool, can_jump: bool, gear: [u32; 20], seed: u64) -> bool {
     let s = Model { hero_level: level, items: gear }
     set_stats(mut s)
+    s.stat_points = level * POINTS_PER_LEVEL
+    let order: [u32; 3] = [STAT_ATTACK, STAT_DEFENSE, STAT_HP]
+    for i in 0u32..level * POINTS_PER_LEVEL {
+        spend_stat(mut s, order[(i % 3u32).to_u64()])
+    }
     s.hero_hp = s.hero_max_hp
     if has_skills {
         s.damage_taken = TOUGH_SKIN_AT
         s.fights_won = POWER_STRIKE_AT
     }
     s.dungeon.luck = seed
-    enter_dungeon(mut s)
+    s.before = status_of(s)
+    s.floor = floor
+    enter_floor_now(mut s)
     let detour = 0u32
     let detour_way = 0u64
-    for _ in 0u32..12000u32 {
-        if s.in_town || s.boss_beaten { return s.boss_beaten }
-        go_deeper(mut s)
+    for _ in 0u32..4000u32 {
+        if s.in_town || is_cleared(s.dungeon, floor) { return is_cleared(s.dungeon, floor) }
         let goal = Walker {}
         let nearest: f32 = 9999.0
+        let can_hit = false
         let held: u32 = 0u32
         for i in 0u64..s.dungeon.foes.len() {
             let f = s.dungeon.foes[i]
@@ -1180,12 +1381,13 @@ priv fn beats_boss(level: u32, has_skills: bool, can_jump: bool, gear: [u32; 20]
             if distance(f.at, s.dungeon.hero) < nearest {
                 nearest = distance(f.at, s.dungeon.hero)
                 goal = f.at
+                can_hit = can_fight(f)
             }
         }
-        if nearest < 51.0 { held = held | HOLDS_SWING | HOLDS_POWER }
+        if can_hit && nearest < 51.0 { held = held | HOLDS_SWING | HOLDS_POWER }
         // only with these items: bolts at everything, all bombs for the boss
-        if nearest < 300.0 { held = held | HOLDS_BOLT }
-        if nearest < 51.0 && s.floor == LAST_FLOOR { held = held | TAPS_BOMB }
+        if can_hit && nearest < 300.0 { held = held | HOLDS_BOLT }
+        if can_hit && nearest < 51.0 && is_boss_floor(s.floor) { held = held | TAPS_BOMB }
         let dx = goal.x - s.dungeon.hero.x
         let dy = goal.y - s.dungeon.hero.y
         // along the longer side, so the hero faces the monster
@@ -1210,32 +1412,32 @@ priv fn beats_boss(level: u32, has_skills: bool, can_jump: bool, gear: [u32; 20]
     false
 }
 
-priv fn boss_wins(level: u32, has_skills: bool, can_jump: bool, gear: [u32; 20] = [0u32; 20]) -> u32 {
+priv fn boss_wins(floor: u32, level: u32, has_skills: bool, can_jump: bool, gear: [u32; 20] = [0u32; 20]) -> u32 {
     let wins = 0u32
     for seed in 1u64..=20u64 {
-        if beats_boss(level, has_skills, can_jump, gear, seed * 7919u64) { wins += 1u32 }
+        if beats_boss(floor, level, has_skills, can_jump, gear, seed * 7919u64) { wins += 1u32 }
     }
     wins
-}
-
-test "boss needs levels, and skills and jumping lower how many" {
-    assert boss_wins(6u32, false, false) == 0u32
-    assert boss_wins(6u32, true, true) >= 15u32
-    assert boss_wins(8u32, true, false) > boss_wins(8u32, false, false)
-    assert boss_wins(10u32, false, false) >= 15u32
 }
 
 // one 1 for each SHOP item that is worn
 priv const MID_GEAR: [u32; 20] = [0u32, 0u32, 1u32, 0u32, 0u32, 0u32, 1u32, 0u32, 1u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32]
 priv const BEST_GEAR: [u32; 20] = [0u32, 0u32, 0u32, 1u32, 0u32, 0u32, 0u32, 1u32, 0u32, 1u32, 1u32, 1u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32]
-priv const STEEL_SWORD_ONLY: [u32; 20] = [0u32, 0u32, 1u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32]
 
-test "gear lowers the level the boss needs, the middle set still needs some" {
-    assert boss_wins(7u32, false, false) == 0u32
-    assert boss_wins(7u32, false, false, STEEL_SWORD_ONLY) >= 15u32
-    assert boss_wins(3u32, false, false, MID_GEAR) == 0u32
-    assert boss_wins(5u32, false, false, MID_GEAR) >= 15u32
-    assert boss_wins(2u32, false, false, BEST_GEAR) >= 15u32
+test "floor 5 mini boss fits level 4 with mid gear" {
+    assert boss_wins(DEEP_CAVES_MINI_BOSS, 2u32, false, false) == 0u32
+    assert boss_wins(DEEP_CAVES_MINI_BOSS, 2u32, false, false, MID_GEAR) == 0u32
+    assert boss_wins(DEEP_CAVES_MINI_BOSS, 4u32, false, false, MID_GEAR) >= 15u32
+    assert boss_wins(DEEP_CAVES_MINI_BOSS, 4u32, true, false, MID_GEAR) >= 15u32
+}
+
+test "floor 10 boss fits level 8 with best gear, and level 3 without gear cannot beat it" {
+    assert boss_wins(LAST_FLOOR, 3u32, false, false) == 0u32
+    assert boss_wins(LAST_FLOOR, 3u32, true, false) == 0u32
+    assert boss_wins(LAST_FLOOR, 5u32, false, false, BEST_GEAR) == 0u32
+    assert boss_wins(LAST_FLOOR, 8u32, false, false, BEST_GEAR) >= 15u32
+    assert boss_wins(LAST_FLOOR, 8u32, true, false, BEST_GEAR) >= 15u32
+    assert boss_wins(LAST_FLOOR, 6u32, true, true, MID_GEAR) >= 15u32
 }
 
 // core keeper cavern color palette
@@ -1322,23 +1524,28 @@ priv fn pixel_button(
 }
 
 // one stat: silkscreen label over a jetbrains mono value
-priv fn stat_tile(mut v: ui.View<Msg>, key: str, label: str, value: str) {
+// `before` is the value to compare with, the same as `value` when nothing grew
+priv fn stat_tile(mut v: ui.View<Msg>, key: str, label: str, value: u32, before: u32) {
     let tile_style = v.style(ui.Style { bg: .Some(col_inset()), pad: ui.Insets.xy(2.0, 6.0) })
     let label_style = shop_text(mut v, col_text(), 11.0, ui.FACE_BOLD, ui.TextAlign.Center)
     let value_style = shop_text(mut v, col_text(), 20.0, ui.FACE_MONO, ui.TextAlign.Center)
     v.col(key, ui.Box { style: tile_style, w: .Fill, gap: 2.0 }, |mut v| {
         v.text_box("label", label, .Fill, .Fixed { pt: 16.0 }, label_style)
-        v.text_box("value", value, .Fill, .Fixed { pt: 26.0 }, value_style)
+        v.text_box("value", "${value}", .Fill, .Fixed { pt: 26.0 }, value_style)
+        if value > before {
+            let gain_style = shop_text(mut v, col_hp(), 13.0, ui.FACE_MONO, ui.TextAlign.Center)
+            v.text_box("gain", "+${value - before}", .Fill, .Fixed { pt: 18.0 }, gain_style)
+        }
     })
 }
 
 // one skill: what it does, or how far it is
-priv fn skill_line(mut v: ui.View<Msg>, key: str, name: str, value: str, has_it: bool) {
+priv fn skill_line(mut v: ui.View<Msg>, key: str, name: str, value: str, has_it: bool, had_it: bool) {
     let name_style = shop_text(mut v, if has_it { col_text() } else { ui.Color.from_rgb(0x9ca6a1u32, 1.0) }, 12.0, ui.FACE_BOLD, ui.TextAlign.Left)
     let value_style = shop_text(mut v, if has_it { col_gold_light() } else { ui.Color.from_rgb(0x9ca6a1u32, 1.0) }, 13.0, ui.FACE_MONO, ui.TextAlign.Right)
     v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: 18.0 }, align: ui.Align.Center }, |mut v| {
         v.text_box("name", name, .Fill, .Fixed { pt: 16.0 }, name_style)
-        v.text_box("value", value, .Fixed { pt: 120.0 }, .Fixed { pt: 18.0 }, value_style)
+        v.text_box("value", if has_it && !had_it { "New! ${value}" } else { value }, .Fixed { pt: 120.0 }, .Fixed { pt: 18.0 }, value_style)
     })
 }
 
@@ -1722,11 +1929,13 @@ priv fn hotbar_slot(
 
 // below PHONE_WIDTH the buttons sit above a hotbar without words.
 // below NARROW_WIDTH the title goes under the top bar and a message takes its place
-priv const PHONE_WIDTH: f32 = 660.0
+priv const PHONE_WIDTH: f32 = 760.0
 priv const NARROW_WIDTH: f32 = 980.0
+// the top right corner belongs to the profile button of the page (style.css)
+priv const PROFILE_PLACE: f32 = 40.0
 
 priv fn top_buttons(s: Model, mut v: ui.View<Msg>) {
-    let is_open = !s.in_town && is_cleared(s.dungeon, s.floor)
+    let is_open = !s.in_town && is_floor_open(s)
     let has_deeper = is_open && s.floor < LAST_FLOOR
     let has_pts = s.stat_points > 0u32 && !s.show_stats
     let stats_w: f32 = if has_pts { 102.0 } else { 86.0 }
@@ -1741,31 +1950,70 @@ priv fn top_buttons(s: Model, mut v: ui.View<Msg>) {
                 pixel_button(mut v, "enter_btn", "Dungeon", 102.0, true, Msg.EnterDungeon)
             }
         } else {
-            if s.is_touch { pixel_button(mut v, "town_btn", "Town", 88.0, is_open && s.floor == LAST_FLOOR, Msg.GoTown) }
+            if s.is_touch { pixel_button(mut v, "town_btn", "Town", 88.0, is_cleared(s.dungeon, s.floor) && s.floor == LAST_FLOOR, Msg.GoTown) }
             if has_deeper { pixel_button(mut v, "deeper_btn", "Go Deeper", 132.0, true, Msg.GoDeeper) }
         }
+    })
+}
+
+priv fn victory_panel(s: Model, mut v: ui.View<Msg>, inset_style: ui.StyleId, panel_style: ui.StyleId, rivet_style: ui.StyleId) {
+    let title_style = shop_text(mut v, col_gold(), 22.0, ui.FACE_BOLD, ui.TextAlign.Center)
+    let boss_style = shop_text(mut v, col_gold_light(), 15.0, ui.FACE_BOLD, ui.TextAlign.Center)
+    let hint_style = shop_text(mut v, col_muted(), 11.0, ui.FACE_MONO, ui.TextAlign.Center)
+    let divider_style = v.style(ui.Style { bg: .Some(col_stone_line()) })
+    let room = v.width() - 28.0
+    v.row("victory_wrap", ui.Box { w: .Fill, justify: ui.Justify.Center }, |mut v| {
+        v.stack("victory_frame", ui.Box { w: .Fixed { pt: if room < 420.0 { room } else { 420.0 } }, h: .Hug }, |mut v| {
+            v.col("victory_inset", ui.Box { style: inset_style, w: .Fill }, |mut v| {
+                v.col("victory_panel", ui.Box { style: panel_style, w: .Fill, gap: 12.0 }, |mut v| {
+                    v.text_box("victory_title", "Victory", .Fill, .Fixed { pt: 28.0 }, title_style)
+                    v.rect("victory_div", ui.Box { style: divider_style, w: .Fill, h: .Fixed { pt: 2.0 } })
+                    v.text_box("victory_boss", "${monster_of(LAST_FLOOR, 0u32).name} defeated", .Fill, .Fixed { pt: 22.0 }, boss_style)
+                    v.row("victory_stats", ui.Box { gap: 8.0, w: .Fill }, |mut v| {
+                        stat_tile(mut v, "victory_lv", "Level", s.hero_level, s.hero_level)
+                        stat_tile(mut v, "victory_xp", "Trip XP", s.trip_xp, s.trip_xp)
+                    })
+                    v.row("victory_btn_row", ui.Box { w: .Fill, justify: ui.Justify.Center }, |mut v| {
+                        pixel_button(mut v, "keep_playing_btn", "Keep playing", 180.0, true, Msg.CloseVictory)
+                    })
+                    if !s.is_touch {
+                        v.text_box("victory_hint", "X, Enter or Esc to continue", .Fill, .Fixed { pt: 15.0 }, hint_style)
+                    }
+                })
+            })
+            v.col("victory_rivets", ui.Box { w: .Fill, h: .Fill, justify: ui.Justify.SpaceBetween }, |mut v| {
+                rivet_row(mut v, "rivets_top", rivet_style)
+                rivet_row(mut v, "rivets_bottom", rivet_style)
+            })
+        })
     })
 }
 
 priv fn hero_sheet(s: Model, mut v: ui.View<Msg>, inset_style: ui.StyleId, panel_style: ui.StyleId, rivet_style: ui.StyleId) {
     let title_style = shop_text(mut v, col_gold(), 20.0, ui.FACE_BOLD, ui.TextAlign.Left)
     let pts_style = shop_text(mut v, col_gold(), 12.0, ui.FACE_BOLD, ui.TextAlign.Left)
+    let level_style = shop_text(mut v, col_gold_light(), 18.0, ui.FACE_MONO, ui.TextAlign.Center)
     let divider_style = v.style(ui.Style { bg: .Some(col_stone_line()) })
     let room = v.width() - 28.0
+    // outside of a status update nothing counts as grown
+    let before = if s.is_status_update { s.before } else { status_of(s) }
     v.row("stats_wrap", ui.Box { w: .Fill, justify: ui.Justify.Center }, |mut v| {
         v.stack("panel_frame", ui.Box { w: .Fixed { pt: if room < 528.0 { room } else { 528.0 } }, h: .Hug }, |mut v| {
             v.col("panel_inset", ui.Box { style: inset_style, w: .Fill }, |mut v| {
                 v.col("panel", ui.Box { style: panel_style, w: .Fill, gap: 10.0 }, |mut v| {
                     v.row("sheet_header", ui.Box { w: .Fill, align: ui.Align.Center }, |mut v| {
-                        v.text_box("sheet_title", "Hero Sheet", .Fill, .Fixed { pt: 28.0 }, title_style)
+                        v.text_box("sheet_title", if s.is_status_update { "Status Update" } else { "Hero Sheet" }, .Fill, .Fixed { pt: 28.0 }, title_style)
                         pixel_button(mut v, "close_stats_btn", "Close", 92.0, false, Msg.ToggleStats)
                     })
                     v.rect("divider", ui.Box { style: divider_style, w: .Fill, h: .Fixed { pt: 2.0 } })
+                    if s.hero_level > before.level {
+                        v.text_box("level_up", "Level ${before.level} → ${s.hero_level}", .Fill, .Fixed { pt: 24.0 }, level_style)
+                    }
                     v.row("stats_row", ui.Box { gap: 8.0, w: .Fill }, |mut v| {
-                        stat_tile(mut v, "hp_tile", "Max HP", "${s.hero_max_hp}")
-                        stat_tile(mut v, "attack_tile", "Attack", "${s.hero_attack}")
-                        stat_tile(mut v, "defense_tile", "Defense", "${s.hero_defense}")
-                        stat_tile(mut v, "speed_tile", "Speed", "${s.hero_speed}")
+                        stat_tile(mut v, "hp_tile", "Max HP", s.hero_max_hp, before.max_hp)
+                        stat_tile(mut v, "attack_tile", "Attack", s.hero_attack, before.attack)
+                        stat_tile(mut v, "defense_tile", "Defense", s.hero_defense, before.defense)
+                        stat_tile(mut v, "speed_tile", "Speed", s.hero_speed, before.speed)
                     })
                     if s.stat_points > 0u32 {
                         v.col("spend_box", ui.Box { w: .Fill, gap: 6.0 }, |mut v| {
@@ -1796,11 +2044,11 @@ priv fn hero_sheet(s: Model, mut v: ui.View<Msg>, inset_style: ui.StyleId, panel
                     })
                     v.col("skills", ui.Box { w: .Fill }, |mut v| {
                         skill_line(mut v, "tough_skin", "Tough Skin",
-                            if has_tough_skin(s) { "-2 dmg" } else { "${s.damage_taken}/${TOUGH_SKIN_AT}" }, has_tough_skin(s))
+                            if has_tough_skin(s) { "-2 dmg" } else { "${s.damage_taken}/${TOUGH_SKIN_AT}" }, has_tough_skin(s), before.has_tough_skin)
                         skill_line(mut v, "power_strike", "Power Strike",
-                            if has_power_strike(s) { "C, x2 hit" } else { "${s.fights_won}/${POWER_STRIKE_AT}" }, has_power_strike(s))
+                            if has_power_strike(s) { "C, x2 hit" } else { "${s.fights_won}/${POWER_STRIKE_AT}" }, has_power_strike(s), before.has_power_strike)
                         skill_line(mut v, "quick_feet", "Quick Feet",
-                            if has_quick_feet(s) { "+20%" } else { "${s.times_run}/${QUICK_FEET_AT}" }, has_quick_feet(s))
+                            if has_quick_feet(s) { "+20%" } else { "${s.times_run}/${QUICK_FEET_AT}" }, has_quick_feet(s), before.has_quick_feet)
                     })
                 })
             })
@@ -1958,7 +2206,8 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
                 v.rect("title_place", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 } })
             }
             if has_toast {
-                v.col("event_toast", ui.Box { style: toast_box_style, w: .Fixed { pt: 350.0 }, gap: 2.0 }, |mut v| {
+                let toast_w = if v.width() < 408.0 { v.width() - 28.0 } else { 380.0 }
+                v.col("event_toast", ui.Box { style: toast_box_style, w: .Fixed { pt: toast_w }, gap: 2.0 }, |mut v| {
                     v.text_box("message", s.message, .Fill, .Fixed { pt: 17.0 }, message_text_style)
                     if s.note.len() > 0u64 {
                         v.text_box("note", s.note, .Fill, .Fixed { pt: 15.0 }, note_text_style)
@@ -2014,15 +2263,21 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
                     if !is_phone {
                         v.rect("sp_top", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 } })
                         top_buttons(s, mut v)
+                        v.rect("profile_place", ui.Box { w: .Fixed { pt: PROFILE_PLACE }, h: .Fixed { pt: 1.0 } })
                     }
                 })
                 // the shop starts below the message
                 if is_narrow && s.is_at_guild && !s.show_stats { v.rect("toast_place", ui.Box { w: .Fill, h: .Fixed { pt: 48.0 } }) }
             })
 
-            // middle: toggleable Hero Sheet (stats & skills) or Guild Shop
-            if s.show_stats { hero_sheet(s, mut v, panel_inset_style, panel_style, rivet_style) }
-            if s.is_at_guild && !s.show_stats { shop_panel(s, mut v, panel_inset_style, panel_style, rivet_style) }
+            // middle: Victory panel, toggleable Hero Sheet (stats & skills), or Guild Shop
+            if s.show_victory {
+                victory_panel(s, mut v, panel_inset_style, panel_style, rivet_style)
+            } else if s.show_stats {
+                hero_sheet(s, mut v, panel_inset_style, panel_style, rivet_style)
+            } else if s.is_at_guild {
+                shop_panel(s, mut v, panel_inset_style, panel_style, rivet_style)
+            }
 
             // bottom: the hotbar, and on a phone the buttons above it.
             // low enough to stay under the hero at the south door
@@ -2047,41 +2302,44 @@ priv fn at_guild(gold: u32) -> Model {
     s
 }
 
-test "deeper stones sell for more, and the boss drop for 50" {
+test "deeper stones sell for more, and the bosses drop 60 and 200" {
     let s = Model {}
+    let expected = 0u32
     for floor in 1u32..=LAST_FLOOR {
         enter_middle(mut s)
         s.floor = floor
         s.dungeon.stones.push(Stone {})
         tick(mut s, 0, 0, 0u32, 16u32)
-        assert s.trip_stones_value == if floor == LAST_FLOOR { 50u32 } else { floor }
+        let worth = monster_of(floor, 0u32).stone_value
+        assert s.trip_stones_value == worth
+        expected += worth
         go_town(mut s)
     }
-    assert s.magic_stones == 5u32 && s.stones_value == 60u32
+    assert s.magic_stones == 10u32 && s.stones_value == expected && expected == 318u32
     sell_stones(mut s)
     assert s.gold == 0u32
     s.town_hero = Walker { x: TOWN_GUILD_X, y: TOWN_GUILD_Y }
     tick(mut s, 0, 0, TAPS_USE, 16u32)
     sell_stones(mut s)
     sell_stones(mut s)
-    assert s.gold == 60u32 && s.magic_stones == 0u32 && s.stones_value == 0u32
+    assert s.gold == 318u32 && s.magic_stones == 0u32 && s.stones_value == 0u32
 }
 
-test "on floor 2 a slime drops a stone worth 1 and a rat one worth 2" {
+test "on floor 2 a goblin drops a stone worth 3 and a cinder slime one worth 2" {
     let s = in_dungeon()
     s.floor = 2u32
-    // kind 1 is the monster from the floor above
+    // kind 0 is tunnel_goblin (3g), kind 1 is low_level_slime (2g)
     for kind in 0u32..=1u32 {
         s.dungeon.foes.clear()
         s.dungeon.stones.clear()
         s.trip_stones_value = 0u32
         s.dungeon.foes.push(Foe { kind, hp: 1u32 })
         swing_at_foes(mut s, true)
-        // a lucky crystal is not part of this
+        // a lucky crystal or fang is not part of this
         s.dungeon.stones.truncate(1u64)
         pick_up(mut s)
-        assert s.trip_stones_value == 2u32 - kind
-        assert s.message == "+1 magic stone, worth ${2u32 - kind} gold"
+        assert s.trip_stones_value == 3u32 - kind
+        assert s.message == "+1 magic stone, worth ${3u32 - kind} gold"
     }
     // both at once
     s.dungeon.stones.push(Stone {})
@@ -2089,7 +2347,7 @@ test "on floor 2 a slime drops a stone worth 1 and a rat one worth 2" {
     s.trip_stones = 0u32
     s.trip_stones_value = 0u32
     pick_up(mut s)
-    assert s.trip_stones == 2u32 && s.trip_stones_value == 3u32
+    assert s.trip_stones == 2u32 && s.trip_stones_value == 5u32
 }
 
 test "walking past the guild opens nothing, X opens it once and buys nothing" {
@@ -2245,8 +2503,9 @@ test "potions heal in the dungeon only, not at full hp and not while falling" {
     assert s.hero_hp == 0u32 && s.items[POTION] == 1u32
 }
 
-test "death and a reload keep gold, gear and potions" {
+test "death and a reload keep gold, gear, potions and best floor" {
     let s = at_guild(300u32)
+    s.best_floor = 4u32
     buy(mut s, 2u64)
     buy(mut s, 10u64)
     buy(mut s, POTION)
@@ -2255,20 +2514,20 @@ test "death and a reload keep gold, gear and potions" {
     s.trip_stones_value = 9u32
     take_hit(mut s, 999u32)
     for _ in 0u32..19u32 { tick(mut s, 0, 0, 0u32, 50u32) }
-    assert s.in_town && s.stones_value == 0u32 && s.trip_stones_value == 0u32
-    let words: [u32; 43] = [0u32; 43]
-    assert write_save(s, mut words[0u64..43u64]) == 43u32
+    assert s.in_town && s.stones_value == 0u32 && s.trip_stones_value == 0u32 && s.best_floor == 4u32
+    let words: [u32; 44] = [0u32; 44]
+    assert write_save(s, mut words[0u64..44u64]) == 44u32
     let loaded = Model {}
-    assert read_save(mut loaded, words[0u64..43u64])
-    assert loaded.gold == 115u32 && loaded.hero_attack == 12u32 && loaded.hero_hp == 40u32 && loaded.items[POTION] == 1u32
+    assert read_save(mut loaded, words[0u64..44u64])
+    assert loaded.gold == 115u32 && loaded.hero_attack == 12u32 && loaded.hero_hp == 40u32 && loaded.items[POTION] == 1u32 && loaded.best_floor == 4u32
     // an edited save cannot carry more than allowed
     words[18] = 99u32
-    assert read_save(mut loaded, words[0u64..43u64]) && loaded.items[POTION] == 5u32
+    assert read_save(mut loaded, words[0u64..44u64]) && loaded.items[POTION] == 5u32
 }
 
 // an 18 word base: level 3 with 77 gold
-priv fn old_words() -> [u32; 43] {
-    let words: [u32; 43] = [0u32; 43]
+priv fn old_words() -> [u32; 44] {
+    let words: [u32; 44] = [0u32; 44]
     words[0] = 1u32
     words[1] = 3u32
     words[2] = 28u32
@@ -2280,7 +2539,7 @@ priv fn old_words() -> [u32; 43] {
     words
 }
 
-test "saves from before the special items keep their gear, gold and stat points" {
+test "saves from before the special items and 10 floors keep their gear, gold and stat points" {
     let words = old_words()
     words[18] = 2u32
     words[20] = 1u32
@@ -2295,15 +2554,27 @@ test "saves from before the special items keep their gear, gold and stat points"
     assert s.stat_points == 1u32 && s.spent_hp == 2u32 && s.spent_attack == 3u32 && s.hero_attack == 18u32 && s.hero_max_hp == 45u32
     for i in 12u64..ITEM_COUNT { assert s.items[i] == 0u32 }
     // written again in the new length, nothing moves
-    let again: [u32; 43] = [0u32; 43]
-    assert write_save(s, mut again[0u64..43u64]) == 43u32
+    let again: [u32; 44] = [0u32; 44]
+    assert write_save(s, mut again[0u64..44u64]) == 44u32
     let loaded = Model {}
-    assert read_save(mut loaded, again[0u64..43u64])
+    assert read_save(mut loaded, again[0u64..44u64])
     assert loaded.gold == 77u32 && loaded.stat_points == 1u32 && loaded.hero_attack == 18u32 && loaded.items[11] == 1u32 && loaded.items[BOMB] == 0u32
-    // every length that loaded before, and no other
-    for len in 1u64..=43u64 {
+    // old 43-word saves migrate best_floor and reset boss_beaten (boss moved to floor 10)
+    let old43 = old_words()
+    old43[6] = 4u32
+    old43[20] = 1u32
+    old43[38] = 2u32
+    let migrated = Model {}
+    assert read_save(mut migrated, old43[0u64..43u64])
+    assert migrated.best_floor == 3u32 && !migrated.boss_beaten && migrated.items[2] == 1u32 && migrated.stat_points == 2u32
+    old43[12] = 1u32
+    let migrated_boss = Model {}
+    assert read_save(mut migrated_boss, old43[0u64..43u64])
+    assert migrated_boss.best_floor == 5u32 && !migrated_boss.boss_beaten
+    // every length that loaded before plus 44, and no other
+    for len in 1u64..=44u64 {
         let any = Model {}
-        let is_known = len == 13u64 || len == 15u64 || len >= 18u64 && len <= 35u64 || len == 43u64
+        let is_known = len == 13u64 || len == 15u64 || len >= 18u64 && len <= 35u64 || len == 43u64 || len == 44u64
         assert read_save(mut any, words[0u64..len]) == is_known
         if len >= 21u64 && is_known { assert any.gold == 77u32 && any.items[2] == 1u32 }
     }
@@ -2316,11 +2587,11 @@ test "the new items are saved, and what is not sold cannot be bought or owned" {
     assert s.items[BLUE_POTION] == 3u32 && s.items[LANTERN] == 1u32 && s.items[SCROLL] == 2u32
     assert s.items[14] == 0u32 && s.items[CRYSTAL] == 0u32 && s.gold == 1000u32 - 50u32 - 60u32 - 150u32 - 30u32 - 60u32 - 30u32
     s.stat_points = 0u32
-    let words: [u32; 43] = [0u32; 43]
-    assert write_save(s, mut words[0u64..43u64]) == 43u32
+    let words: [u32; 44] = [0u32; 44]
+    assert write_save(s, mut words[0u64..44u64]) == 44u32
     words[32] = 1u32
     let loaded = Model {}
-    assert read_save(mut loaded, words[0u64..43u64])
+    assert read_save(mut loaded, words[0u64..44u64])
     for i in 0u64..ITEM_COUNT { assert loaded.items[i] == s.items[i] }
 }
 
@@ -2470,26 +2741,117 @@ test "a chest needs a key, says so once, and gives gold and only new gear" {
     assert gear >= 5u32 && s.items[3] == 1u32 && s.items[7] == 1u32
 }
 
-test "a crystal drops now and then, is worth 25 gold and is lost on death" {
+test "crystals (1 in 40) and rare fangs (1 in 60, never from bosses) drop and are lost on death" {
     let d = Dungeon { hero: Walker { facing: FACE_RIGHT } }
     let crystals = 0u32
-    for _ in 0u32..2000u32 {
+    let fangs = 0u32
+    for _ in 0u32..2400u32 {
         d.foes.clear()
         d.stones.clear()
         d.foes.push(Foe {})
-        assert swing(mut d, deep_caves_room(), 1u32, 5u32, false).count == 1u32
-        let found = pick_up_stones(mut d, 1u32)
-        assert found.count == 1u32 + found.crystals
+        assert swing(mut d, deep_caves_room(), 3u32, 5u32, false).count == 1u32
+        let found = pick_up_stones(mut d, 3u32)
         crystals += found.crystals
+        if found.fang_value > 0u32 {
+            assert found.fang_name == "Kobold" && found.fang_value == 80u32
+            fangs += 1u32
+        }
     }
-    assert crystals > 60u32 && crystals < 140u32
+    assert crystals > 30u32 && crystals < 90u32
+    assert fangs > 15u32 && fangs < 70u32
+    // bosses never drop a fang
+    for boss_floor in [DEEP_CAVES_MINI_BOSS, LAST_FLOOR] {
+        for _ in 0u32..500u32 {
+            d.foes.clear()
+            d.stones.clear()
+            d.foes.push(Foe {})
+            assert swing(mut d, deep_caves_boss_room(), boss_floor, 5u32, false).count == 1u32
+            let found = pick_up_stones(mut d, boss_floor)
+            assert found.fang_value == 0u32
+        }
+    }
+    // kobold fang message and loss on death
     let s = in_dungeon()
-    s.dungeon.stones.push(Stone { is_crystal: true })
-    s.dungeon.stones.push(Stone {})
+    s.floor = 3u32
+    s.dungeon.stones.push(Stone { kind: 0u32, is_fang: true })
     tick(mut s, 0, 0, 0u32, 16u32)
-    assert s.trip_stones == 2u32 && s.trip_stones_value == 26u32
+    assert s.trip_stones == 1u32 && s.trip_stones_value == 80u32
+    assert s.message == "Rare drop: Kobold Fang, worth 80 gold"
+    s.dungeon.stones.push(Stone { is_crystal: true })
+    tick(mut s, 0, 0, 0u32, 16u32)
+    assert s.trip_stones == 2u32 && s.trip_stones_value == 105u32
     take_hit(mut s, 999u32)
     assert s.trip_stones == 0u32 && s.trip_stones_value == 0u32
+    // stops dropping new stones once 60 lie on the floor
+    let full = Dungeon { hero: Walker { facing: FACE_RIGHT } }
+    for _ in 0u32..70u32 {
+        full.foes.clear()
+        full.foes.push(Foe { at: Walker { x: ROOM_SPAWN_X + 30.0 } })
+        let _ = swing(mut full, deep_caves_room(), 1u32, 5u32, false)
+    }
+    assert full.stones.len() == MAX_FLOOR_STONES
+}
+
+test "hero sheet in the dungeon pauses the fight, buttons still work, and closing goes on" {
+    let s = in_dungeon()
+    s.stat_points = 2u32
+    s.dungeon.power_ms = 900u32
+    s.dungeon.foes.push(Foe { hp: 12u32, state: FOE_WINDUP, state_ms: 440u32, at: Walker { x: ROOM_SPAWN_X + 30.0 } })
+    tick(mut s, 0, 0, TAPS_SHEET, 16u32)
+    assert s.show_stats && scene_state(s) == 0.0
+    let luck = s.dungeon.luck
+    for _ in 0u32..50u32 { tick(mut s, 1, 1, HOLDS_SWING | HOLDS_JUMP | TAPS_BOMB, 50u32) }
+    assert s.hero_hp == 20u32 && s.items[BOMB] == 5u32 && s.dungeon.power_ms == 900u32
+    assert s.dungeon.foes[0].state_ms == 440u32 && s.dungeon.luck == luck && s.dungeon.hero.x == ROOM_SPAWN_X
+    // hero sheet buttons still work while paused
+    spend_stat(mut s, STAT_ATTACK)
+    assert s.stat_points == 1u32 && s.hero_attack == 6u32
+    // closing it resumes the fight
+    tick(mut s, 0, 0, TAPS_SHEET, 16u32)
+    assert !s.show_stats
+    tick(mut s, 0, 0, 0u32, 16u32)
+    assert s.hero_hp < 20u32
+}
+
+test "death in the dungeon after unlocking a skill opens the status update in town" {
+    let s = Model { damage_taken: TOUGH_SKIN_AT - 1u32 }
+    enter_middle(mut s)
+    s.hero_hp = 1u32
+    take_hit(mut s, 8u32)
+    assert has_tough_skin(s) && s.hero_hp == 0u32
+    for _ in 0u32..20u32 { tick(mut s, 0, 0, 0u32, 50u32) }
+    assert s.in_town && s.show_stats && s.is_status_update && !s.before.has_tough_skin
+}
+
+test "victory panel shows once on floor 10, waits with the stone, and closes on X, Enter, Esc or button" {
+    let s = in_dungeon()
+    s.floor = LAST_FLOOR
+    s.dungeon.foes.push(Foe { hp: 5u32, at: Walker { x: ROOM_SPAWN_X + 30.0 } })
+    s.dungeon.hero.facing = FACE_RIGHT
+    tick(mut s, 0, 0, HOLDS_SWING, 16u32)
+    assert s.boss_beaten && s.best_floor == LAST_FLOOR && s.show_victory && scene_state(s) == 3.0
+    assert s.dungeon.stones.len() >= 1u64
+    // game waits while victory panel is open
+    let x = s.dungeon.hero.x
+    for _ in 0u32..20u32 { tick(mut s, 1, 0, 0u32, 50u32) }
+    assert s.dungeon.hero.x == x && s.trip_stones == 0u32
+    // X or Enter (TAPS_USE) closes it and he can pick up the stone
+    tick(mut s, 0, 0, TAPS_USE, 16u32)
+    assert !s.show_victory
+    s.dungeon.hero.x = ROOM_SPAWN_X + 30.0
+    tick(mut s, 0, 0, 0u32, 16u32)
+    assert s.trip_stones >= 1u32 && s.trip_stones_value >= 200u32
+    // Esc also closes it
+    s.show_victory = true
+    tick(mut s, 0, 0, TAPS_ESCAPE, 16u32)
+    assert !s.show_victory
+    // killing the floor 10 boss a second time does not show the victory panel again
+    s.dungeon.killed = 0u32
+    s.dungeon.foes.clear()
+    s.dungeon.foes.push(Foe { hp: 5u32, at: Walker { x: ROOM_SPAWN_X + 30.0 } })
+    s.dungeon.swing_ms = 0u32
+    tick(mut s, 0, 0, HOLDS_SWING, 16u32)
+    assert !s.show_victory
 }
 
 test "the hotbar shows only owned items and fits a phone" {
@@ -2505,8 +2867,8 @@ test "the hotbar shows only owned items and fits a phone" {
 priv const TOOL_SET: [u32; 20] = [0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 5u32, 0u32, 0u32, 1u32, 0u32, 0u32, 0u32, 0u32]
 
 test "bombs and the fire bolt help with the boss but do not replace levels" {
-    assert boss_wins(3u32, false, false, TOOL_SET) == 0u32
-    assert boss_wins(7u32, false, false, TOOL_SET) > boss_wins(7u32, false, false)
+    assert boss_wins(LAST_FLOOR, 3u32, false, false, TOOL_SET) == 0u32
+    assert boss_wins(DEEP_CAVES_MINI_BOSS, 4u32, false, false, TOOL_SET) > boss_wins(DEEP_CAVES_MINI_BOSS, 4u32, false, false)
 }
 
 /// Applies `change` to `s` and returns the command sink.
@@ -2521,7 +2883,8 @@ pub fn on(mut s: Model, move change: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Ms
         Msg.SpendStat { stat } => spend_stat(mut s, stat)
         Msg.OpenGuild => open_guild(mut s, 0, 0)
         Msg.CloseGuild => { s.is_at_guild = false }
-        Msg.ToggleStats => { s.show_stats = !s.show_stats; s.is_at_guild = false }
+        Msg.ToggleStats => toggle_stats(mut s)
+        Msg.CloseVictory => { s.show_victory = false }
         Msg.Refresh => { s.is_refreshing = false }
     }
     // fallback refresh while in dungeon (instant updates also trigger via ui_rev in map.js)

@@ -1,8 +1,18 @@
 export type MonsterArtName =
   | 'cave_slime'
   | 'bone_rat'
+  | 'low_level_slime'
   | 'tunnel_goblin'
+  | 'kobold'
+  | 'dungeon_lizard'
+  | 'cave_bat'
+  | 'crystal_beetle'
+  | 'horn_brute'
+  | 'killer_ant'
+  | 'frog_shooter'
+  | 'war_shadow'
   | 'stone_golem'
+  | 'silver_ape'
   | 'deep_wraith'
 
 export type ItemSheetFile = 'shop.png' | 'shop_1.png' | 'shop_2.png'
@@ -53,6 +63,8 @@ export interface FloorEntry {
   readonly xp: number
   readonly kills_to_open: number
   readonly stone_gold: number
+  readonly level_hint: number
+  readonly other_name: string | null
   readonly is_boss: boolean
   readonly sheet: SpriteSheetMeta
 }
@@ -234,7 +246,7 @@ export const TOWN_LANDMARKS: readonly TownLandmark[] = [
   },
 ] as const
 
-// stats and sheet dimensions sourced from /game/content.blood and /game/web/art/catalog.js
+// stats from tasks/003-ten-floors.md, sheet sizes from /game/web/art/catalog.js (cell * 4, feet / cell)
 export const CAVE_FLOORS: readonly FloorEntry[] = [
   {
     floor: 1,
@@ -246,11 +258,13 @@ export const CAVE_FLOORS: readonly FloorEntry[] = [
     xp: 5,
     kills_to_open: 4,
     stone_gold: 1,
+    level_hint: 0,
+    other_name: 'Bone Rat',
     is_boss: false,
     sheet: {
       src: '/game/art/monsters/cave_slime.png',
-      width: 200,
-      height: 200,
+      width: 50 * 4,
+      height: 50 * 4,
       cols: 4,
       rows: 4,
       feet_ratio: 44 / 50,
@@ -258,19 +272,21 @@ export const CAVE_FLOORS: readonly FloorEntry[] = [
   },
   {
     floor: 2,
-    monster: 'bone_rat',
-    name: 'Bone Rat',
-    hp: 20,
-    attack: 8,
-    speed: 5,
-    xp: 9,
+    monster: 'tunnel_goblin',
+    name: 'Tunnel Goblin',
+    hp: 32,
+    attack: 11,
+    speed: 7,
+    xp: 15,
     kills_to_open: 5,
-    stone_gold: 2,
+    stone_gold: 3,
+    level_hint: 1,
+    other_name: 'Cinder Slime',
     is_boss: false,
     sheet: {
-      src: '/game/art/monsters/bone_rat.png',
-      width: 200,
-      height: 200,
+      src: '/game/art/monsters/tunnel_goblin.png',
+      width: 50 * 4,
+      height: 50 * 4,
       cols: 4,
       rows: 4,
       feet_ratio: 44 / 50,
@@ -278,39 +294,43 @@ export const CAVE_FLOORS: readonly FloorEntry[] = [
   },
   {
     floor: 3,
-    monster: 'tunnel_goblin',
-    name: 'Tunnel Goblin',
-    hp: 32,
-    attack: 11,
+    monster: 'kobold',
+    name: 'Kobold',
+    hp: 42,
+    attack: 13,
     speed: 7,
-    xp: 15,
+    xp: 20,
     kills_to_open: 6,
-    stone_gold: 3,
+    stone_gold: 4,
+    level_hint: 1,
+    other_name: 'Cave Lizard',
     is_boss: false,
     sheet: {
-      src: '/game/art/monsters/tunnel_goblin.png',
-      width: 200,
-      height: 200,
+      src: '/game/art/monsters/kobold.png',
+      width: 64 * 4,
+      height: 64 * 4,
       cols: 4,
       rows: 4,
-      feet_ratio: 44 / 50,
+      feet_ratio: 59 / 64,
     },
   },
   {
     floor: 4,
-    monster: 'stone_golem',
-    name: 'Stone Golem',
-    hp: 50,
-    attack: 15,
-    speed: 9,
-    xp: 25,
-    kills_to_open: 7,
-    stone_gold: 4,
+    monster: 'crystal_beetle',
+    name: 'Crystal Beetle',
+    hp: 70,
+    attack: 17,
+    speed: 4,
+    xp: 31,
+    kills_to_open: 6,
+    stone_gold: 6,
+    level_hint: 2,
+    other_name: 'Echo Bat',
     is_boss: false,
     sheet: {
-      src: '/game/art/monsters/stone_golem.png',
-      width: 256,
-      height: 256,
+      src: '/game/art/monsters/crystal_beetle.png',
+      width: 64 * 4,
+      height: 64 * 4,
       cols: 4,
       rows: 4,
       feet_ratio: 61 / 64,
@@ -318,19 +338,131 @@ export const CAVE_FLOORS: readonly FloorEntry[] = [
   },
   {
     floor: 5,
+    monster: 'horn_brute',
+    name: 'Horn Brute',
+    hp: 260,
+    attack: 22,
+    speed: 9,
+    xp: 120,
+    kills_to_open: 1,
+    stone_gold: 60,
+    level_hint: 3,
+    other_name: null,
+    is_boss: true,
+    sheet: {
+      src: '/game/art/monsters/horn_brute.png',
+      width: 64 * 4,
+      height: 64 * 4,
+      cols: 4,
+      rows: 4,
+      feet_ratio: 62 / 64,
+    },
+  },
+  {
+    floor: 6,
+    monster: 'frog_shooter',
+    name: 'Bog Frog',
+    hp: 88,
+    attack: 22,
+    speed: 6,
+    xp: 41,
+    kills_to_open: 7,
+    stone_gold: 8,
+    level_hint: 3,
+    other_name: 'Crimson Ant',
+    is_boss: false,
+    sheet: {
+      src: '/game/art/monsters/frog_shooter.png',
+      width: 64 * 4,
+      height: 64 * 4,
+      cols: 4,
+      rows: 4,
+      feet_ratio: 59 / 64,
+    },
+  },
+  {
+    floor: 7,
+    monster: 'war_shadow',
+    name: 'Claw Shade',
+    hp: 100,
+    attack: 26,
+    speed: 14,
+    xp: 50,
+    kills_to_open: 8,
+    stone_gold: 10,
+    level_hint: 4,
+    other_name: 'Crimson Ant',
+    is_boss: false,
+    sheet: {
+      src: '/game/art/monsters/war_shadow.png',
+      width: 64 * 4,
+      height: 64 * 4,
+      cols: 4,
+      rows: 4,
+      feet_ratio: 59 / 64,
+    },
+  },
+  {
+    floor: 8,
+    monster: 'stone_golem',
+    name: 'Stone Golem',
+    hp: 140,
+    attack: 27,
+    speed: 5,
+    xp: 60,
+    kills_to_open: 8,
+    stone_gold: 12,
+    level_hint: 4,
+    other_name: 'Claw Shade',
+    is_boss: false,
+    sheet: {
+      src: '/game/art/monsters/stone_golem.png',
+      width: 64 * 4,
+      height: 64 * 4,
+      cols: 4,
+      rows: 4,
+      feet_ratio: 61 / 64,
+    },
+  },
+  {
+    floor: 9,
+    monster: 'silver_ape',
+    name: 'Silver Ape',
+    hp: 160,
+    attack: 30,
+    speed: 9,
+    xp: 72,
+    kills_to_open: 8,
+    stone_gold: 14,
+    level_hint: 5,
+    other_name: 'Stone Golem',
+    is_boss: false,
+    sheet: {
+      src: '/game/art/monsters/silver_ape.png',
+      width: 64 * 4,
+      height: 64 * 4,
+      cols: 4,
+      rows: 4,
+      feet_ratio: 62 / 64,
+    },
+  },
+  {
+    floor: 10,
     monster: 'deep_wraith',
     name: 'Deep Wraith',
-    hp: 180,
-    attack: 20,
+    hp: 700,
+    attack: 36,
     speed: 12,
-    xp: 60,
+    xp: 300,
     kills_to_open: 1,
-    stone_gold: 10,
+    stone_gold: 200,
+    level_hint: 6,
+    other_name: null,
     is_boss: true,
     sheet: {
       src: '/game/art/monsters/deep_wraith.png',
-      width: 256,
-      height: 256,
+      width: 64 * 4,
+      height: 64 * 4,
       cols: 4,
       rows: 4,
       feet_ratio: 60 / 64,
@@ -355,7 +487,7 @@ export const SKILLS: readonly SkillEntry[] = [
   {
     id: 'quick_feet',
     name: 'Quick Feet',
-    unlock_rule: 'Leave early 3 times',
+    unlock_rule: 'Leave 3 times while a monster chases you',
     effect: 'Walk 20% faster.',
   },
 ] as const

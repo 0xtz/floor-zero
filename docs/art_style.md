@@ -173,3 +173,23 @@ Crisp square pixels, dark outline, no blur, no anti-aliasing. Flat solid magenta
 ## Before saving a picture
 - Rooms: both arches in the same place as in `deep_caves`, the middle open, floor and wall easy to tell apart
 - Sheets: right number of rows, all poses inside their cells, nothing cut off
+
+## Starter characters (planned: 2 female, 2 male)
+Keep `explorer` as the built-in default. For each new starter character, generate 2 matching sheets with `assets/heroes_map/explorer.jpg` attached as style reference:
+1. `assets/heroes_map/<id>.jpg` — walking sheet (`1664x1248`, 4 columns x 3 rows, `#FF00FF` background)
+2. `assets/heroes_map/<id>_1.jpg` — attack, hurt and fall sheet (`1:1`, 4 columns x 4 rows, `#FF00FF` background)
+
+| ID | Gender | Visual silhouette | Colors |
+|---|---|---|---|
+| `moss_scout` | Female | dark braid, hooded moss-green cloak, light leather vest, slim short sword | #1a2d26 #3c8c5e #62d18c #7f6343 #e8e0cf |
+| `ember_blade` | Female | red-brown ponytail, dark iron pauldrons, copper-trimmed scarf, curved saber | #2c1d1c #b85c3a #f39c5d #7f6343 #e8e0cf |
+| `iron_delver` | Male | open steel helm, short brown beard, slate tunic, leather belt, broadsword | #1e252c #6d8394 #d8e0e6 #7f6343 #c99658 |
+| `lantern_sage` | Male | short dark hair, round copper goggles, violet-slate travel coat, small belt lantern, straight blade | #211c2c #7e63a3 #c7a9f3 #c99658 #f3c45d |
+| `rose_blade` | Female | long wavy blonde hair with blush-pink ribbon, pastel rose-pink and cream ruffled tunic, pleated skirt, gold heart clasp, white capelet, slim sword | #3b2230 #e89bb0 #f6d5df #f5eadc #f3c45d #7f6343 |
+| `dawn_patron` | Female | long black hair in twin high pigtails with silver star clips, blue eyes, sleeveless white mini-dress, blue ribbon under chest and around arms, small glowing golden lantern-staff | #1a2433 #f6f2e8 #4f8fd8 #f3c45d #101010 |
+| `pack_scout` | Female | very short petite girl, brown hair in a side ponytail, brown eyes, oversized dark hooded cloak, massive heavy adventurer backpack, compact hand crossbow | #23251e #49473a #8c6239 #d49a6a #c8b68e |
+| `spark_runner` | Male | teenage boy, messy fluffy pale silver hair, bright amber eyes, light leather breastplate over a dark tunic, fingerless gloves, curved black short dagger with glowing teal runes | #1a232b #4caeb6 #dce4ea #b17d5c #d3823d |
+
+Paste into the **hero, walking** prompt (`assets/heroes_map/<id>.jpg`) and replace the first line's outfit description with the row above; then attach the generated `<id>.jpg` when generating `<id>_1.jpg` with the **hero, attack, hurt and fall** prompt.
+
+All characters (built and planned, with outfit lines to paste): `docs/characters.md`.

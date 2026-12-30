@@ -14,12 +14,15 @@ Single index of docs, scripts, and key files so you don't need to search the rep
 - [tasks/progress.md](../tasks/progress.md) — step-by-step checklist; tick only after testing confirms it works
 - [docs/blood-ui.md](blood-ui.md) — toolchain paths, `pkg/ui` + `pkg/ui/web` API notes, text clipping gotcha, corner rivet pattern, and wasm/FFI rules
 
+- [docs/monsters.md](monsters.md) — monster sprites, and which floor uses which
+
 ## Key game files
 - [game/floor_zero_ui.blood](../game/floor_zero_ui.blood) — 100% Blood UI (`namespace preview`: `Model`, `Msg`, `draw`, `on`)
 - [game/content.blood](../game/content.blood) — heroes, monsters, dungeons and shop items
 - [game/map.blood](../game/map.blood) — walking map: room, walls and movement (drawn by [game/web/map.js](../game/web/map.js))
 - [game/dungeon.blood](../game/dungeon.blood) — real-time monsters: spawn, chase, attack, kills, stairs
 - [assets/build_art.py](../assets/build_art.py) — turns `assets/heroes` and `assets/monsters` sheets into `game/web/art/`
+- [game/web/account.js](../game/web/account.js) — profile menu and cloud save; the rules are in [sync_choice.js](../game/web/sync_choice.js), checked by `node game/web/account.test.mjs`
 - [game/web/icons.js](../game/web/icons.js) — draws the item pictures in the shop
 - [game/web/stage.js](../game/web/stage.js) — plays the hero in town
 - [game/main.blood](../game/main.blood) — original minimal Blood wasm module

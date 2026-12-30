@@ -32,6 +32,108 @@ body {
   font-family: var(--font_body);
 }
 
+/* the hero's face in the top right corner, opens the menu under it. blood keeps this place free (PROFILE_PLACE) */
+.profile_button {
+  position: fixed;
+  top: 14px;
+  right: 14px;
+  z-index: 4;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  background: none;
+  border: 2px solid var(--color_rivet);
+  cursor: pointer;
+}
+
+.profile_avatar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background-position: -18px -8px;
+  background-size: 288px auto;
+  image-rendering: pixelated;
+}
+
+.profile_button:hover,
+.profile_button:has(+ :popover-open) {
+  border-color: var(--color_gold);
+}
+
+.profile_menu {
+  inset: 60px 14px auto auto;
+  width: 230px;
+  margin: 0;
+  padding: 12px;
+  background: var(--color_panel);
+  border: 2px solid var(--color_copper);
+  color: var(--color_text);
+}
+
+.profile_name {
+  margin: 0;
+  color: var(--color_gold);
+  font: 700 14px var(--font_display);
+  overflow-wrap: anywhere;
+}
+
+.profile_status {
+  margin: 4px 0 10px;
+  color: var(--color_muted);
+  font-size: 12px;
+}
+
+.profile_status.is_error {
+  color: var(--color_error);
+}
+
+.profile_menu :is(a, button, label) {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 8px;
+  background: none;
+  border: 0;
+  border-top: 1px solid #354c4a;
+  color: var(--color_text);
+  font: 14px var(--font_body);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.profile_menu [hidden] {
+  display: none;
+}
+
+.profile_menu :is(a, button):hover {
+  background: #2b4241;
+}
+
+.profile_menu input {
+  width: 120px;
+  accent-color: var(--color_gold);
+}
+
+.profile_menu kbd {
+  color: var(--color_gold);
+  font: inherit;
+}
+
+.profile_button:focus-visible,
+.profile_menu :is(a, button, input):focus-visible {
+  outline: 2px solid var(--color_gold);
+  outline-offset: -2px;
+}
+
+/* the smallest phones: keep clear of the hp frame */
+@media (max-width: 400px) {
+  .profile_button {
+    right: 5px;
+  }
+}
+
 #surface {
   position: fixed;
   inset: 0;
@@ -569,6 +671,76 @@ body {
   --dark: #80091f;
 }
 
+.map_stone.low_level_slime {
+  --size: 1.05;
+  --light: #dcffc9;
+  --color: #58d957;
+  --dark: #1d7a35;
+}
+
+.map_stone.kobold {
+  --size: 1.4;
+  --light: #ffe0b0;
+  --color: #c98a4b;
+  --dark: #6e431c;
+}
+
+.map_stone.dungeon_lizard {
+  --size: 1.35;
+  --light: #d6ffb0;
+  --color: #5fb04a;
+  --dark: #285c22;
+}
+
+.map_stone.cave_bat {
+  --size: 1.3;
+  --light: #e6dcff;
+  --color: #8f7cc9;
+  --dark: #443572;
+}
+
+.map_stone.crystal_beetle {
+  --size: 1.5;
+  --light: #d4f6ff;
+  --color: #4fb6ea;
+  --dark: #1b5f94;
+}
+
+.map_stone.horn_brute {
+  --size: 2.4;
+  --light: #ffd2a0;
+  --color: #d9571e;
+  --dark: #6e210a;
+}
+
+.map_stone.killer_ant {
+  --size: 1.45;
+  --light: #ffc4c4;
+  --color: #d63a3a;
+  --dark: #701414;
+}
+
+.map_stone.frog_shooter {
+  --size: 1.5;
+  --light: #d8ffe0;
+  --color: #2fae7a;
+  --dark: #0f5a3e;
+}
+
+.map_stone.war_shadow {
+  --size: 1.55;
+  --light: #d2d2f0;
+  --color: #54548c;
+  --dark: #1f1f42;
+}
+
+.map_stone.silver_ape {
+  --size: 1.7;
+  --light: #ffffff;
+  --color: #b9c8d8;
+  --dark: #5f7187;
+}
+
 .map_stone::before,
 .map_stone::after {
   content: '';
@@ -595,11 +767,31 @@ body {
   animation: stone_bob 1400ms ease-in-out infinite alternate;
 }
 
+/* a rare fang: gold rays all around it, so nobody walks past it */
+.map_stone.is_fang::before {
+  inset: -58px -46px -18px;
+  transform-origin: 50% 58px;
+  background:
+    radial-gradient(16px 5px at 50% 58px, rgb(0 0 0 / 0.55) 90%, transparent),
+    repeating-conic-gradient(from 0deg at 50% 36px, rgb(255 214 92 / 0.55) 0 12deg, transparent 12deg 30deg);
+  mask: radial-gradient(closest-side, #000, transparent);
+}
+
 /* a purple crystal lies there the same way, with its picture from shop_2 */
 .map_stone.is_crystal::before {
   background:
     radial-gradient(15px 5px at 50% 28px, rgb(0 0 0 / 0.55) 90%, transparent),
     radial-gradient(closest-side, rgb(176 108 255 / 0.6), transparent);
+}
+
+.map_stone.is_fang::after {
+  left: -14px;
+  top: -44px;
+  width: 28px;
+  height: 40px;
+  transform-origin: 50% 44px;
+  clip-path: polygon(8% 0, 80% 0, 100% 22%, 94% 55%, 62% 100%, 58% 62%, 36% 30%);
+  background: linear-gradient(100deg, #fffdf0 0 40%, #ffe08a 40% 70%, #b87a14 70%);
 }
 
 .map_stone.is_crystal::after {
@@ -792,7 +984,7 @@ body {
 }
 
 /* same width as PHONE_WIDTH in blood: the buttons are there, and the K key already dims */
-@media (max-width: 659px) {
+@media (max-width: 759px) {
   .map_power {
     display: none;
   }

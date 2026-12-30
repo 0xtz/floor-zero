@@ -28,6 +28,21 @@ MORE_ROWS = {"heroes_map": 4, "items": 2}  # NAME_1, NAME_2: more of the same sh
 BACKGROUND = (1080, 405)  # twice the size it is shown at, for sharp screens
 MAPS = ["deep_caves", "deep_caves_boss"]  # not town: its webp is made by hand
 MAP_SIZE = (2016, 1344)
+# sheets drawn without a real pixel grid: art pixels per pose, set by hand
+CELLS = {
+    "monsters/kobold": 64,
+    "monsters/dungeon_lizard": 64,
+    "monsters/frog_shooter": 64,
+    "monsters/killer_ant": 64,
+    "monsters/war_shadow": 64,
+    "monsters/silver_ape": 64,
+    "monsters/horn_brute": 64,
+    "heroes_map/lantern_sage_1": 64,  # same as its walk sheet
+    "heroes_map/rose_blade_1": 64,  # same as its walk sheet
+    "heroes_map/dawn_patron": 64,  # same as its attack sheet
+    "heroes_map/spark_runner": 64,  # same as its attack sheet
+}
+WEAK_GRID = 2  # a real grid scores 2.5 or more, no grid about 1
 
 
 def find_cell(img):
@@ -40,7 +55,8 @@ def find_cell(img):
         lines = np.round(np.arange(1, COLUMNS * cell) * size).astype(int) - 1
         scores[cell] = edges[lines].mean() / edges.mean()
     # half the real size scores the same, so take the largest of the good ones
-    return max(cell for cell, score in scores.items() if score > 0.9 * max(scores.values()))
+    cell = max(cell for cell, score in scores.items() if score > 0.9 * max(scores.values()))
+    return cell, scores[cell]
 
 
 def build(src, out, rows, can_breathe):
@@ -48,7 +64,12 @@ def build(src, out, rows, can_breathe):
     height, width, _ = img.shape
     if abs(height / (width / COLUMNS) - rows) > 0.02:
         sys.exit(f"{src}: expected {COLUMNS}x{rows} square cells, got {width}x{height}")
-    cell = find_cell(img)
+    name = f"{out.parent.name}/{out.stem}"
+    cell = CELLS.get(name)
+    if not cell:
+        cell, score = find_cell(img)
+        if score < WEAK_GRID:
+            sys.exit(f"{src}: no pixel grid found (score {score:.2f}), add its cell size to CELLS in build_art.py")
     size = width / (COLUMNS * cell)
 
     # median of each block's middle, so jpeg blur at the edges is ignored

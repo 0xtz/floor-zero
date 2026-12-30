@@ -1,0 +1,41 @@
+// run: node game/web/sound.test.mjs
+import assert from 'node:assert/strict'
+import { MUSIC, SOUNDS, find_sounds, make_music, make_samples, note_hz } from './sound.js'
+
+const peak = samples => samples.reduce((most, value) => {
+  assert(Number.isFinite(value))
+  return Math.max(most, Math.abs(value))
+}, 0)
+for (const [name, layers] of Object.entries(SOUNDS)) {
+  const loudest = peak(make_samples(layers, 48000))
+  assert(loudest > 0.1 && loudest <= 1, `${name} ${loudest}`)
+}
+assert.equal(note_hz('A4'), 440)
+for (const [name, song] of Object.entries(MUSIC)) {
+  assert.equal(song.melody.notes.trim().split(/\s+/).length, song.chords.length * 8, `${name}: 8 steps a bar`)
+  const started = performance.now()
+  const loudest = peak(make_music(song, 24000))
+  console.log(name, 'peak', loudest.toFixed(2), Math.round(performance.now() - started), 'ms to make')
+  assert(loudest > 0.2 && loudest <= 1, `${name} ${loudest}`)
+}
+
+const still = { floor: 1, height: 0, swing_ms: 380, is_power: 0, safe_ms: 0, fall_ms: 0, power_part: 0, stones: 0, explosions: 0, bolts: 0, chests: 0, foes: [] }
+const hears = (old, now, names) => assert.deepEqual([...find_sounds({ ...still, ...old }, { ...still, ...now })].sort(), names.sort())
+hears({}, {}, [])
+hears({ stones: 3 }, { floor: 2 }, [])
+hears({}, { height: 2 }, ['jump'])
+hears({ height: 2 }, {}, ['land'])
+hears({}, { swing_ms: 0 }, ['swing'])
+hears({ swing_ms: 0 }, { swing_ms: 16 }, [])
+hears({}, { swing_ms: 0, is_power: 1 }, ['power_strike'])
+hears({}, { safe_ms: 600 }, ['hurt'])
+hears({}, { safe_ms: 600, fall_ms: 16 }, ['fall'])
+hears({ stones: 1 }, {}, ['stone_pickup'])
+const foe = (state, state_ms = 0, hp = 1) => ({ state, state_ms, hp })
+hears({ foes: [foe(1)] }, { foes: [foe(1), foe(5)] }, ['wall_crack'])
+hears({ foes: [foe(1)] }, { foes: [foe(4, 0, 0)] }, ['hit', 'monster_fall'])
+hears({ foes: [foe(2, 440)] }, { foes: [foe(3)] }, ['monster_attack'])
+// the first one is gone, the other two did nothing new
+hears({ foes: [foe(4, 590, 0), foe(2, 10), foe(1, 0, 0.5)] }, { foes: [foe(2, 26), foe(1, 0, 0.5)] }, [])
+hears({ foes: [foe(4, 590, 0), foe(4, 100, 0)] }, { foes: [foe(4, 116, 0)] }, [])
+console.log('ok')

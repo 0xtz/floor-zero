@@ -1,62 +1,107 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { get_auth } from '../../lib/auth'
+import { VALID_AVATAR_IDS } from '../../lib/avatars'
 import { get_db_pool } from '../../lib/db'
 
 export interface HeroStatsRow {
   user_id: string
   hero_name: string
+  avatar_id: string
   level: number
   deepest_floor: number
   gold: number
   xp: number
   skills: string[]
+  save_words: number[] | null
   updated_at: string
 }
 
 export interface BoardEntry {
   hero_name: string
+  avatar_id: string
   level: number
   deepest_floor: number
   gold: number
   skills: string[]
 }
 
-const MAX_SKILLS = 12
-const MAX_SKILL_LEN = 40
-const MAX_STAT = 1_000_000_000
+const MAX_BODY_BYTES = 8 * 1024
+const MAX_SAVE_WORD = 1_000_000
+const MAX_LEVEL = 1000
+const MAX_FLOOR = 10
 
-function clamp_non_negative_int(value: unknown): number | null {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    return null
-  }
-  const rounded = Math.floor(value)
-  if (rounded < 0 || rounded > MAX_STAT) {
-    return null
-  }
-  return rounded
+// save lengths the game accepts
+function is_valid_save_length(length: number): boolean {
+  return length === 13 || length === 15 || (length >= 18 && length <= 35) || length === 43 || length === 44
 }
 
-function parse_skills(value: unknown): string[] | null {
-  if (!Array.isArray(value)) {
+function parse_save_words(value: unknown): number[] | null {
+  if (!Array.isArray(value) || !is_valid_save_length(value.length)) {
     return null
   }
-  if (value.length > MAX_SKILLS) {
-    return null
-  }
-  const cleaned: string[] = []
+  const cleaned: number[] = []
   for (const item of value) {
-    if (typeof item !== 'string') {
+    if (typeof item !== 'number' || !Number.isInteger(item)) {
       return null
     }
-    const trimmed = item.trim()
-    if (trimmed.length === 0 || trimmed.length > MAX_SKILL_LEN) {
+    if (item < 0 || item > MAX_SAVE_WORD) {
       return null
     }
-    if (!cleaned.includes(trimmed)) {
-      cleaned.push(trimmed)
-    }
+    cleaned.push(item)
+  }
+  if (cleaned[0] !== 1) {
+    return null
+  }
+  if (cleaned[1] > MAX_LEVEL) {
+    return null
+  }
+  if (cleaned[6] < 1 || cleaned[6] > MAX_FLOOR) {
+    return null
+  }
+  if (cleaned.length === 44 && cleaned[43] > MAX_FLOOR) {
+    return null
   }
   return cleaned
+}
+
+// board numbers come only from the save, never from the body
+function read_save_stats(words: readonly number[]): {
+  level: number
+  xp: number
+  gold: number
+  skills: string[]
+  deepest_floor: number
+} {
+  const skills: string[] = []
+  if (words[9] >= 30) {
+    skills.push('Tough Skin')
+  }
+  if (words[10] >= 10) {
+    skills.push('Power Strike')
+  }
+  if (words[11] >= 3) {
+    skills.push('Quick Feet')
+  }
+
+  // deepest floor cleared: word 43, or worked out for older saves
+  const deepest_floor =
+    words.length === 44 ? words[43] : words[12] === 1 ? 5 : words[6] - 1
+
+  return {
+    level: words[1],
+    xp: words[3],
+    gold: words[17] ?? 0,
+    skills,
+    deepest_floor,
+  }
+}
+
+function parse_avatar_id(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null
+  }
+  const trimmed = value.trim()
+  return VALID_AVATAR_IDS.has(trimmed) ? trimmed : null
 }
 
 function json_response(data: unknown, status = 200): Response {
@@ -75,16 +120,17 @@ export const Route = createFileRoute('/api/stats')({
           const session = await get_auth().api.getSession({ headers: request.headers })
 
           const board_result = await pool.query<BoardEntry>(
-            `SELECT hero_name, level, deepest_floor, gold, skills
+            `SELECT hero_name, avatar_id, level, deepest_floor, gold, skills
              FROM hero_stats
-             ORDER BY deepest_floor DESC, level DESC, gold DESC, updated_at ASC
+             WHERE save_words IS NOT NULL
+             ORDER BY deepest_floor DESC, level DESC, updated_at ASC
              LIMIT 10`,
           )
 
           let my_stats: HeroStatsRow | null = null
           if (session?.user?.id) {
             const mine_result = await pool.query<HeroStatsRow>(
-              `SELECT user_id, hero_name, level, deepest_floor, gold, xp, skills, updated_at::text
+              `SELECT user_id, hero_name, avatar_id, level, deepest_floor, gold, xp, skills, save_words, updated_at::text
                FROM hero_stats
                WHERE user_id = $1`,
               [session.user.id],
@@ -94,6 +140,7 @@ export const Route = createFileRoute('/api/stats')({
 
           return json_response({
             signed_in: Boolean(session?.user),
+            user: session?.user ? { name: session.user.name } : null,
             stats: my_stats,
             board: board_result.rows,
           })
@@ -110,19 +157,78 @@ export const Route = createFileRoute('/api/stats')({
             return json_response({ error: 'Sign in required to save stats.' }, 401)
           }
 
-          const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
+          // reject big bodies before parsing
+          const content_length = Number(request.headers.get('content-length') ?? 0)
+          if (content_length > MAX_BODY_BYTES) {
+            return json_response({ error: 'Save is too big.' }, 413)
+          }
+          const raw_body = await request.text().catch(() => null)
+          if (raw_body === null || raw_body.length > MAX_BODY_BYTES) {
+            return json_response({ error: 'Save is too big.' }, 413)
+          }
+
+          let body: Record<string, unknown> | null = null
+          try {
+            const parsed: unknown = JSON.parse(raw_body)
+            body = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+              ? (parsed as Record<string, unknown>)
+              : null
+          } catch {
+            body = null
+          }
           if (!body) {
             return json_response({ error: 'Invalid JSON body.' }, 400)
           }
 
-          const level = clamp_non_negative_int(body.level)
-          const deepest_floor = clamp_non_negative_int(body.deepest_floor)
-          const gold = clamp_non_negative_int(body.gold)
-          const xp = body.xp === undefined ? 0 : clamp_non_negative_int(body.xp)
-          const skills = body.skills === undefined ? [] : parse_skills(body.skills)
+          const save_words = parse_save_words(body.save_words)
+          const has_avatar_id = body.avatar_id !== undefined && body.avatar_id !== null
+          const avatar_id = has_avatar_id ? parse_avatar_id(body.avatar_id) : null
 
-          if (level === null || deepest_floor === null || gold === null || xp === null || skills === null) {
-            return json_response({ error: 'Invalid stat values.' }, 400)
+          if (save_words === null || (has_avatar_id && avatar_id === null)) {
+            return json_response({ error: 'Invalid save.' }, 400)
+          }
+
+          const { level, xp, gold, skills, deepest_floor } = read_save_stats(save_words)
+
+          const hero_name =
+            (session.user.name?.trim() || 'Adventurer').slice(0, 48)
+
+          const pool = get_db_pool()
+          const result = await pool.query<HeroStatsRow>(
+            `INSERT INTO hero_stats (user_id, hero_name, avatar_id, level, deepest_floor, gold, xp, skills, save_words, updated_at)
+             VALUES ($1, $2, COALESCE($3, 'explorer'), $4, $5, $6, $7, $8, $9, NOW())
+             ON CONFLICT (user_id) DO UPDATE SET
+               hero_name = EXCLUDED.hero_name,
+               avatar_id = COALESCE($3, hero_stats.avatar_id),
+               level = EXCLUDED.level,
+               deepest_floor = GREATEST(hero_stats.deepest_floor, EXCLUDED.deepest_floor),
+               gold = EXCLUDED.gold,
+               xp = EXCLUDED.xp,
+               skills = EXCLUDED.skills,
+               save_words = EXCLUDED.save_words,
+               updated_at = NOW()
+             RETURNING user_id, hero_name, avatar_id, level, deepest_floor, gold, xp, skills, save_words, updated_at::text`,
+            [session.user.id, hero_name, avatar_id, level, deepest_floor, gold, xp, skills, save_words],
+          )
+
+          return json_response({ stats: result.rows[0] })
+        } catch (error) {
+          console.error('/api/stats POST', error)
+          return json_response({ error: 'Could not save hero stats right now.' }, 500)
+        }
+      },
+
+      PATCH: async ({ request }) => {
+        try {
+          const session = await get_auth().api.getSession({ headers: request.headers })
+          if (!session?.user?.id) {
+            return json_response({ error: 'Sign in required to change avatar.' }, 401)
+          }
+
+          const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
+          const avatar_id = parse_avatar_id(body?.avatar_id)
+          if (!avatar_id) {
+            return json_response({ error: 'Invalid avatar choice.' }, 400)
           }
 
           const hero_name =
@@ -130,24 +236,19 @@ export const Route = createFileRoute('/api/stats')({
 
           const pool = get_db_pool()
           const result = await pool.query<HeroStatsRow>(
-            `INSERT INTO hero_stats (user_id, hero_name, level, deepest_floor, gold, xp, skills, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+            `INSERT INTO hero_stats (user_id, hero_name, avatar_id, updated_at)
+             VALUES ($1, $2, $3, NOW())
              ON CONFLICT (user_id) DO UPDATE SET
                hero_name = EXCLUDED.hero_name,
-               level = EXCLUDED.level,
-               deepest_floor = GREATEST(hero_stats.deepest_floor, EXCLUDED.deepest_floor),
-               gold = EXCLUDED.gold,
-               xp = EXCLUDED.xp,
-               skills = EXCLUDED.skills,
-               updated_at = NOW()
-             RETURNING user_id, hero_name, level, deepest_floor, gold, xp, skills, updated_at::text`,
-            [session.user.id, hero_name, level, deepest_floor, gold, xp, skills],
+               avatar_id = EXCLUDED.avatar_id
+             RETURNING user_id, hero_name, avatar_id, level, deepest_floor, gold, xp, skills, save_words, updated_at::text`,
+            [session.user.id, hero_name, avatar_id],
           )
 
           return json_response({ stats: result.rows[0] })
         } catch (error) {
-          console.error('/api/stats POST', error)
-          return json_response({ error: 'Could not save hero stats right now.' }, 500)
+          console.error('/api/stats PATCH', error)
+          return json_response({ error: 'Could not save avatar right now.' }, 500)
         }
       },
     },

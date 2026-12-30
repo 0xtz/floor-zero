@@ -11,14 +11,18 @@ export default defineConfig(({ mode }) => {
     }
   }
 
+  const ngrok_hosts = ['.ngrok-free.app', '.ngrok-free.dev', '.ngrok.io', '.ngrok.app']
+
   return {
     server: {
       port: 8080,
       strictPort: true,
+      allowedHosts: ngrok_hosts,
     },
     preview: {
       port: 8080,
       strictPort: true,
+      allowedHosts: ngrok_hosts,
     },
     plugins: [tanstackStart(), viteReact()],
   }

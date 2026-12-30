@@ -1,6 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react'
-import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
+import { Link, createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
 import { auth_client } from '../lib/auth-client'
+import { fetch_is_authenticated, guest_only_middleware } from '../lib/auth-middleware'
 
 type AuthMode = 'signin' | 'signup'
 
@@ -25,6 +26,14 @@ function validate_login_search(search: Record<string, unknown>): LoginSearch {
 
 export const Route = createFileRoute('/login')({
   validateSearch: validate_login_search,
+  server: {
+    middleware: [guest_only_middleware],
+  },
+  beforeLoad: async () => {
+    if (await fetch_is_authenticated()) {
+      throw redirect({ to: '/' })
+    }
+  },
   head: () => ({
     meta: [{ title: 'Sign in · Floor Zero' }],
   }),
@@ -36,10 +45,7 @@ function LoginPage() {
   const search = Route.useSearch()
   const navigate = useNavigate()
 
-  // 2. session state
-  const { data: session, isPending: is_session_loading } = auth_client.useSession()
-
-  // 3. local state
+  // 2. local state
   const [mode, set_mode] = useState<AuthMode>(search.mode === 'signup' ? 'signup' : 'signin')
   const [name, set_name] = useState('')
   const [email, set_email] = useState('')
@@ -58,7 +64,7 @@ function LoginPage() {
     set_form_error(null)
   }, [search.mode])
 
-  // 4. handlers
+  // 3. handlers
   const handle_mode_change = useCallback((next_mode: AuthMode) => {
     set_mode(next_mode)
     set_errors({})
@@ -67,10 +73,6 @@ function LoginPage() {
 
   const handle_toggle_password = useCallback(() => {
     set_is_password_visible((current) => !current)
-  }, [])
-
-  const handle_sign_out = useCallback(async () => {
-    await auth_client.signOut()
   }, [])
 
   const handle_submit = useCallback(
@@ -133,35 +135,6 @@ function LoginPage() {
     [email, is_signup, name, navigate, password],
   )
 
-  if (!is_session_loading && session?.user) {
-    return (
-      <main className="auth_screen">
-        <div className="auth_panel">
-          <div className="auth_top">
-            <Link className="auth_back" to="/">
-              &larr; Home
-            </Link>
-            <span className="auth_badge">Signed in</span>
-          </div>
-
-          <h1 className="auth_title">{session.user.name}</h1>
-          <p className="auth_intro">
-            Signed in as {session.user.email}. Your hero stats link to this account.
-          </p>
-
-          <div className="auth_form">
-            <a className="auth_submit" href="/game/index.html" style={{ textAlign: 'center', textDecoration: 'none' }}>
-              Play
-            </a>
-            <button type="button" className="auth_mode_btn" onClick={handle_sign_out}>
-              Sign out
-            </button>
-          </div>
-        </div>
-      </main>
-    )
-  }
-
   return (
     <main className="auth_screen">
       <div className="auth_panel">
@@ -213,13 +186,16 @@ function LoginPage() {
                 name="name"
                 type="text"
                 className="auth_input"
-                autoComplete="name"
+                autoComplete="off"
                 placeholder="Ash, Kael, Pip..."
                 value={name}
                 onChange={(event) => set_name(event.target.value)}
                 aria-invalid={Boolean(errors.name)}
-                aria-describedby={errors.name ? 'auth_name_error' : undefined}
+                aria-describedby={errors.name ? 'auth_name_hint auth_name_error' : 'auth_name_hint'}
               />
+              <p id="auth_name_hint" className="auth_hint">
+                Shown on the public Guild board.
+              </p>
               {errors.name ? (
                 <p id="auth_name_error" className="auth_error" role="alert">
                   {errors.name}

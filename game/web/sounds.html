@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Floor Zero sounds</title>
+    <style>
+      :root { color-scheme: light dark; }
+      body { margin: 0; font: 15px/1.4 var(--font-sans, system-ui, sans-serif); }
+      main { max-width: 728px; margin: 0 auto; padding: 8px; }
+      h2 { margin: 20px 0 8px; font-size: 15px; }
+      .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+      button { min-height: 44px; padding: 8px 12px; font: inherit; text-align: left; cursor: pointer;
+        color: inherit; background: var(--card, transparent); border: 1px solid var(--border, #8886); border-radius: var(--radius, 8px); }
+      button:hover { border-color: currentColor; }
+      button:active { transform: translateY(1px); }
+      button:focus-visible { outline: 2px solid var(--ring, currentColor); outline-offset: 2px; }
+      label { display: flex; align-items: center; gap: 12px; }
+      input { flex: 0 1 220px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <label>Sound <input id="sound" type="range" min="0" max="1" step="0.05" /></label>
+      <label>Music <input id="music" type="range" min="0" max="1" step="0.05" /></label>
+      <div id="groups"></div>
+    </main>
+    <script type="module">
+      import { change_settings, get_settings, play, play_music } from './audio.js'
+
+      // a fight as it could sound in the game: [ms, sound]
+      const SCENES = {
+        'Walk and jump': [[0, 'step'], [280, 'step'], [560, 'step'], [840, 'step'], [1100, 'jump'], [1550, 'land'], [1850, 'step'], [2130, 'step']],
+        'Short fight': [[0, 'wall_crack'], [900, 'swing'], [960, 'hit'], [1400, 'swing'], [1460, 'hit'], [1800, 'monster_windup'], [2150, 'monster_attack'], [2200, 'hurt'], [2700, 'power_ready'], [3200, 'power_strike'], [3500, 'monster_fall'], [4200, 'stone_pickup']],
+      }
+      const GROUPS = {
+        Music: ['town', 'dungeon', 'boss', 'stop_music'],
+        'Try them together': Object.keys(SCENES),
+        Moves: ['step', 'jump', 'land'],
+        Attacks: ['swing', 'hit', 'power_ready', 'power_strike', 'hurt', 'fall'],
+        Monsters: ['monster_windup', 'monster_attack', 'monster_fall', 'wall_crack'],
+        Dungeon: ['explosion', 'stone_pickup'],
+      }
+      for (const name of ['sound', 'music']) {
+        const slider = document.getElementById(name)
+        slider.value = get_settings()[name]
+        slider.oninput = () => change_settings({ [name]: slider.valueAsNumber, is_muted: false })
+      }
+      const groups = document.getElementById('groups')
+      for (const [title, names] of Object.entries(GROUPS)) {
+        const heading = document.createElement('h2')
+        heading.textContent = title
+        const grid = document.createElement('div')
+        grid.className = 'grid'
+        for (const name of names) {
+          const button = document.createElement('button')
+          const words = name.replaceAll('_', ' ')
+          button.textContent = words[0].toUpperCase() + words.slice(1)
+          button.onclick = () => {
+            if (get_settings().is_muted) change_settings({ is_muted: false })
+            if (title === 'Music') return play_music(name === 'stop_music' ? '' : name)
+            for (const [ms, sound] of SCENES[name] ?? [[0, name]]) setTimeout(play, ms, sound)
+          }
+          grid.append(button)
+        }
+        groups.append(heading, grid)
+      }
+    </script>
+  </body>
+</html>

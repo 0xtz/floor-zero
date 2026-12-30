@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { auth_client } from '../lib/auth-client'
+import { get_avatar_option } from '../lib/avatars'
 
 interface BoardEntry {
   hero_name: string
+  avatar_id: string
   level: number
   deepest_floor: number
   gold: number
@@ -12,6 +14,7 @@ interface BoardEntry {
 
 interface HeroStats {
   hero_name: string
+  avatar_id: string
   level: number
   deepest_floor: number
   gold: number
@@ -25,7 +28,7 @@ interface StatsResponse {
   board: BoardEntry[]
 }
 
-const BOARD_COLUMNS = ['Hero', 'Level', 'Deepest Floor', 'Gold', 'Skills'] as const
+const BOARD_COLUMNS = ['Hero', 'Level', 'Floors Cleared', 'Gold', 'Skills'] as const
 
 export function AccountSection() {
   const { data: session } = auth_client.useSession()
@@ -96,6 +99,9 @@ export function AccountSection() {
                 <a className="btn_primary_sm" href="/game/index.html">
                   Play as {session.user.name}
                 </a>
+                <Link className="btn_secondary_sm" to="/settings">
+                  Change hero
+                </Link>
                 <button
                   type="button"
                   className="btn_secondary_sm"
@@ -166,15 +172,45 @@ export function AccountSection() {
                       </td>
                     </tr>
                   ) : (
-                    board.map((entry) => (
-                      <tr key={`${entry.hero_name}-${entry.deepest_floor}-${entry.gold}`}>
-                        <td>{entry.hero_name}</td>
-                        <td>{entry.level}</td>
-                        <td>{entry.deepest_floor}</td>
-                        <td>{entry.gold}</td>
-                        <td>{entry.skills.length > 0 ? entry.skills.join(', ') : '—'}</td>
-                      </tr>
-                    ))
+                    board.map((entry) => {
+                      const avatar = get_avatar_option(entry.avatar_id)
+                      return (
+                        <tr key={`${entry.hero_name}-${entry.deepest_floor}-${entry.gold}`}>
+                          <td>
+                            <span className="board_hero_cell">
+                              {avatar.sprite_src ? (
+                                <span
+                                  className="board_avatar_crest board_avatar_sprite"
+                                  style={{
+                                    backgroundColor: avatar.bg,
+                                    borderColor: avatar.border,
+                                    backgroundImage: `url(${avatar.sprite_src})`,
+                                  }}
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <span
+                                  className="board_avatar_crest"
+                                  style={{
+                                    backgroundColor: avatar.bg,
+                                    borderColor: avatar.border,
+                                    color: avatar.accent,
+                                  }}
+                                  aria-hidden="true"
+                                >
+                                  {avatar.glyph}
+                                </span>
+                              )}
+                              <span>{entry.hero_name}</span>
+                            </span>
+                          </td>
+                          <td>{entry.level}</td>
+                          <td>{entry.deepest_floor}</td>
+                          <td>{entry.gold}</td>
+                          <td>{entry.skills.length > 0 ? entry.skills.join(', ') : '—'}</td>
+                        </tr>
+                      )
+                    })
                   )}
                 </tbody>
               </table>

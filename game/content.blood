@@ -20,6 +20,8 @@ struct Monster {
     xp: u32
     // gold for the magic stone it drops
     stone_value: u32
+    // how long the wall cracks before it leaps out
+    crack_ms: u32
 }
 
 // heroes, with their level 0 stats
@@ -31,43 +33,110 @@ fn explorer() -> Hero {
 // monsters, each written once. any dungeon may use any of them
 
 fn cave_slime() -> Monster {
-    Monster { art: "cave_slime", name: "Cave Slime", max_hp: 12u32, attack: 5u32, speed: 3u32, xp: 5u32, stone_value: 1u32 }
+    Monster { art: "cave_slime", name: "Cave Slime", max_hp: 12u32, attack: 5u32, speed: 3u32, xp: 5u32, stone_value: 1u32, crack_ms: 1200u32 }
 }
 
 fn bone_rat() -> Monster {
-    Monster { art: "bone_rat", name: "Bone Rat", max_hp: 20u32, attack: 8u32, speed: 5u32, xp: 9u32, stone_value: 2u32 }
+    Monster { art: "bone_rat", name: "Bone Rat", max_hp: 20u32, attack: 8u32, speed: 5u32, xp: 9u32, stone_value: 2u32, crack_ms: 900u32 }
+}
+
+fn low_level_slime() -> Monster {
+    Monster { art: "low_level_slime", name: "Cinder Slime", max_hp: 26u32, attack: 9u32, speed: 3u32, xp: 12u32, stone_value: 2u32, crack_ms: 1200u32 }
 }
 
 fn tunnel_goblin() -> Monster {
-    Monster { art: "tunnel_goblin", name: "Tunnel Goblin", max_hp: 32u32, attack: 11u32, speed: 7u32, xp: 15u32, stone_value: 3u32 }
+    Monster { art: "tunnel_goblin", name: "Tunnel Goblin", max_hp: 32u32, attack: 11u32, speed: 7u32, xp: 15u32, stone_value: 3u32, crack_ms: 1000u32 }
+}
+
+fn kobold() -> Monster {
+    Monster { art: "kobold", name: "Kobold", max_hp: 42u32, attack: 13u32, speed: 7u32, xp: 20u32, stone_value: 4u32, crack_ms: 900u32 }
+}
+
+fn dungeon_lizard() -> Monster {
+    Monster { art: "dungeon_lizard", name: "Cave Lizard", max_hp: 48u32, attack: 14u32, speed: 9u32, xp: 23u32, stone_value: 4u32, crack_ms: 700u32 }
+}
+
+fn cave_bat() -> Monster {
+    Monster { art: "cave_bat", name: "Echo Bat", max_hp: 52u32, attack: 16u32, speed: 12u32, xp: 27u32, stone_value: 5u32, crack_ms: 600u32 }
+}
+
+fn crystal_beetle() -> Monster {
+    Monster { art: "crystal_beetle", name: "Crystal Beetle", max_hp: 70u32, attack: 17u32, speed: 4u32, xp: 31u32, stone_value: 6u32, crack_ms: 1200u32 }
+}
+
+fn horn_brute() -> Monster {
+    Monster { art: "horn_brute", name: "Horn Brute", max_hp: 260u32, attack: 22u32, speed: 9u32, xp: 120u32, stone_value: 60u32, crack_ms: 1500u32 }
+}
+
+fn killer_ant() -> Monster {
+    Monster { art: "killer_ant", name: "Crimson Ant", max_hp: 80u32, attack: 21u32, speed: 10u32, xp: 38u32, stone_value: 7u32, crack_ms: 700u32 }
+}
+
+fn frog_shooter() -> Monster {
+    Monster { art: "frog_shooter", name: "Bog Frog", max_hp: 88u32, attack: 22u32, speed: 6u32, xp: 41u32, stone_value: 8u32, crack_ms: 900u32 }
+}
+
+fn war_shadow() -> Monster {
+    Monster { art: "war_shadow", name: "Claw Shade", max_hp: 100u32, attack: 26u32, speed: 14u32, xp: 50u32, stone_value: 10u32, crack_ms: 600u32 }
 }
 
 fn stone_golem() -> Monster {
-    Monster { art: "stone_golem", name: "Stone Golem", max_hp: 50u32, attack: 15u32, speed: 9u32, xp: 25u32, stone_value: 4u32 }
+    Monster { art: "stone_golem", name: "Stone Golem", max_hp: 140u32, attack: 27u32, speed: 5u32, xp: 60u32, stone_value: 12u32, crack_ms: 1300u32 }
+}
+
+fn silver_ape() -> Monster {
+    Monster { art: "silver_ape", name: "Silver Ape", max_hp: 160u32, attack: 30u32, speed: 9u32, xp: 72u32, stone_value: 14u32, crack_ms: 1000u32 }
 }
 
 fn deep_wraith() -> Monster {
-    Monster { art: "deep_wraith", name: "Deep Wraith", max_hp: 180u32, attack: 20u32, speed: 12u32, xp: 60u32, stone_value: 50u32 }
+    Monster { art: "deep_wraith", name: "Deep Wraith", max_hp: 700u32, attack: 36u32, speed: 12u32, xp: 300u32, stone_value: 200u32, crack_ms: 1800u32 }
 }
 
-// dungeons: which monster waits on each floor, the last one is the boss.
+// dungeons: which monsters wait on each floor. floor 5 is the mini boss, floor 10 the boss.
 // a monster listed by only one dungeon is unique to it
 
-const DEEP_CAVES_FLOORS: u32 = 5u32
+const DEEP_CAVES_FLOORS: u32 = 10u32
+const DEEP_CAVES_MINI_BOSS: u32 = 5u32
 
+fn is_boss_floor(floor: u32) -> bool {
+    floor == DEEP_CAVES_MINI_BOSS || floor == DEEP_CAVES_FLOORS
+}
+
+// main monster (2 of 3)
 fn deep_caves(floor: u32) -> Monster {
     match floor {
         1u32 => cave_slime()
-        2u32 => bone_rat()
-        3u32 => tunnel_goblin()
-        4u32 => stone_golem()
+        2u32 => tunnel_goblin()
+        3u32 => kobold()
+        4u32 => crystal_beetle()
+        5u32 => horn_brute()
+        6u32 => frog_shooter()
+        7u32 => war_shadow()
+        8u32 => stone_golem()
+        9u32 => silver_ape()
+        _ => deep_wraith()
+    }
+}
+
+// other monster (1 of 3); boss floors have only the boss
+fn deep_caves_other(floor: u32) -> Monster {
+    match floor {
+        1u32 => bone_rat()
+        2u32 => low_level_slime()
+        3u32 => dungeon_lizard()
+        4u32 => cave_bat()
+        5u32 => horn_brute()
+        6u32 => killer_ant()
+        7u32 => killer_ant()
+        8u32 => war_shadow()
+        9u32 => stone_golem()
         _ => deep_wraith()
     }
 }
 
 // the painting of each floor: assets/maps/NAME.jpg. its walls are in map.blood
 fn deep_caves_map(floor: u32) -> str {
-    if floor == DEEP_CAVES_FLOORS { "deep_caves_boss" } else { "deep_caves" }
+    if is_boss_floor(floor) { "deep_caves_boss" } else { "deep_caves" }
 }
 
 // how many kills open the stairs
@@ -76,8 +145,29 @@ fn deep_caves_kills(floor: u32) -> u32 {
         1u32 => 4u32
         2u32 => 5u32
         3u32 => 6u32
-        4u32 => 7u32
+        4u32 => 6u32
+        5u32 => 1u32
+        6u32 => 7u32
+        7u32 => 8u32
+        8u32 => 8u32
+        9u32 => 8u32
         _ => 1u32
+    }
+}
+
+// suggested hero level shown in the floor toast (hint only, nothing is locked)
+fn deep_caves_level(floor: u32) -> u32 {
+    match floor {
+        1u32 => 0u32
+        2u32 => 1u32
+        3u32 => 1u32
+        4u32 => 2u32
+        5u32 => 3u32
+        6u32 => 3u32
+        7u32 => 4u32
+        8u32 => 4u32
+        9u32 => 5u32
+        _ => 6u32
     }
 }
 
@@ -87,7 +177,7 @@ struct Pace {
     spawn_ms: u32
     // how many at the same time
     most: u32
-    // from an emptied floor to a fresh wave. the boss floor stays empty
+    // from an emptied floor to a fresh wave. boss floors stay empty
     wave_ms: u32
 }
 
@@ -95,9 +185,14 @@ struct Pace {
 fn deep_caves_pace(floor: u32) -> Pace {
     match floor {
         1u32 => Pace { spawn_ms: 1500u32, most: 3u32, wave_ms: 8000u32 }
-        2u32 => Pace { spawn_ms: 1200u32, most: 4u32, wave_ms: 7000u32 }
-        3u32 => Pace { spawn_ms: 950u32, most: 5u32, wave_ms: 6000u32 }
-        4u32 => Pace { spawn_ms: 700u32, most: 5u32, wave_ms: 5000u32 }
+        2u32 => Pace { spawn_ms: 1350u32, most: 3u32, wave_ms: 7500u32 }
+        3u32 => Pace { spawn_ms: 1200u32, most: 4u32, wave_ms: 7000u32 }
+        4u32 => Pace { spawn_ms: 1050u32, most: 4u32, wave_ms: 6500u32 }
+        5u32 => Pace { spawn_ms: 1500u32, most: 1u32, wave_ms: 0u32 }
+        6u32 => Pace { spawn_ms: 950u32, most: 5u32, wave_ms: 6000u32 }
+        7u32 => Pace { spawn_ms: 850u32, most: 5u32, wave_ms: 5500u32 }
+        8u32 => Pace { spawn_ms: 750u32, most: 5u32, wave_ms: 5000u32 }
+        9u32 => Pace { spawn_ms: 650u32, most: 5u32, wave_ms: 4500u32 }
         _ => Pace { spawn_ms: 1500u32, most: 1u32, wave_ms: 0u32 }
     }
 }

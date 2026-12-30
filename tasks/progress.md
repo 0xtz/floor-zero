@@ -12,12 +12,46 @@ special items, X and C keys).
 - [x] 32e. Walking and doors. Check: the legs move when I walk, each new floor starts in the south door, and leaving puts me at the town gate
 - [x] 32f. Deeper floors spawn faster. Check: floor 4 fills up about twice as fast as floor 1, and after killing everybody the next monster comes right away
 - [x] 32g. Stones by monster. Check: each monster drops its own stone, a slime on floor 2 gives 1 gold and a rat 2, and the boss drops one big red stone worth 50
+- [ ] 33. Status update in town. Check: XP waits until I am home, then a sheet opens by itself and shows my new level, what grew in green, and new skills. Without a new level or skill it stays closed
+- [ ] 33b. Profile in the corner. Check: my hero's face is in the top right corner and opens a menu with hero sheet, change hero, full screen, home page and log out, and the game waits meanwhile
+- [x] 33c. Better settings page. Check: /settings shows my hero big with level, floors and gold, and I can change hero, name and sound, and a new name shows on the Guild board
+- [ ] 33d. Hero descriptions on the settings page. Check: picking a hero shows its name and a short description. Skills of each hero come later
+- [ ] 33e. Save hero button and a wider settings page. Check: picking a hero only shows it, Save hero keeps it after a reload
 
 ## Next, details in tasks/ideas.md
-- [ ] 33. Status update in town
-- [ ] 34. Rare drops
-- [ ] 35. Mini boss on floor 3
+- [ ] 34. Rare drops. Built, check: about 1 kill in 60 drops a glowing gold fang worth 20 of that monster's stones
+- [ ] 35. Mini boss, now on floor 5. Built, check: the Horn Brute waits there alone, and the Deep Wraith on floor 10
 - [ ] 36. Safe floor
 - [ ] 37. A different room for each floor
 - [ ] 38. Fire town and Ember Forge, then the other towns in docs/art_style.md
 - [ ] Later: login and saves online. Only then a web app framework (TanStack Start) and a database
+
+## Audit work, 2026-12-30 (task files in tasks/)
+User decisions: 10 floors, one town. Cleared floors can be skipped. Very rare drops. Crack time by monster.
+Free hero switching. Skills not decided, so not changed.
+
+- [x] `001-safe-cloud-saves` - Never lose a hero between browser and account
+  - Owner: `Antigravity / Gemini Neon`
+  - Depends on: none
+  - Update: Done
+  - Validation: `account.test.mjs` passes, hero choice and upload work in Chrome with a fake account
+- [x] `002-honest-guild-board` - Server works out the board from the save
+  - Owner: `Antigravity / Claude Opus 5.5, finished by parent`
+  - Depends on: none
+  - Update: Done
+  - Validation: `tsc --noEmit` passes, not tried on a real database
+- [x] `003-ten-floors` - Ten floors, skip cleared ones, reload resumes, victory
+  - Owner: `Antigravity / Gemini Neon`
+  - Depends on: none
+  - Update: Done
+  - Validation: 64 of 64 Blood tests pass
+- [x] `004-monster-art-sizes` - All monsters and heroes at the right size
+  - Owner: `Antigravity / Claude Opus 5.5, finished by parent`
+  - Depends on: none
+  - Update: Done
+  - Validation: Sizes checked on a contact sheet, old sprites unchanged
+- [x] `005-floors-and-app-integration` - Check everything together and tune
+  - Owner: `parent`
+  - Depends on: `001` to `004`
+  - Update: Done, level hints lowered to what bots measured
+  - Validation: Bots won 70 of 72 campaigns, 2 hit the time limit

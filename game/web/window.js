@@ -1,5 +1,5 @@
 import {
-  ABI_VERSION, HEADER_WORDS, HEADER_BYTES, MAX_EDIT_BYTES,
+  ABI_VERSION, HEADER_WORDS, HEADER_BYTES, MAX_EDIT_BYTES, EV,
   FLAG_RING, FLAG_QUIT, FLAG_HAS_FOCUS_VALUE, FLAG_MODAL, SURFACE_VISIBLE, SURFACE_OVERLAY, CTRL_OVERLAY,
   HEADER, STRIDE, A11Y, SURFACE, decodeWakeup,
 } from './abi.js'
@@ -8,6 +8,7 @@ import { formatTrap } from './trap.js'
 import { update_stage } from './stage.js'
 import { update_map } from './map.js'
 import { update_icons } from './icons.js'
+import { createCloudSync } from './account.js'
 
 export { ABI_VERSION, HEADER_WORDS, MAX_EDIT_BYTES }
 
@@ -123,24 +124,66 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
   // and the game still runs unsaved when storage is blocked.
   const SAVE_KEY = 'floor_zero_save'
   const SAVE_CAP = 64
+  const FRESH_SAVE = [1, 0, 20, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0]
   let savePtr = 0
   let lastSave = ''
+  let loadedWords = null
+  function readCurrentWords() {
+    const n = e.read_surface_save(handle, savePtr, SAVE_CAP) >>> 0
+    if (!n) return null
+    return [...new Uint32Array(e.memory.buffer, savePtr, n)]
+  }
+  function isValidWords(words) {
+    if (!Array.isArray(words) || words.length === 0 || words.length > SAVE_CAP) return false
+    for (const w of words) {
+      if (typeof w !== 'number' || !Number.isInteger(w) || w < 0 || w > 0xffffffff) return false
+    }
+    return true
+  }
   function loadGame() {
     savePtr = guard(() => alloc(SAVE_CAP * 4))
     let words
-    try { words = JSON.parse(localStorage.getItem(SAVE_KEY)) } catch { return }
-    if (!Array.isArray(words) || words.length > SAVE_CAP) return
+    try { words = JSON.parse(localStorage.getItem(SAVE_KEY)) } catch { words = null }
+    if (isValidWords(words)) {
+      new Uint32Array(e.memory.buffer, savePtr, words.length).set(words)
+      if (guard(() => e.read_surface_load(handle, savePtr, words.length))) {
+        loadedWords = words
+      }
+    }
+    const current = readCurrentWords()
+    if (current) lastSave = JSON.stringify(current)
+  }
+  function applyWords(words) {
+    if (dead || !isValidWords(words)) return false
     new Uint32Array(e.memory.buffer, savePtr, words.length).set(words)
-    guard(() => e.read_surface_load(handle, savePtr, words.length))
+    const ok = !!guard(() => e.read_surface_load(handle, savePtr, words.length))
+    if (!ok) return false
+    const saved = readCurrentWords()
+    if (saved) {
+      const text = JSON.stringify(saved)
+      loadedWords = saved
+      lastSave = text
+      try { localStorage.setItem(SAVE_KEY, text) } catch {}
+    }
+    onSync?.()
+    return true
   }
   function saveGame() {
-    const n = e.read_surface_save(handle, savePtr, SAVE_CAP) >>> 0
-    if (!n) return
-    const text = JSON.stringify([...new Uint32Array(e.memory.buffer, savePtr, n)])
+    const words = readCurrentWords()
+    if (!words) return
+    const text = JSON.stringify(words)
     if (text === lastSave) return
+    loadedWords = words
     lastSave = text
     try { localStorage.setItem(SAVE_KEY, text) } catch {}
+    cloudSync.onSave(words)
   }
+  loadGame()
+  const cloudSync = createCloudSync({
+    onRemoteSave: applyWords,
+    onFreshHero: () => applyWords(FRESH_SAVE),
+    getLocalWords: () => loadedWords ?? readCurrentWords(),
+  })
   // image names: hero, town background, this floor's monster, the one from the floor above, this floor's map. borrows the save buffer, which is only used inside one call
   function readArt() {
     const n = e.read_surface_art(handle, savePtr, SAVE_CAP * 4) >>> 0
@@ -159,20 +202,28 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
       e.blood_free(ptr, cap)
       return { cols: rows[0].length, tiles: rows.join('') }
     },
-    hero: () => readArt()[0],
+    hero: () => cloudSync.getAvatarId(),
     monsters: () => readArt().slice(2, 4),
     map: () => readArt()[4],
     tick(dx, dy, held, ms) {
       tickPtr ||= guard(() => alloc(TICK_CAP * 4))
-      const n = guard(() => e.read_surface_tick(handle, dx, dy, held, ms, tickPtr, TICK_CAP)) >>> 0
+      const wait = cloudSync.isWaiting()
+      const n = guard(() => e.read_surface_tick(
+        handle,
+        wait ? 0 : dx,
+        wait ? 0 : dy,
+        wait ? 0 : held,
+        wait ? 0 : ms,
+        tickPtr,
+        TICK_CAP,
+      )) >>> 0
       const state = [...new Float32Array(e.memory.buffer, tickPtr, n)]
       // dying: save now, not at the next step, so a reload does not dodge it
-      if (state[13] > 0) saveGame()
+      if (!wait && state[13] > 0) saveGame()
       return state
     },
     sync: () => onSync?.(),
   }
-  loadGame()
 
   let headerPtr
   try {
@@ -268,6 +319,7 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
     close() {
       if (dead) return
       dead = true
+      cloudSync.close()
       e.close_surface(handle)
       e.blood_free(headerPtr, HEADER_BYTES)
       e.blood_free(savePtr, SAVE_CAP * 4)
@@ -284,12 +336,14 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
     // (or detached if Wasm linear memory grows) on the next `step()`, `edit()`, or `close()`.
     step(now, kind = 0, mods = 0, a = 0, b = 0) {
       const nowNs = msToNs(now)
+      const wait = cloudSync.isWaiting()
+      const allow = !wait || kind === 0 || kind === EV.resize
       return guard(() => {
         const ok = e.step_surface(
-          handle, nowNs, kind, mods, a, b, headerPtr, HEADER_WORDS,
+          handle, nowNs, allow ? kind : 0, allow ? mods : 0, allow ? a : 0, allow ? b : 0, headerPtr, HEADER_WORDS,
         )
         if (!ok) throw Error('Surface rejected frame')
-        saveGame()
+        if (!wait) saveGame()
         const hv = new DataView(e.memory.buffer, headerPtr, HEADER_BYTES)
         const abi = hv.getUint32(HEADER.abi, true)
         if (abi !== ABI_VERSION) throw Error(`Unsupported ui_web ABI version ${abi}`)

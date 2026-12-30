@@ -23,7 +23,7 @@ export function CavesSection() {
             The Deep Caves
           </h2>
           <p className="section_intro">
-            Five floors down, each with a stronger monster and more gold per magic stone.
+            Ten floors down, each with stronger monsters and more gold per magic stone. A mini boss waits on floor 5, the boss on floor 10.
           </p>
         </div>
 
@@ -48,13 +48,17 @@ export function CavesSection() {
                   <h3 className="floor_name">
                     {entry.name}
                     {entry.is_boss ? (
-                      <span className="boss_tag">Boss</span>
+                      <span className="boss_tag">{entry.floor === 10 ? 'Boss' : 'Mini boss'}</span>
                     ) : null}
                   </h3>
                   <p className="floor_unlock">
                     {entry.is_boss
-                      ? 'Drops 5 magic stones worth 10 gold each.'
+                      ? `Drops 1 magic stone worth ${entry.stone_gold} gold.`
                       : `${entry.kills_to_open} kills open the stairs. Stones sell for ${entry.stone_gold} gold.`}
+                  </p>
+                  <p className="floor_hint">
+                    {entry.other_name ? `Also ${entry.other_name}. ` : ''}
+                    Level {entry.level_hint}+ suggested.
                   </p>
                 </div>
               </div>

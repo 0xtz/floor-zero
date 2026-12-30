@@ -10,8 +10,8 @@ Take the ideas, but use our own names, heroes and art.
 ## In this order
 1. Monsters come out of the walls: the wall cracks, then one jumps out.
 2. Status update in town: XP turns into levels only back in town.
-3. Rare drops: a fang or claw that sells for more or makes a special weapon.
-4. A Minotaur-like mini boss around floor 3, with our own name.
+3. Rare drops: built as a fang that sells for 20 stones, 1 kill in 60. A special weapon from it is still an idea.
+4. Built: a mini boss with our own name, the Horn Brute on floor 5.
 5. A safe floor to rest on.
 
 ## Also wanted

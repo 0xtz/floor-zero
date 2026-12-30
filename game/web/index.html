@@ -17,6 +17,94 @@
       href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&text=abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ%20%27%28%29%2B-%2C.%3A%3B%2F%C2%B7%25%26%21%3F&display=swap"
     />
     <link rel="stylesheet" href="./style.css" />
+    <style>
+      /* sync choice dialog: kept here because style.css is owned by another task */
+      .sync_dialog {
+        width: min(100% - 32px, 460px);
+        padding: 24px;
+        background: var(--color_panel);
+        border: 2px solid var(--color_copper);
+        color: var(--color_text);
+        font-size: 14px;
+        line-height: 1.5;
+      }
+
+      .sync_dialog::backdrop {
+        background: rgb(0 0 0 / 0.78);
+      }
+
+      .sync_help {
+        margin: 12px 0 18px;
+        color: var(--color_muted);
+        font-size: 13px;
+      }
+
+      .sync_choices {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 12px;
+      }
+
+      @media (min-width: 440px) {
+        .sync_choices {
+          grid-template-columns: 1fr 1fr;
+        }
+      }
+
+      .sync_card {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 14px;
+        background: var(--color_inset);
+        border: 1px solid var(--color_copper);
+      }
+
+      .sync_label {
+        margin: 0;
+        color: var(--color_rivet);
+        font: 700 12px var(--font_display);
+      }
+
+      .sync_stats {
+        margin: 0;
+        color: var(--color_text);
+        font-size: 14px;
+        font-weight: 700;
+      }
+
+      .sync_button {
+        margin-top: auto;
+        width: 100%;
+        padding: 10px;
+        background: var(--color_panel);
+        border: 2px solid var(--color_rivet);
+        color: var(--color_text);
+        font: 700 12px var(--font_display);
+        cursor: pointer;
+      }
+
+      .sync_button:hover {
+        border-color: var(--color_gold);
+        color: var(--color_gold);
+      }
+
+      .sync_button.is_primary {
+        background: var(--color_gold);
+        border-color: var(--color_gold);
+        color: var(--color_bg);
+      }
+
+      .sync_button.is_primary:hover {
+        color: var(--color_bg);
+        filter: brightness(1.06);
+      }
+
+      .sync_button:focus-visible {
+        outline: 2px solid var(--color_text);
+        outline-offset: 2px;
+      }
+    </style>
   </head>
   <body>
     <main>
@@ -24,6 +112,24 @@
         <canvas id="back" aria-hidden="true"></canvas>
         <canvas id="labels" aria-hidden="true"></canvas>
         <div id="access"></div>
+      </div>
+
+      <!-- filled by account.js. the game waits while the menu is open -->
+      <button id="profile_button" class="profile_button" type="button" popovertarget="profile_menu" aria-label="Profile">
+        <span id="profile_avatar" class="profile_avatar"></span>
+      </button>
+      <div id="profile_menu" class="profile_menu" popover role="group" aria-label="Profile">
+        <p id="profile_name" class="profile_name">Guest</p>
+        <p id="profile_status" class="profile_status" role="status"></p>
+        <button id="profile_sheet" type="button">Hero sheet <kbd>I</kbd></button>
+        <a id="profile_hero" href="/settings" hidden>Change hero</a>
+        <button id="profile_fullscreen" type="button">Full screen</button>
+        <button id="sound_mute" type="button">Mute <kbd>M</kbd></button>
+        <label>Sound <input id="sound_volume" type="range" min="0" max="1" step="0.05" /></label>
+        <label>Music <input id="music_volume" type="range" min="0" max="1" step="0.05" /></label>
+        <a href="/">Home page</a>
+        <a id="profile_sign_in" href="/login">Sign in</a>
+        <button id="profile_sign_out" type="button" hidden>Log out</button>
       </div>
 
       <div id="loader" class="loader_screen" role="status" aria-live="polite">
@@ -52,11 +158,35 @@
         <p id="error_detail" class="error_detail"></p>
         <button class="error_button" onclick="location.reload()" autofocus>Reload</button>
       </dialog>
+
+      <!-- escape does not close it: the player must pick which hero to keep -->
+      <dialog id="sync_dialog" class="sync_dialog" aria-labelledby="sync_title" closedby="none" oncancel="return false">
+        <p id="sync_title" class="loader_title">Choose your hero</p>
+        <p class="sync_help">This browser and your account have different heroes.</p>
+        <div class="sync_choices">
+          <div class="sync_card">
+            <p class="sync_label">This browser</p>
+            <p id="sync_local_stats" class="sync_stats"></p>
+            <button id="sync_keep_local" class="sync_button" type="button">Keep this browser</button>
+          </div>
+          <div class="sync_card">
+            <p class="sync_label">Account</p>
+            <p id="sync_cloud_stats" class="sync_stats"></p>
+            <button id="sync_keep_cloud" class="sync_button is_primary" type="button">Keep account</button>
+          </div>
+        </div>
+      </dialog>
     </main>
     <script type="module">
       const loader_el = document.getElementById('loader')
       const status_el = document.getElementById('loader_status')
       const error_el = document.getElementById('error')
+      const sync_el = document.getElementById('sync_dialog')
+
+      // keep map.js capture keys from eating Tab, Space or Enter while choosing a hero
+      addEventListener('keydown', e => {
+        if (sync_el?.open) e.stopImmediatePropagation()
+      }, { capture: true })
 
       // dismiss loader smoothly and remove it from layout once faded
       function hide_loader() {
