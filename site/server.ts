@@ -1,11 +1,15 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { compile_surface_wasm, TestRoom } from './src/rooms/room'
+import { Lobby, type Account, type PartyHero } from './src/rooms/lobby'
+import { compile_surface_wasm, STEP_MS, WalkRoom } from './src/rooms/room'
 
 interface SiteApp {
   fetch: (request: Request) => Response | Promise<Response>
 }
+
+// what the server knows about a socket: the test page of 017, or a friend in a party room
+type SocketData = { account: Account | null }
 
 interface StaticAsset {
   raw: Uint8Array
@@ -50,6 +54,9 @@ const COMPRESSIBLE_EXTS = new Set([
 const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable'
 const NO_CACHE = 'no-cache'
 const SHUTDOWN_TIMEOUT_MS = 9_000
+// the server pings by itself and the browser answers by itself, also in a hidden tab.
+// a connection without any answer is closed after this time
+const SOCKET_IDLE_SECONDS = 20
 
 function content_type_for(file_path: string): string {
   const ext = path.extname(file_path).toLowerCase()
@@ -297,6 +304,46 @@ function serve_static(request: Request, asset: StaticAsset): Response {
   return new Response(body, { status: 200, headers })
 }
 
+// asks the site itself, so there is only one place that knows how logins and saves work
+async function ask_site(site_app: SiteApp, target: URL, cookie: string): Promise<Record<string, any> | null> {
+  const response = await site_app.fetch(new Request(target, { headers: { cookie } }))
+  if (!response.ok) {
+    throw new Error(`${target.pathname}: status ${response.status}`)
+  }
+  return (await response.json()) as Record<string, any> | null
+}
+
+// who is logged in, or null
+async function find_account(site_app: SiteApp, request: Request): Promise<Account | null> {
+  // read now: the request is gone after the upgrade
+  const { url } = request
+  const cookie = request.headers.get('cookie')
+  if (!cookie) {
+    return null
+  }
+  // no refresh: the new cookie could not reach the browser from here
+  const session = await ask_site(site_app, new URL('/api/auth/get-session?disableRefresh=true', url), cookie)
+  const id: unknown = session?.user?.id
+  if (typeof id !== 'string' || !id) {
+    return null
+  }
+  return { id, load_hero: () => load_hero(site_app, new URL('/api/stats', url), cookie) }
+}
+
+async function load_hero(site_app: SiteApp, target: URL, cookie: string): Promise<PartyHero | null> {
+  const data = await ask_site(site_app, target, cookie)
+  if (!data?.signed_in) {
+    return null
+  }
+  // no row yet: a new hero who was never saved
+  return {
+    name: String(data.user?.name ?? '').trim() || 'Adventurer',
+    avatar_id: String(data.stats?.avatar_id ?? ''),
+    level: Number(data.stats?.level ?? 0),
+    deepest_floor: Number(data.stats?.deepest_floor ?? 0),
+  }
+}
+
 export async function start_server(options?: {
   port?: number
   client_dir?: string
@@ -319,18 +366,49 @@ export async function start_server(options?: {
         ? Number(raw_port)
         : 8080
 
+  const wasm_bytes =
+    assets.get('/game/surface.wasm')?.raw ??
+    new Uint8Array(fs.readFileSync(path.resolve(import.meta.dir, '..', 'game', 'web', 'surface.wasm')))
+  // compiled once, before the first visitor
+  const wasm_module = compile_surface_wasm(wasm_bytes)
+  const lobby = new Lobby(wasm_module)
+  const lobby_timer = setInterval(() => lobby.advance(), STEP_MS)
+  lobby_timer.unref()
+
   const is_room_test = options?.room_test ?? process.env.ROOM_TEST === '1'
-  let test_room: TestRoom | null = null
+  let test_room: WalkRoom | null = null
   if (is_room_test) {
-    const wasm_bytes =
-      assets.get('/game/surface.wasm')?.raw ??
-      new Uint8Array(fs.readFileSync(path.resolve(import.meta.dir, '..', 'game', 'web', 'surface.wasm')))
-    const wasm_module = compile_surface_wasm(wasm_bytes)
-    test_room = new TestRoom(wasm_module)
+    test_room = new WalkRoom(wasm_module)
     test_room.start()
   }
 
-  const server = Bun.serve<undefined>({
+  async function open_party_socket(request: Request, bun_server: Bun.Server<SocketData>): Promise<Response | undefined> {
+    if (request.method !== 'GET') {
+      return new Response('Method Not Allowed', { status: 405, headers: { allow: 'GET' } })
+    }
+    if (!is_same_origin(request)) {
+      return new Response('Forbidden', { status: 403 })
+    }
+    let account: Account | null
+    try {
+      account = await find_account(site_app, request)
+    } catch (error) {
+      console.error('party:account', error)
+      return new Response('Could not check the login', { status: 503 })
+    }
+    if (!account) {
+      return new Response('Log in first', { status: 401 })
+    }
+    if (!lobby.can_connect(account.id)) {
+      return new Response('Too many tabs', { status: 429 })
+    }
+    if (bun_server.upgrade(request, { data: { account } })) {
+      return undefined
+    }
+    return new Response('WebSocket upgrade required', { status: 400 })
+  }
+
+  const server = Bun.serve<SocketData>({
     port,
     fetch(request, bun_server) {
       const path_check = check_request_path(request.url, real_root)
@@ -341,6 +419,10 @@ export async function start_server(options?: {
       }
 
       const { pathname } = path_check
+
+      if (pathname === '/ws/party') {
+        return open_party_socket(request, bun_server)
+      }
 
       if (test_room !== null && pathname === '/ws/room-test') {
         if (request.method !== 'GET') {
@@ -355,7 +437,7 @@ export async function start_server(options?: {
         if (test_room.is_full()) {
           return new Response('Room is full', { status: 409 })
         }
-        const upgraded = bun_server.upgrade(request, { data: undefined })
+        const upgraded = bun_server.upgrade(request, { data: { account: null } })
         if (upgraded) {
           return undefined
         }
@@ -402,34 +484,40 @@ export async function start_server(options?: {
     },
     websocket: {
       maxPayloadLength: 1024,
+      idleTimeout: SOCKET_IDLE_SECONDS,
       open(ws) {
-        if (!test_room) {
-          ws.close(1008, 'Disabled')
-          return
-        }
-        const id = test_room.add_player(ws)
-        if (id === null) {
+        if (ws.data.account) {
+          lobby.connect(ws, ws.data.account)
+        } else if (!test_room || test_room.add_player(ws) === null) {
           ws.close(1013, 'Room is full')
         }
       },
       message(ws, message) {
-        if (!test_room) {
-          ws.close(1008, 'Disabled')
-          return
+        if (ws.data.account) {
+          void lobby.message(ws, message)
+        } else {
+          test_room?.handle_message(ws, message)
         }
-        test_room.handle_message(ws, message)
       },
       close(ws) {
+        lobby.disconnect(ws)
         test_room?.remove_player(ws)
       },
     },
   })
 
-  active_test_room = test_room
-  return server
+  return {
+    server,
+    lobby,
+    // first the rooms: stopping the server waits until every socket is closed
+    async stop(): Promise<void> {
+      clearInterval(lobby_timer)
+      lobby.stop()
+      test_room?.stop()
+      await server.stop(false)
+    },
+  }
 }
-
-let active_test_room: TestRoom | null = null
 
 async function close_pg_pool_if_open(): Promise<void> {
   const global_state = globalThis as {
@@ -440,8 +528,9 @@ async function close_pg_pool_if_open(): Promise<void> {
   }
 }
 
-if (import.meta.main) {
-  const server = await start_server()
+// the whole program: listens, and stops cleanly when it is told to
+export async function run_server(options?: Parameters<typeof start_server>[0]): Promise<void> {
+  const { server, stop } = await start_server(options)
   console.log(`listening on http://0.0.0.0:${server.port}`)
 
   let shutting_down = false
@@ -453,16 +542,12 @@ if (import.meta.main) {
     console.log(`received ${signal}, shutting down`)
 
     const force_timer = setTimeout(() => {
-      server.stop(true)
+      void server.stop(true)
       process.exit(0)
     }, SHUTDOWN_TIMEOUT_MS)
     force_timer.unref()
 
-    // first the room: stopping the server waits until every socket is closed
-    active_test_room?.stop()
-    active_test_room = null
-    void server
-      .stop(false)
+    void stop()
       .then(() => close_pg_pool_if_open())
       .finally(() => {
         clearTimeout(force_timer)
@@ -472,4 +557,8 @@ if (import.meta.main) {
 
   process.on('SIGTERM', () => shutdown('SIGTERM'))
   process.on('SIGINT', () => shutdown('SIGINT'))
+}
+
+if (import.meta.main) {
+  await run_server()
 }

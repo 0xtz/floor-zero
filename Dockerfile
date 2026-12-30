@@ -22,6 +22,8 @@ RUN bun install --frozen-lockfile --production && chown -R bun:bun /app/site/nod
 
 COPY --from=builder --chown=bun:bun /app/site/dist ./dist
 COPY --from=builder --chown=bun:bun /app/site/server.ts ./server.ts
+# server.ts runs as it is, with the rooms next to it
+COPY --from=builder --chown=bun:bun /app/site/src ./src
 
 USER bun
 

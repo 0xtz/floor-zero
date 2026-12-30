@@ -1,0 +1,417 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { describe, test } from 'node:test'
+import {
+  CLOSE_BAD_MESSAGE,
+  CLOSE_IDLE,
+  CLOSE_OTHER_TAB,
+  CLOSE_STOPPING,
+  CODE_SIGNS,
+  EMPTY_ROOM_MS,
+  IDLE_ROOM_MS,
+  Lobby,
+  MAX_ROOMS,
+  MAX_SOCKETS,
+  MAX_WRONG_CODES,
+  WRONG_CODES_MS,
+  parse_message,
+  type Account,
+  type PartyHero,
+} from './lobby'
+import { KEY_RIGHT, MSG_STATE, MSG_WELCOME, STEP_MS, compile_surface_wasm, decode_state, encode_input, type RoomSocket } from './room'
+
+const SITE_DIR = path.resolve(import.meta.dirname, '..', '..')
+const wasm_module = compile_surface_wasm(
+  new Uint8Array(fs.readFileSync(path.resolve(SITE_DIR, '..', 'game', 'web', 'surface.wasm'))),
+)
+
+interface Seat {
+  seat: number
+  name: string
+  hero: string
+  level: number
+  floor: number
+  is_ready: boolean
+}
+
+class FakeSocket implements RoomSocket {
+  messages: any[] = []
+  bytes: Uint8Array[] = []
+  close_code: number | null = null
+
+  send(data: Uint8Array | string): void {
+    if (typeof data === 'string') this.messages.push(JSON.parse(data))
+    else this.bytes.push(new Uint8Array(data))
+  }
+
+  close(code?: number): void {
+    this.close_code ??= code ?? 1000
+  }
+
+  get last(): any {
+    return this.messages.at(-1)
+  }
+
+  get room(): { code: string; me: number; is_walking: boolean; count: number; seats: Seat[] } {
+    return this.messages.filter((message) => message.t === 'room').at(-1)
+  }
+}
+
+const hero_of = (id: string): PartyHero => ({ name: `Hero ${id}`, avatar_id: 'moss_scout', level: 7, deepest_floor: 3 })
+const account_of = (id: string): Account => ({ id, load_hero: async () => hero_of(id) })
+
+// a lobby whose clock only moves when told to
+function open_lobby() {
+  let now = 1000
+  const lobby = new Lobby(wasm_module, () => now)
+  return {
+    lobby,
+    pass(ms: number) {
+      now += ms
+      lobby.advance()
+    },
+    connect(id: string, account = account_of(id)): FakeSocket {
+      const socket = new FakeSocket()
+      lobby.connect(socket, account)
+      return socket
+    },
+    say: (socket: FakeSocket, message: unknown) => lobby.message(socket, JSON.stringify(message)),
+  }
+}
+
+async function open_room(friends: string[]) {
+  const game = open_lobby()
+  const sockets: FakeSocket[] = []
+  for (const id of friends) {
+    const socket = game.connect(id)
+    await game.say(socket, sockets.length === 0 ? { t: 'new' } : { t: 'join', code: sockets[0]!.room.code })
+    sockets.push(socket)
+  }
+  return { ...game, sockets, code: sockets[0]!.room.code }
+}
+
+describe('lobby', () => {
+  test('a new room has a code of 5 clear signs, and never the same one twice', async () => {
+    const game = open_lobby()
+    const codes = new Set<string>()
+    for (let i = 0; i < MAX_ROOMS; i += 1) {
+      const socket = game.connect(`a${i}`)
+      await game.say(socket, { t: 'new' })
+      assert.match(socket.room.code, /^[A-HJKMNP-Z2-9]{5}$/)
+      codes.add(socket.room.code)
+    }
+    assert.equal(codes.size, MAX_ROOMS)
+    assert.equal(new Set(CODE_SIGNS).size, 31)
+    assert.ok(![...'0O1IL'].some((sign) => CODE_SIGNS.includes(sign)))
+  })
+
+  test('friends join with the code and all see the heroes from the database', async () => {
+    const { sockets } = await open_room(['a', 'b'])
+    for (const [i, socket] of sockets.entries()) {
+      assert.equal(socket.room.me, i + 1)
+      assert.deepEqual(socket.room.seats, [
+        { seat: 1, name: 'Hero a', hero: 'moss_scout', level: 7, floor: 3, is_ready: false },
+        { seat: 2, name: 'Hero b', hero: 'moss_scout', level: 7, floor: 3, is_ready: false },
+      ])
+    }
+  })
+
+  test('a long name is cut to 48 signs, an unknown picture becomes the first one', async () => {
+    const game = open_lobby()
+    const socket = game.connect('a', { id: 'a', load_hero: async () => ({ ...hero_of('a'), name: '😀'.repeat(60), avatar_id: 'gone' }) })
+    await game.say(socket, { t: 'new' })
+    assert.equal(socket.room.seats[0]!.name, '😀'.repeat(48))
+    assert.equal(socket.room.seats[0]!.hero, 'explorer')
+  })
+
+  test('the fifth friend does not fit, and fits after one leaves', async () => {
+    const { sockets, code, connect, say, lobby } = await open_room(['a', 'b', 'c', 'd'])
+    const fifth = connect('e')
+    await say(fifth, { t: 'join', code })
+    assert.deepEqual(fifth.last, { t: 'no', why: 'full' })
+    lobby.disconnect(sockets[1]!)
+    await say(fifth, { t: 'join', code })
+    assert.equal(fifth.room.me, 2)
+    assert.equal(sockets[0]!.room.seats.length, 4)
+  })
+
+  test('joining twice does nothing, and a second tab takes over the one place', async () => {
+    const { sockets, code, connect, say, lobby } = await open_room(['a', 'b', 'c', 'd'])
+    const shown = sockets[0]!.messages.length
+    await say(sockets[0]!, { t: 'join', code })
+    await say(sockets[0]!, { t: 'new' })
+    assert.equal(sockets[0]!.messages.length, shown)
+
+    // also when the room is full
+    const second_tab = connect('b')
+    await say(second_tab, { t: 'join', code })
+    assert.equal(sockets[1]!.close_code, CLOSE_OTHER_TAB)
+    assert.equal(second_tab.room.seats.length, 4)
+    assert.equal(second_tab.room.me, 2)
+    assert.equal(lobby.room_count, 1)
+  })
+
+  test('two tabs that join at the same moment get one place', async () => {
+    const { code, connect, say, sockets } = await open_room(['a'])
+    const tabs = [connect('b'), connect('b')]
+    await Promise.all(tabs.map((tab) => say(tab, { t: 'join', code })))
+    assert.equal(sockets[0]!.room.seats.length, 2)
+    assert.equal(tabs.filter((tab) => tab.close_code === CLOSE_OTHER_TAB).length, 1)
+  })
+
+  test('a tab that closes while its hero is loading takes no place', async () => {
+    const game = open_lobby()
+    let answer = (_hero: PartyHero) => {}
+    const socket = game.connect('a', { id: 'a', load_hero: () => new Promise((resolve) => { answer = resolve }) })
+    const joining = game.say(socket, { t: 'new' })
+    game.lobby.disconnect(socket)
+    answer(hero_of('a'))
+    await joining
+    assert.equal(game.lobby.room_count, 0)
+  })
+
+  test('no hero from the database: a clear answer, and the next try works', async () => {
+    const game = open_lobby()
+    const answers: (() => Promise<PartyHero | null>)[] = [
+      async () => { throw new Error('database is away (this line is expected)') },
+      async () => null,
+      async () => hero_of('a'),
+    ]
+    const socket = game.connect('a', { id: 'a', load_hero: () => answers.shift()!() })
+    await game.say(socket, { t: 'new' })
+    assert.deepEqual(socket.last, { t: 'no', why: 'hero' })
+    await game.say(socket, { t: 'new' })
+    assert.deepEqual(socket.last, { t: 'no', why: 'hero' })
+    await game.say(socket, { t: 'new' })
+    assert.equal(socket.last.t, 'room')
+  })
+
+  test('choosing a hero changes only the picture, and two may take the same', async () => {
+    const { sockets, say } = await open_room(['a', 'b'])
+    await say(sockets[0]!, { t: 'hero', id: 'gold_fox' })
+    await say(sockets[1]!, { t: 'hero', id: 'gold_fox' })
+    assert.deepEqual(sockets[1]!.room.seats[0], { seat: 1, name: 'Hero a', hero: 'gold_fox', level: 7, floor: 3, is_ready: false })
+    assert.equal(sockets[0]!.room.seats[1]!.hero, 'gold_fox')
+  })
+
+  test('counts 3, 2, 1 when at least 2 are there and all are ready, then all walk', async () => {
+    const { sockets, say, pass, lobby } = await open_room(['a', 'b'])
+    const [a, b] = sockets as [FakeSocket, FakeSocket]
+    await say(a, { t: 'ready', on: true })
+    pass(5000)
+    assert.equal(a.room.count, 0)
+    await say(b, { t: 'ready', on: true })
+    const counts = [a.room.count]
+    for (let ms = 0; ms < 2950; ms += STEP_MS) {
+      pass(STEP_MS)
+      if (a.room.count !== counts.at(-1)) counts.push(a.room.count)
+    }
+    assert.deepEqual(counts, [3, 2, 1])
+    assert.equal(a.room.is_walking, false)
+    pass(STEP_MS)
+    assert.equal(a.room.is_walking, true)
+    assert.deepEqual([...a.bytes[0]!], [MSG_WELCOME, 1])
+    assert.deepEqual([...b.bytes[0]!], [MSG_WELCOME, 2])
+
+    // both see the first one walk
+    await lobby.message(a, encode_input(KEY_RIGHT, 1))
+    const place = (socket: FakeSocket) => decode_state(socket.bytes.filter((bytes) => bytes[0] === MSG_STATE).at(-1)!)!.players[0]!.x
+    const start = place(b)
+    for (let i = 0; i < 10; i += 1) pass(STEP_MS)
+    assert.ok(place(b) > start + 40)
+    assert.equal(place(a), place(b))
+  })
+
+  test('alone and ready nothing is counted', async () => {
+    const { sockets, say, pass } = await open_room(['a'])
+    await say(sockets[0]!, { t: 'ready', on: true })
+    pass(10_000)
+    assert.equal(sockets[0]!.room.count, 0)
+    assert.equal(sockets[0]!.room.is_walking, false)
+  })
+
+  test('taking Ready back or a new friend stops the counting, and it starts again from 3', async () => {
+    const { sockets, code, connect, say, pass } = await open_room(['a', 'b'])
+    const [a, b] = sockets as [FakeSocket, FakeSocket]
+    await say(a, { t: 'ready', on: true })
+    await say(b, { t: 'ready', on: true })
+    pass(1500)
+    assert.equal(a.room.count, 2)
+    await say(b, { t: 'ready', on: false })
+    assert.equal(a.room.count, 0)
+    pass(5000)
+    assert.equal(a.room.is_walking, false)
+
+    await say(b, { t: 'ready', on: true })
+    assert.equal(a.room.count, 3)
+    pass(2500)
+    const c = connect('c')
+    await say(c, { t: 'join', code })
+    assert.equal(a.room.count, 0)
+    pass(5000)
+    assert.equal(a.room.is_walking, false)
+  })
+
+  test('leaving while it counts: two go on from 3, one alone stops', async () => {
+    const { sockets, say, pass, lobby } = await open_room(['a', 'b', 'c'])
+    for (const socket of sockets) await say(socket, { t: 'ready', on: true })
+    pass(2500)
+    assert.equal(sockets[0]!.room.count, 1)
+    lobby.disconnect(sockets[2]!)
+    assert.equal(sockets[0]!.room.count, 3)
+    pass(2500)
+    lobby.disconnect(sockets[1]!)
+    assert.equal(sockets[0]!.room.count, 0)
+    assert.equal(sockets[0]!.room.seats.length, 1)
+    pass(5000)
+    assert.equal(sockets[0]!.room.is_walking, false)
+  })
+
+  test('during the walk one can leave and come back, and the hero cannot be changed', async () => {
+    const { sockets, code, connect, say, pass, lobby } = await open_room(['a', 'b'])
+    for (const socket of sockets) await say(socket, { t: 'ready', on: true })
+    pass(3000)
+    await say(sockets[0]!, { t: 'hero', id: 'gold_fox' })
+    await say(sockets[0]!, { t: 'ready', on: false })
+    assert.equal(sockets[0]!.room.seats[0]!.hero, 'moss_scout')
+    lobby.disconnect(sockets[1]!)
+    pass(STEP_MS)
+    assert.equal(decode_state(sockets[0]!.bytes.at(-1)!)!.players.length, 1)
+    const back = connect('b')
+    await say(back, { t: 'join', code })
+    assert.equal(back.room.is_walking, true)
+    assert.deepEqual([...back.bytes[0]!], [MSG_WELCOME, 2])
+    pass(STEP_MS)
+    assert.equal(decode_state(sockets[0]!.bytes.at(-1)!)!.players.length, 2)
+  })
+})
+
+describe('lobby limits', () => {
+  test('20 rooms, and an empty one goes after 5 minutes', async () => {
+    const game = open_lobby()
+    const sockets = Array.from({ length: MAX_ROOMS }, (_, i) => game.connect(`a${i}`))
+    for (const socket of sockets) await game.say(socket, { t: 'new' })
+    const late = game.connect('late')
+    await game.say(late, { t: 'new' })
+    assert.deepEqual(late.last, { t: 'no', why: 'rooms' })
+
+    // who has one alone may swap it for another
+    const second_tab = game.connect('a0')
+    await game.say(second_tab, { t: 'new' })
+    assert.equal(second_tab.last.t, 'room')
+    assert.equal(game.lobby.room_count, MAX_ROOMS)
+
+    game.lobby.disconnect(sockets[5]!)
+    game.pass(EMPTY_ROOM_MS - 1)
+    assert.equal(game.lobby.room_count, MAX_ROOMS)
+    game.pass(1)
+    assert.equal(game.lobby.room_count, MAX_ROOMS - 1)
+  })
+
+  test('an empty room can be entered again before the 5 minutes are over', async () => {
+    const { sockets, code, connect, say, pass, lobby } = await open_room(['a'])
+    lobby.disconnect(sockets[0]!)
+    pass(EMPTY_ROOM_MS - 1)
+    const back = connect('a')
+    await say(back, { t: 'join', code })
+    assert.equal(back.room.code, code)
+    pass(EMPTY_ROOM_MS)
+    assert.equal(lobby.room_count, 1)
+  })
+
+  test('one room for each account: making new ones leaves no empty ones behind', async () => {
+    const game = open_lobby()
+    for (let i = 0; i < 30; i += 1) {
+      const socket = game.connect('a')
+      await game.say(socket, { t: 'new' })
+      assert.equal(game.lobby.room_count, 1)
+      if (i % 2) game.lobby.disconnect(socket)
+    }
+  })
+
+  test('a room where nobody does anything for 30 minutes is closed', async () => {
+    const { sockets, say, pass, lobby } = await open_room(['a', 'b'])
+    pass(IDLE_ROOM_MS - 1)
+    await say(sockets[0]!, { t: 'hero', id: 'gold_fox' })
+    pass(IDLE_ROOM_MS - 1)
+    assert.equal(lobby.room_count, 1)
+    pass(1)
+    assert.equal(lobby.room_count, 0)
+    assert.deepEqual(sockets.map((socket) => socket.close_code), [CLOSE_IDLE, CLOSE_IDLE])
+  })
+
+  test('the tenth wrong code in a minute makes the account wait a minute, in all its tabs', async () => {
+    const { code, connect, say, pass } = await open_room(['a'])
+    const tabs = [connect('b'), connect('b')]
+    for (let i = 1; i < MAX_WRONG_CODES; i += 1) {
+      await say(tabs[i % 2]!, { t: 'join', code: '22222' })
+      assert.deepEqual(tabs[i % 2]!.last, { t: 'no', why: 'code' })
+    }
+    await say(tabs[0]!, { t: 'join', code: '22222' })
+    assert.deepEqual(tabs[0]!.last, { t: 'no', why: 'wait', seconds: 60 })
+    pass(WRONG_CODES_MS - 1)
+    // the right code does not help now, or it could be guessed
+    await say(tabs[1]!, { t: 'join', code })
+    assert.deepEqual(tabs[1]!.last, { t: 'no', why: 'wait', seconds: 1 })
+    // another account is free
+    const c = connect('c')
+    await say(c, { t: 'join', code })
+    assert.equal(c.last.t, 'room')
+    pass(1)
+    await say(tabs[1]!, { t: 'join', code })
+    assert.equal(tabs[1]!.last.t, 'room')
+  })
+
+  test('slow wrong codes are fine', async () => {
+    const { connect, say, pass } = await open_room(['a'])
+    const b = connect('b')
+    for (let i = 0; i < 30; i += 1) {
+      await say(b, { t: 'join', code: 'ZZZZZ' })
+      assert.deepEqual(b.last, { t: 'no', why: 'code' })
+      pass(7000)
+    }
+  })
+
+  test('only a few tabs of one account, and one without a room is closed after a while', () => {
+    const { lobby, connect, pass } = open_lobby()
+    const tabs = Array.from({ length: MAX_SOCKETS }, () => connect('a'))
+    assert.equal(lobby.can_connect('a'), false)
+    assert.equal(lobby.can_connect('b'), true)
+    assert.equal(connect('a').close_code, 1013)
+    pass(EMPTY_ROOM_MS)
+    assert.ok(tabs.every((tab) => tab.close_code === CLOSE_IDLE))
+    assert.equal(lobby.can_connect('a'), true)
+  })
+
+  test('messages are checked for size and shape, a bad one closes only its sender', async () => {
+    const bad = [
+      '', 'x', '[]', 'null', '7', '{}', '{"t":"new","x":1}', '{"t":"join"}', '{"t":"join","code":7}',
+      '{"t":"hero","id":"dragon"}', '{"t":"hero","id":"__proto__"}', '{"t":"hero","id":"gold_fox","name":"King"}',
+      '{"t":"hero","id":"gold_fox","level":99}', '{"t":"ready"}', '{"t":"ready","on":1}', '{"t":"name","name":"King"}',
+      `{"t":"join","code":"${'A'.repeat(100)}"}`,
+    ]
+    for (const raw of bad) assert.equal(parse_message(raw), null, raw)
+
+    const { sockets, lobby, pass, say } = await open_room(['a', 'b', 'c'])
+    await lobby.message(sockets[1]!, bad[9]!)
+    assert.deepEqual(sockets.map((socket) => socket.close_code), [null, CLOSE_BAD_MESSAGE, null])
+    assert.deepEqual(sockets[0]!.room.seats.map(({ seat }) => seat), [1, 3])
+
+    // the same for the keys during the walk
+    for (const socket of [sockets[0]!, sockets[2]!]) await say(socket, { t: 'ready', on: true })
+    pass(3000)
+    await lobby.message(sockets[2]!, new Uint8Array(17))
+    assert.equal(sockets[2]!.close_code, 1009)
+    assert.equal(sockets[0]!.close_code, null)
+    assert.equal(sockets[0]!.room.seats.length, 1)
+  })
+
+  test('stopping closes everybody and lets nobody in', async () => {
+    const { sockets, lobby, connect } = await open_room(['a', 'b'])
+    const waiting = connect('c')
+    lobby.stop()
+    assert.deepEqual([...sockets, waiting].map((socket) => socket.close_code), [CLOSE_STOPPING, CLOSE_STOPPING, CLOSE_STOPPING])
+    assert.equal(lobby.can_connect('d'), false)
+  })
+})
