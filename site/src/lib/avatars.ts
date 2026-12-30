@@ -213,6 +213,42 @@ export const AVATAR_OPTIONS: readonly AvatarOption[] = [
   },
 ] as const
 
+const SKILL_TEXT = {
+  DASH: 'rushes through monsters and hits them',
+  RING: 'hits every monster around',
+  SHOT: 'flies straight through monsters',
+  GUARD: 'no damage for a moment',
+  HEAL: 'gives back some HP',
+  RAGE: 'hits harder and walks faster for a moment',
+  CHILL: 'slows the monsters around',
+} as const
+
+// name and kind of the V and the Z skill, the same as SKILLS in game/content.blood
+const HERO_SKILLS: Record<string, readonly (readonly [string, keyof typeof SKILL_TEXT])[]> = {
+  explorer: [['Lantern Flash', 'CHILL'], ['Second Wind', 'HEAL']],
+  moss_scout: [['Shadow Step', 'DASH'], ['Thorn Shot', 'SHOT']],
+  ember_blade: [['Ember Sweep', 'RING'], ['Blood Fire', 'RAGE']],
+  iron_delver: [['Iron Wall', 'GUARD'], ['Ground Slam', 'RING']],
+  lantern_sage: [['Violet Spark', 'SHOT'], ['Time Haze', 'CHILL']],
+  rose_blade: [['Rose Lunge', 'DASH'], ['Petal Storm', 'RING']],
+  dawn_patron: [['Dawn Light', 'HEAL'], ['Sun Halo', 'GUARD']],
+  pack_scout: [['Quick Bolt', 'SHOT'], ['Trail Snack', 'HEAL']],
+  spark_runner: [['Spark Dash', 'DASH'], ['Storm Rush', 'RAGE']],
+  forge_smith: [['Forge Smash', 'RING'], ['Molten Wave', 'SHOT']],
+  dusk_blade: [['Heavy Night', 'CHILL'], ['Moon Cut', 'DASH']],
+  gold_fox: [['Fox Fire', 'SHOT'], ['Golden Veil', 'GUARD']],
+  wind_rapier: [['Gale Thrust', 'DASH'], ['Cyclone', 'RING']],
+  gold_captain: [['Rally', 'RAGE'], ['Spear of Dawn', 'SHOT']],
+  green_archmage: [['Frost Ring', 'CHILL'], ['Star Fall', 'RING']],
+  axe_bulwark: [['Stone Skin', 'GUARD'], ['Axe Whirl', 'RING']],
+  twin_blades: [['Twin Fury', 'RAGE'], ['Cross Cut', 'DASH']],
+  giant_sword: [['Wide Cleave', 'RING'], ['Comet Leap', 'DASH']],
+}
+
+export function get_hero_skills(id: string) {
+  return (HERO_SKILLS[id] ?? []).map(([name, kind], i) => ({ name, key: i === 0 ? 'V' : 'Z, from level 4', text: SKILL_TEXT[kind] }))
+}
+
 export const VALID_AVATAR_IDS = new Set(AVATAR_OPTIONS.map((item) => item.id))
 
 export function get_avatar_option(id: string | null | undefined): AvatarOption {

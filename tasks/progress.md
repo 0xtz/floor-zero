@@ -30,6 +30,7 @@ special items, X and C keys).
 - [ ] 37c. New skill after a reload. Built, check: unlock a skill in the dungeon, reload, go home, and the sheet shows it as new
 - [ ] 37d. Hero sheet in a short window. Built, check: the list scrolls and Close stays visible
 - [ ] 37e. Hero skills, `006-hero-skills`. Built, check: V uses my hero's own skill, it fills up before I can use it again, Z comes at level 4, and another hero has other skills
+- [ ] 37f. Skills in the hero picker. Built, check: a click on a hero in Settings (game and home page) shows both skills of that hero
 - [ ] 38. (needs new paintings, and the audit decision was one town for now) Fire town and Ember Forge, then the other towns in docs/art_style.md
 - [ ] Later: login and saves online. Only then a web app framework (TanStack Start) and a database
 

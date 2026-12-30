@@ -584,6 +584,12 @@ const flush_microtasks = () => new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(ids(looks, /Look \{ art: "(\w+)"/g), in_menu, 'LOOKS in content.blood')
   assert.equal(Number(looks.match(/LOOK_COUNT: u32 = (\d+)/)[1]), in_menu.length)
   assert.deepEqual(ids(read('../../site/src/lib/avatars.ts'), /^    id: '(\w+)'/gm), in_menu, 'site/src/lib/avatars.ts')
+  // and the same skills
+  const skills = [...looks.matchAll(/Skill \{ name: "([^"]+)", kind: (\w+)/g)].map(([, name, kind]) => `${name} ${kind}`)
+  const on_site = read('../../site/src/lib/avatars.ts').split('const HERO_SKILLS')[1]
+  assert.equal(skills.length, in_menu.length * 2)
+  assert.deepEqual([...on_site.matchAll(/\['([^']+)', '([A-Z]+)'\]/g)].map(([, name, kind]) => `${name} ${kind}`), skills)
+  assert.deepEqual(ids(on_site, /^  (\w+): \[\[/gm), in_menu)
 }
 
 console.log('account.test.mjs: all checks passed')

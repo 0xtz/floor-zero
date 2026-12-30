@@ -3,7 +3,7 @@ import { Link, createFileRoute, redirect, useNavigate } from '@tanstack/react-ro
 import { SpriteSheet } from '../components/sprite_sheet'
 import { auth_client } from '../lib/auth-client'
 import { auth_only_middleware, fetch_is_authenticated } from '../lib/auth-middleware'
-import { AVATAR_OPTIONS, get_avatar_option } from '../lib/avatars'
+import { AVATAR_OPTIONS, get_avatar_option, get_hero_skills } from '../lib/avatars'
 
 export const Route = createFileRoute('/settings')({
   server: {
@@ -240,7 +240,11 @@ function SettingsPage() {
                 <div className="settings_about">
                   <h2>{hero.label}</h2>
                   <p>{hero.description}</p>
-                  <p className="auth_hint">Hero skills: coming later</p>
+                  {get_hero_skills(hero.id).map((skill) => (
+                    <p key={skill.name}>
+                      <strong>{skill.name}</strong> ({skill.key}): {skill.text}
+                    </p>
+                  ))}
                 </div>
                 <dl className="settings_stats">
                   {shown_stats.map((stat) => (

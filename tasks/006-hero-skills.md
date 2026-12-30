@@ -56,6 +56,3 @@ Damage is a percent of the hero's attack. First numbers, tune with the bots.
   town; no use in town; a hero switch or a reload does not skip a wait; bosses can be hit
 - Bots: every hero still beats floor 10, none does it more than about 2 levels earlier than the others
 - Works with keyboard and touch, and the effects are easy to tell apart
-
-## Later
-- Show the skills in the hero picker (game settings and site), after step 33h is committed

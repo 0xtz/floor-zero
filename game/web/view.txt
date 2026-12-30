@@ -2009,7 +2009,7 @@ priv fn skill_line(mut v: ui.View<Msg>, key: str, name: str, value: str, has_it:
     })
 }
 
-// what it does, for the hero sheet
+// what it does, for the hero sheet and the hero picker
 priv fn skill_text(k: Skill) -> str {
     let secs = if k.ms % 1000u32 == 0u32 { "${k.ms / 1000u32}s" } else { "${k.ms / 1000u32}.${k.ms % 1000u32 / 100u32}s" }
     match k.kind {
@@ -2743,15 +2743,21 @@ priv fn look_picture(s: Model, mut v: ui.View<Msg>, height: f32) {
     })
 }
 
-// his name, how the saving goes, and Save
-priv fn look_words(s: Model, mut v: ui.View<Msg>, is_wide: bool) {
+// his name, how the saving goes, his two skills, and Save
+priv fn look_words(s: Model, mut v: ui.View<Msg>, is_wide: bool, is_big: bool) {
     let align = if is_wide { ui.TextAlign.Center } else { ui.TextAlign.Left }
-    let name_style = shop_text(mut v, col_gold_light(), if is_wide { 18.0 } else { 13.0 }, ui.FACE_BOLD, align)
+    let name_style = shop_text(mut v, col_gold_light(), if is_big { 18.0 } else { 13.0 }, ui.FACE_BOLD, align)
     let hint_style = shop_text(mut v, col_muted(), if is_wide { 12.0 } else { 11.0 }, ui.FACE_MONO, align)
     let is_changed = s.picked_look != s.look
     let hint = if s.look_state == LOOK_SAVING { "Saving..." } else if s.look_state == LOOK_FAILED { "Could not save. Try again" } else if !s.has_account { "Sign in to change hero" } else if is_changed { "Not saved yet" } else if s.look_state == LOOK_SAVED { "Saved" } else { "Your hero" }
     v.text_box("look_name", LOOKS[s.picked_look.to_u64()].name, .Fill, .Fixed { pt: 22.0 }, name_style)
     v.text_box("look_hint", hint, .Fill, .Fixed { pt: 16.0 }, hint_style)
+    for slot in 0u64..2u64 {
+        let has_it = has_skill(s.hero_level, slot)
+        let skill = SKILLS[s.picked_look.to_u64()][slot]
+        let skill_style = shop_text(mut v, if has_it { col_text() } else { col_muted() }, 11.0, ui.FACE_MONO, align)
+        v.text_box("look_skill_${slot}", "${if has_it { SKILL_KEYS[slot] } else { "Lv${SECOND_SKILL_LEVEL}" }} ${skill.name} ${skill_text(skill)}", .Fill, .Fixed { pt: 16.0 }, skill_style)
+    }
     if s.has_account { pixel_button(mut v, "look_save", "Save hero", 140.0, is_changed && s.look_state != LOOK_SAVING, Msg.SaveLook) }
 }
 
@@ -2759,12 +2765,13 @@ priv fn look_preview(s: Model, mut v: ui.View<Msg>, height: f32, is_wide: bool) 
     if is_wide {
         v.col("look_preview", ui.Box { w: .Fixed { pt: height * LOOK_SHAPE }, gap: 8.0, align: ui.Align.Center }, |mut v| {
             look_picture(s, mut v, height)
-            look_words(s, mut v, true)
+            // the longest name needs this much room in big letters
+            look_words(s, mut v, true, height * LOOK_SHAPE >= 240.0)
         })
     } else {
         v.row("look_preview", ui.Box { w: .Fill, gap: 12.0, align: ui.Align.Center }, |mut v| {
             look_picture(s, mut v, height)
-            v.col("look_words", ui.Box { w: .Fill, gap: 8.0 }, |mut v| { look_words(s, mut v, false) })
+            v.col("look_words", ui.Box { w: .Fill, gap: 8.0 }, |mut v| { look_words(s, mut v, false, false) })
         })
     }
 }
@@ -2826,8 +2833,8 @@ priv const SETTINGS_PAD: f32 = 52.0
 priv const TABS_HEIGHT: f32 = 44.0
 priv const TABS_GAP: f32 = 12.0
 priv const COLUMN_GAP: f32 = 24.0
-// name, hint and Save under the big hero
-priv const LOOK_WORDS: f32 = 102.0
+// name, hint, two skills and Save under the big hero
+priv const LOOK_WORDS: f32 = 150.0
 priv const WIDE_PER_ROW: u32 = 5u32
 
 priv fn between(value: f32, low: f32, high: f32) -> f32 {
@@ -2864,7 +2871,7 @@ priv fn settings_panel(s: Model, mut v: ui.View<Msg>, inset_style: ui.StyleId, p
     let divider_style = v.style(ui.Style { bg: .Some(col_stone_line()) })
     let room = v.width() - 28.0
     let height = settings_height(room, v.height())
-    let small_look = between(v.height() - 520.0, 112.0, 150.0)
+    let small_look = between(v.height() - 520.0, 112.0, 140.0)
     let is_wide = height >= 360.0
     let width = if is_wide { wide_settings_width(height) } else if room < 520.0 { room } else { 520.0 }
     v.row("settings_wrap", ui.Box { w: .Fill, justify: ui.Justify.Center }, |mut v| {
