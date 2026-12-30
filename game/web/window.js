@@ -5,6 +5,8 @@ import {
 } from './abi.js'
 import { readRuns } from './render.js'
 import { formatTrap } from './trap.js'
+// before map.js: the party window must get the keys first
+import { create_party } from './party.js'
 import { update_stage } from './stage.js'
 import { update_map } from './map.js'
 import { update_icons } from './icons.js'
@@ -242,6 +244,7 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
     onFreshHero: () => applyWords(FRESH_SAVE),
     getLocalWords: () => loadedWords ?? readCurrentWords(),
   })
+  const party = create_party({ account: cloudSync, save: saveGame })
   showSettings()
   // image names: hero, town background, this floor's monster, the one from the floor above, this floor's map. borrows the save buffer, which is only used inside one call
   function readArt() {
@@ -252,6 +255,8 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
   // 25 + 8 monsters * 7 + 60 stones * 3 + 4 fighters * 13 props * 5 + 3 helpers * 8 = 545
   const TICK_CAP = 1024
   let tickPtr = 0
+  // same bit as in map.js
+  const IS_TOUCH = 32
   const map_game = {
     room() {
       const cap = 8192
@@ -267,12 +272,14 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
     map: () => readArt()[4],
     tick(dx, dy, held, ms) {
       tickPtr ||= guard(() => alloc(TICK_CAP * 4))
-      const wait = cloudSync.isWaiting()
+      ;[dx, dy] = party.at_gate(dx, dy, ms)
+      const wait = cloudSync.isWaiting() || party.is_open()
       const n = guard(() => e.read_surface_tick(
         handle,
         wait ? 0 : dx,
         wait ? 0 : dy,
-        wait ? 0 : held,
+        // a touch screen stays one, or its town buttons go away
+        wait ? held & IS_TOUCH : held,
         wait ? 0 : ms,
         tickPtr,
         TICK_CAP,
@@ -280,6 +287,7 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
       const state = [...new Float32Array(e.memory.buffer, tickPtr, n)]
       // dying: save now, not at the next step, so a reload does not dodge it
       if (!wait && state[13] > 0) saveGame()
+      party.see(state)
       return state
     },
     sync: () => onSync?.(),

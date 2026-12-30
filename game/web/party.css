@@ -1,0 +1,496 @@
+/* playing with friends: the window of party.js, and the walking view of room_view.js (also in room_test.html) */
+
+.party {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: none;
+  border: 0;
+  color: var(--color_text);
+  font: 14px/1.5 var(--font_body);
+}
+
+.party[open] {
+  display: grid;
+}
+
+.party::backdrop {
+  background: rgb(0 0 0 / 0.78);
+}
+
+.party [hidden] {
+  display: none;
+}
+
+.party_panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  width: min(100%, 420px);
+  margin: auto;
+  padding: 22px;
+  background: var(--color_panel);
+  border: 2px solid var(--color_copper);
+  box-shadow: 0 8px 0 rgb(8 13 15 / 0.55);
+}
+
+.party_panel.is_wide {
+  width: min(100%, 760px);
+}
+
+.party p {
+  margin: 0;
+}
+
+.party_title {
+  margin: 0;
+  color: var(--color_gold);
+  font: 700 22px/1.2 var(--font_display);
+}
+
+.party_text {
+  color: var(--color_muted);
+}
+
+.party_button {
+  display: grid;
+  place-items: center;
+  min-height: 48px;
+  padding: 8px 16px;
+  background: var(--color_panel);
+  border: 2px solid var(--color_rivet);
+  color: var(--color_text);
+  font: 700 14px var(--font_display);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.party_button:hover {
+  border-color: var(--color_gold);
+  color: var(--color_gold);
+}
+
+.party_button.is_primary {
+  background: var(--color_gold);
+  border-color: var(--color_gold);
+  color: var(--color_bg);
+}
+
+.party_button.is_primary:hover {
+  filter: brightness(1.06);
+}
+
+.party_button.is_quiet {
+  border-color: #354c4a;
+}
+
+.party :is(.party_button, input):focus-visible,
+.party_hero:has(:focus-visible) {
+  outline: 2px solid var(--color_text);
+  outline-offset: 2px;
+}
+
+.party_walk:focus {
+  outline: none;
+}
+
+.party_form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding-top: 14px;
+  border-top: 1px solid #354c4a;
+}
+
+.party_row {
+  display: flex;
+  gap: 10px;
+}
+
+.party_row > * {
+  flex: 1;
+  min-width: 0;
+}
+
+.party_form input {
+  min-height: 48px;
+  padding: 0 12px;
+  background: var(--color_inset);
+  border: 2px solid var(--color_copper);
+  color: var(--color_gold);
+  font: 700 22px var(--font_body);
+  letter-spacing: 0.25em;
+  text-transform: uppercase;
+}
+
+.party_form input[aria-invalid='true'] {
+  border-color: var(--color_error);
+}
+
+.party_message {
+  color: var(--color_error);
+}
+
+.party_message:empty {
+  display: none;
+}
+
+/* the room */
+
+.party_top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.party_code {
+  font-family: var(--font_body);
+  letter-spacing: 0.15em;
+  user-select: all;
+}
+
+.party_places {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.party_place {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 2px;
+  min-width: 0;
+  min-height: 176px;
+  padding: 10px 8px;
+  background: var(--color_inset);
+  border: 1px solid var(--color_copper);
+  font-size: 12px;
+  text-align: center;
+}
+
+.party_place.is_empty {
+  align-content: center;
+  border-style: dashed;
+  color: var(--color_muted);
+}
+
+.party_place.is_me {
+  border-color: var(--color_gold);
+}
+
+.party_picture {
+  display: block;
+  width: 64px;
+  height: 64px;
+  background-size: 400% auto;
+  image-rendering: pixelated;
+}
+
+.party_name {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--color_gold);
+  font-size: 14px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.party_label {
+  color: var(--color_muted);
+}
+
+.party_ready {
+  margin-top: 4px;
+  color: var(--color_muted);
+}
+
+.is_ready > .party_ready {
+  color: var(--color_hp);
+  font-weight: 700;
+}
+
+.party_heroes {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.party_heroes legend {
+  padding: 0 0 6px;
+  color: var(--color_muted);
+}
+
+.party_heroes > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+  gap: 6px;
+}
+
+.party_hero {
+  position: relative;
+  display: grid;
+  place-items: center;
+  background: var(--color_inset);
+  border: 2px solid #354c4a;
+  cursor: pointer;
+}
+
+.party_hero:hover {
+  border-color: var(--color_rivet);
+}
+
+.party_hero:has(:checked) {
+  background: #2b4241;
+  border-color: var(--color_gold);
+}
+
+/* the picture is the button, the radio still gets the keys */
+.party_hero input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.party_hero .party_picture {
+  width: 52px;
+  height: 52px;
+}
+
+.party_status {
+  min-height: 1.5em;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.party_status.is_counting {
+  color: var(--color_gold);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.05;
+}
+
+@media (max-width: 600px) {
+  .party {
+    padding: 8px;
+  }
+
+  .party_panel {
+    gap: 12px;
+    padding: 14px;
+  }
+
+  /* picture left, text right */
+  .party_places {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .party_place {
+    grid-template-columns: 56px 1fr auto;
+    justify-items: start;
+    column-gap: 10px;
+    min-height: 0;
+    padding: 6px 10px 6px 4px;
+    text-align: left;
+  }
+
+  .party_place.is_empty {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    padding: 6px;
+  }
+
+  .party_place .party_picture {
+    grid-row: 1 / 4;
+    width: 56px;
+    height: 56px;
+  }
+
+  .party_name {
+    -webkit-line-clamp: 1;
+  }
+
+  .party_label,
+  .party_numbers {
+    grid-column: 2;
+  }
+
+  .party_ready {
+    grid-area: 1 / 3 / 4 / 4;
+    align-self: center;
+    margin: 0;
+  }
+
+  .party_hero .party_picture {
+    width: 46px;
+    height: 46px;
+  }
+
+  .party_heroes > div {
+    grid-template-columns: repeat(6, 1fr);
+  }
+}
+
+/* walking together */
+
+.party.is_walking {
+  padding: 0;
+  overflow: hidden;
+}
+
+.party_walk {
+  position: relative;
+  overflow: hidden;
+  background: #000;
+  user-select: none;
+  touch-action: none;
+}
+
+.party_bar {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2000;
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  padding: 8px 14px;
+  background: rgb(26 39 39 / 0.9);
+  border-bottom: 2px solid var(--color_copper);
+}
+
+.party_bar .party_code {
+  color: var(--color_gold);
+  font-weight: 700;
+}
+
+.party_hint {
+  flex: 1;
+  color: var(--color_muted);
+  font-size: 12px;
+}
+
+.room_world {
+  --floor_6: linear-gradient(rgb(181 116 46 / 0.14), rgb(181 116 46 / 0.14)), url('./art/maps/deep_caves.webp');
+  position: absolute;
+  left: 0;
+  top: 0;
+  isolation: isolate;
+  width: 2016px;
+  height: 1344px;
+  transform-origin: 0 0;
+  background: var(--floor_6) 0 0 / 100% 100%;
+  image-rendering: pixelated;
+}
+
+.room_world > * {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+.room_arch {
+  z-index: 1250;
+  width: 100%;
+  height: 100%;
+  background: var(--floor_6) 0 0 / 100% 100%;
+  clip-path: path('M936 1210V1200A72 72 0 0 1 1080 1200V1210H1056V1200A48 48 0 0 0 960 1200V1210Z');
+}
+
+.room_world > .room_fire_glow {
+  left: 936px;
+  top: 600px;
+  width: 144px;
+  height: 144px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(255 170 70 / 0.35), rgb(255 120 40 / 0.08) 55%, transparent 72%);
+}
+
+.room_world > .room_fire {
+  left: 984px;
+  top: 642px;
+  z-index: 672;
+  width: 48px;
+  height: 54px;
+}
+
+.room_fire::before {
+  content: '';
+  position: absolute;
+  left: 6px;
+  bottom: 4px;
+  width: 36px;
+  height: 14px;
+  border-radius: 50%;
+  background: #4b3322;
+  box-shadow: 0 2px 0 #26180f;
+}
+
+.room_fire::after {
+  content: '';
+  position: absolute;
+  left: 12px;
+  bottom: 10px;
+  width: 24px;
+  height: 30px;
+  border-radius: 50% 50% 40% 40%;
+  background: radial-gradient(circle at 50% 70%, #fff3b0, #f59e3d 55%, #d6492a 88%, transparent);
+  animation: room_flicker 280ms steps(2) infinite;
+}
+
+@keyframes room_flicker {
+  to {
+    transform: scale(0.94, 1.07);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .room_fire::after {
+    animation: none;
+  }
+}
+
+.room_world > .room_shadow {
+  left: -22px;
+  top: -8px;
+  width: 44px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.45);
+}
+
+.room_tag {
+  max-width: 220px;
+  overflow: hidden;
+  padding: 2px 6px;
+  background: rgb(16 25 28 / 0.85);
+  border: 1px solid #7f6343;
+  color: #e8e0cf;
+  font-size: 12px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  unicode-bidi: isolate;
+}
+
+.room_tag.is_me {
+  border-color: #f3c45d;
+  color: #f3c45d;
+}

@@ -1,4 +1,4 @@
-// Test room for step 017: up to 4 players walk on floor 6 (safe floor).
+// Up to 4 players walk on floor 6 (safe floor): the test page of 017 and the party rooms of lobby.ts.
 // One compiled surface.wasm module is shared; each player owns one instance.
 
 // Indexes into the f32 array written by `read_surface_tick`
@@ -31,7 +31,7 @@ export const KEY_DOWN = 8
 const VALID_KEYS_MASK = KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN
 
 const SAVE_CAP = 128
-const TICK_CAP = 512
+const TICK_CAP = 1024
 
 // 13-word OLD_SAVE_WORDS layout accepted by `read_save` in game/floor_zero_ui.blood:
 // [version=1, level=0, hp=20, xp=0, trip_xp=0, in_town=0, floor=6, ...zeros]
@@ -57,7 +57,7 @@ interface SurfaceExports {
 }
 
 export interface RoomSocket {
-  send: (data: Uint8Array) => void
+  send: (data: Uint8Array | string) => void
   close: (code?: number, reason?: string) => void
 }
 
@@ -273,9 +273,10 @@ interface ConnectedPlayer {
   last_seen_ms: number
 }
 
-export class TestRoom {
+export class WalkRoom {
   private readonly module: WebAssembly.Module
   private readonly now_fn: () => number
+  private readonly stale_ms: number
   private readonly players = new Map<RoomSocket, ConnectedPlayer>()
   private readonly used_ids = new Set<number>()
   private timer: ReturnType<typeof setInterval> | null = null
@@ -283,9 +284,11 @@ export class TestRoom {
   private accumulator_ms = 0
   private tick_count = 0
 
-  constructor(module: WebAssembly.Module, now_fn: () => number = () => performance.now()) {
+  // stale_ms: how long a client may be silent. Infinity when the server's own pings watch the connection
+  constructor(module: WebAssembly.Module, now_fn: () => number = () => performance.now(), stale_ms = STALE_CLIENT_MS) {
     this.module = module
     this.now_fn = now_fn
+    this.stale_ms = stale_ms
     this.last_time_ms = now_fn()
   }
 
@@ -330,7 +333,14 @@ export class TestRoom {
     }
   }
 
-  private allocate_id(): number | null {
+  private allocate_id(wanted: number | undefined): number | null {
+    if (wanted !== undefined) {
+      if (this.used_ids.has(wanted)) {
+        return null
+      }
+      this.used_ids.add(wanted)
+      return wanted
+    }
     for (let id = 1; id <= MAX_PLAYERS; id += 1) {
       if (!this.used_ids.has(id)) {
         this.used_ids.add(id)
@@ -340,11 +350,11 @@ export class TestRoom {
     return null
   }
 
-  add_player(socket: RoomSocket): number | null {
+  add_player(socket: RoomSocket, wanted_id?: number): number | null {
     if (this.is_full()) {
       return null
     }
-    const id = this.allocate_id()
+    const id = this.allocate_id(wanted_id)
     if (id === null) {
       return null
     }
@@ -416,7 +426,7 @@ export class TestRoom {
   advance(now_ms: number): number {
     // drop silent clients so others see them leave within 5 seconds
     for (const [socket, player] of [...this.players.entries()]) {
-      if (now_ms - player.last_seen_ms >= STALE_CLIENT_MS) {
+      if (now_ms - player.last_seen_ms >= this.stale_ms) {
         this.remove_player(socket)
         try {
           socket.close(1000, 'Timed out')

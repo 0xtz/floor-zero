@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Floor Zero — Room Test</title>
+    <link rel="stylesheet" href="./party.css" />
     <style>
       :root {
         --bg: #10191c;
@@ -38,125 +39,6 @@
         inset: 0;
         overflow: hidden;
         background: #000;
-      }
-
-      #world {
-        position: absolute;
-        left: 0;
-        top: 0;
-        width: 2016px;
-        height: 1344px;
-        transform-origin: 0 0;
-        background-image:
-          linear-gradient(rgb(181 116 46 / 0.14), rgb(181 116 46 / 0.14)),
-          url('./art/maps/deep_caves.webp');
-        background-size: 100% 100%;
-        image-rendering: pixelated;
-      }
-
-      .arch_front {
-        position: absolute;
-        inset: 0;
-        background-image:
-          linear-gradient(rgb(181 116 46 / 0.14), rgb(181 116 46 / 0.14)),
-          url('./art/maps/deep_caves.webp');
-        background-size: 100% 100%;
-        clip-path: path('M936 1210V1200A72 72 0 0 1 1080 1200V1210H1056V1200A48 48 0 0 0 960 1200V1210Z');
-        z-index: 1250;
-        pointer-events: none;
-      }
-
-      .campfire_glow {
-        position: absolute;
-        left: 936px;
-        top: 600px;
-        width: 144px;
-        height: 144px;
-        border-radius: 50%;
-        background: radial-gradient(circle, rgb(255 170 70 / 0.35), rgb(255 120 40 / 0.08) 55%, transparent 72%);
-        pointer-events: none;
-      }
-
-      .campfire {
-        position: absolute;
-        left: 984px;
-        top: 642px;
-        width: 48px;
-        height: 54px;
-        z-index: 672;
-        pointer-events: none;
-      }
-
-      .campfire::before {
-        content: '';
-        position: absolute;
-        left: 6px;
-        bottom: 4px;
-        width: 36px;
-        height: 14px;
-        border-radius: 50%;
-        background: #4b3322;
-        box-shadow: 0 2px 0 #26180f;
-      }
-
-      .campfire::after {
-        content: '';
-        position: absolute;
-        left: 12px;
-        bottom: 10px;
-        width: 24px;
-        height: 30px;
-        border-radius: 50% 50% 40% 40%;
-        background: radial-gradient(circle at 50% 70%, #fff3b0, #f59e3d 55%, #d6492a 88%, transparent);
-        animation: flicker 280ms steps(2) infinite;
-      }
-
-      @keyframes flicker {
-        0% {
-          transform: scale(1, 1);
-        }
-        100% {
-          transform: scale(0.94, 1.07);
-        }
-      }
-
-      .hero_shadow {
-        position: absolute;
-        left: -22px;
-        top: -8px;
-        width: 44px;
-        height: 16px;
-        border-radius: 50%;
-        background: rgb(0 0 0 / 0.45);
-        pointer-events: none;
-      }
-
-      .hero_sprite {
-        position: absolute;
-        left: 0;
-        top: 0;
-        image-rendering: pixelated;
-        pointer-events: none;
-      }
-
-      .hero_tag {
-        position: absolute;
-        left: 0;
-        top: 0;
-        transform: translate(-50%, -100%);
-        padding: 2px 6px;
-        background: rgb(16 25 28 / 0.85);
-        border: 1px solid var(--copper);
-        color: var(--text);
-        font-size: 11px;
-        font-weight: 700;
-        white-space: nowrap;
-        pointer-events: none;
-      }
-
-      .hero_tag.is_me {
-        border-color: var(--gold);
-        color: var(--gold);
       }
 
       .hud {
@@ -210,11 +92,7 @@
   </head>
   <body>
     <div id="viewport">
-      <div id="world">
-        <div class="campfire_glow"></div>
-        <div class="campfire"></div>
-        <div class="arch_front"></div>
-      </div>
+      <div id="world"></div>
     </div>
 
     <aside class="hud" aria-label="Room status">

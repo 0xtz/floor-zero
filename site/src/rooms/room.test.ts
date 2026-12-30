@@ -19,7 +19,7 @@ import {
   SAFE_FLOOR,
   STALE_CLIENT_MS,
   STEP_MS,
-  TestRoom,
+  WalkRoom,
   compile_surface_wasm,
   decode_input,
   decode_state,
@@ -44,8 +44,8 @@ class MockSocket implements RoomSocket {
   close_code: number | undefined
   close_reason: string | undefined
 
-  send(data: Uint8Array): void {
-    this.sent.push(new Uint8Array(data))
+  send(data: Uint8Array | string): void {
+    if (typeof data !== 'string') this.sent.push(new Uint8Array(data))
   }
 
   close(code?: number, reason?: string): void {
@@ -264,7 +264,7 @@ function connect_client(port: number): Promise<WsClient> {
   })
 }
 
-describe('TestRoom unit rules', () => {
+describe('WalkRoom unit rules', () => {
   const wasm_module = compile_surface_wasm(new Uint8Array(fs.readFileSync(WASM_PATH)))
 
   test('decode_input accepts valid 8-byte binary input and rejects bad lengths/shapes', () => {
@@ -292,7 +292,7 @@ describe('TestRoom unit rules', () => {
 
   test('a player who walks into the south or north door is put back in the middle of floor 6', () => {
     let now = 0
-    const room = new TestRoom(wasm_module, () => now)
+    const room = new WalkRoom(wasm_module, () => now)
     const sock = new MockSocket()
     const id = room.add_player(sock)
     assert.equal(id, 1)
@@ -350,7 +350,7 @@ describe('TestRoom unit rules', () => {
 
   test('a late server makes up at most 5 steps', () => {
     let now = 0
-    const room = new TestRoom(wasm_module, () => now)
+    const room = new WalkRoom(wasm_module, () => now)
     const sock = new MockSocket()
     room.add_player(sock)
     room.handle_message(sock, encode_input(KEY_RIGHT, 1))
@@ -371,7 +371,7 @@ describe('TestRoom unit rules', () => {
 
   test('a silent client is removed within 5 seconds', () => {
     let now = 0
-    const room = new TestRoom(wasm_module, () => now)
+    const room = new WalkRoom(wasm_module, () => now)
     const active = new MockSocket()
     const silent = new MockSocket()
     room.add_player(active)
@@ -393,7 +393,7 @@ describe('TestRoom unit rules', () => {
 
   test('max 4 players enforced and invalid message closes only sender', () => {
     let now = 0
-    const room = new TestRoom(wasm_module, () => now)
+    const room = new WalkRoom(wasm_module, () => now)
     const sockets = Array.from({ length: MAX_PLAYERS }, () => new MockSocket())
     for (let i = 0; i < MAX_PLAYERS; i += 1) {
       assert.equal(room.add_player(sockets[i]!), i + 1)
