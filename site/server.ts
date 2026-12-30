@@ -550,6 +550,8 @@ async function close_pg_pool_if_open(): Promise<void> {
 
 // the whole program: listens, and stops cleanly when it is told to
 export async function run_server(options?: Parameters<typeof start_server>[0]): Promise<void> {
+  // read by /api/rooms: only this server has the party rooms
+  process.env.HAS_ROOMS = '1'
   const { server, stop } = await start_server(options)
   console.log(`listening on http://0.0.0.0:${server.port}`)
 

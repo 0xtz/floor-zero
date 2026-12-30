@@ -446,6 +446,13 @@ dialog.addEventListener('close', () => {
 
 // ---- the dungeon gate
 
+// without party rooms (Vercel, the dev server) nobody is asked at the gate
+let has_rooms = false
+fetch('/api/rooms')
+  .then(response => response.json())
+  .then(answer => { has_rooms = answer.has_rooms === true })
+  .catch(error => console.warn('party:rooms', error))
+
 const gate = { is_town: false, x: 0, y: 0, hero_x: 0, hero_y: 0, is_off: false, let_in_until: 0 }
 // on a touch screen nobody walks in, blood has a button there (enter_btn)
 let is_by_button = false
@@ -460,7 +467,7 @@ function let_in() {
 }
 
 function catch_gate_button(e) {
-  if (dialog.open || !gate.is_town || performance.now() < gate.let_in_until) return
+  if (!has_rooms || dialog.open || !gate.is_town || performance.now() < gate.let_in_until) return
   const button = find_gate_button()
   if (!button) return
   // blood draws the button, the real one lies unseen above it and lets taps through
@@ -498,7 +505,7 @@ export function create_party(options) {
     },
     // before each tick: gives back where he walks. just before blood would let him in, it asks first
     at_gate(dx, dy, ms) {
-      if (!gate.is_town || !gate.is_off || dialog.open) return [dx, dy]
+      if (!has_rooms || !gate.is_town || !gate.is_off || dialog.open) return [dx, dy]
       const x = gate.x - gate.hero_x
       const y = gate.y - gate.hero_y
       const to_gate = part => Math.abs(part) < 4 ? 0 : Math.sign(part)

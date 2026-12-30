@@ -269,6 +269,12 @@ function LoginPage() {
             ) : null}
           </div>
 
+          {is_signup ? (
+            <p className="auth_hint">
+              Remember your password: it cannot be reset yet. <Link to="/privacy">What we store</Link>
+            </p>
+          ) : null}
+
           {form_error ? (
             <div className="auth_notice" role="alert">
               <p className="auth_notice_title">Auth error</p>

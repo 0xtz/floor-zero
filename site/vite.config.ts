@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv } from 'vite'
 import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import viteReact from '@vitejs/plugin-react'
+import { nitro } from 'nitro/vite'
 
 export default defineConfig(({ mode }) => {
   // populate server process.env from site/.env without exposing secrets to client code
@@ -24,6 +25,11 @@ export default defineConfig(({ mode }) => {
       strictPort: true,
       allowedHosts: ngrok_hosts,
     },
-    plugins: [tanstackStart(), viteReact()],
+    plugins: [
+      tanstackStart(),
+      // only for Vercel (docs/online.md). everywhere else server.ts runs the site. fra1 is next to the database
+      process.env.VERCEL ? nitro({ preset: 'vercel', vercel: { functions: { regions: ['fra1'] } } }) : null,
+      viteReact(),
+    ],
   }
 })
