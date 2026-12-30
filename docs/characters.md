@@ -31,12 +31,12 @@ Box ticked = both sheets exist and are in `game/web/art/catalog.js`.
 - [x] `green_archmage` — **Elowen Thistle**: tall graceful elf woman, very long emerald-green hair, green eyes, pointed ears, ornate green and gold mage robes, tall wooden staff with a glowing crystal orb, swirling elemental magic circles
 - [x] `axe_bulwark` — **Dorn Stonebeard**: short stocky muscular dwarf man, thick braided orange-brown beard, heavy full-plate silver and brown armor, dual-wielding massive battleaxes, rugged tank stance
 - [x] `twin_blades` — **Vesh Ravenhart**: tall tanned athletic woman, long dark brown hair in a ponytail, dark eyes, blue and gold warrior outfit, twin curved machete-like blades, fierce aggressive combat stance
+- [x] `giant_sword` — **Vey Ravenhart**: tall tanned athletic woman, short dark brown hair, bright expressive eyes, yellow and brown warrior outfit, massive double-headed broadsword, energetic leaping pose
 
-## To make (9)
+## To make (8)
 Role in brackets is a first idea for play, not built.
 
 ### Heroes of the guild
-- [ ] `giant_sword` — **Vey Ravenhart** (sister, huge sword): tall tanned athletic woman, short dark brown hair, bright expressive eyes, yellow and brown warrior outfit, massive double-headed broadsword, energetic leaping pose
 - [ ] `ember_wolf` — **Garr Moonfang** (kicks, fire boots): tall lean wolf-man, spiky silver-grey hair, sharp yellow eyes, wolf ears and tail, dark leather jacket and metal greaves, flaming boots, ferocious kicking pose with fire trails
 - [ ] `wand_apprentice` — **Nimue Fernleaf** (young mage): petite young elf girl, shoulder-length golden hair, blue eyes, pointed ears, white and green mage tunic with a short cape, sleek wooden wand, glowing multi-colored magic orbs
 

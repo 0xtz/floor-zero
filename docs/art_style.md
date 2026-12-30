@@ -197,6 +197,7 @@ Keep `explorer` as the built-in default. For each new starter character, generat
 | `green_archmage` | Female | tall graceful elf woman, very long emerald-green hair, green eyes, pointed ears, ornate green and gold mage robes, tall wooden staff with a glowing crystal orb | #14261e #48a878 #386858 #e8c45a #b8e8d0 |
 | `axe_bulwark` | Male | short stocky muscular dwarf man, thick braided orange-brown beard, heavy full-plate silver and brown armor, dual-wielding massive battleaxes | #242126 #9898a8 #686878 #885848 #d47438 |
 | `twin_blades` | Female | tall tanned athletic woman, long dark brown hair in a ponytail, dark eyes, blue and gold warrior outfit, twin curved machete-like blades | #1e2434 #3276b8 #e8b848 #583838 #e8a878 |
+| `giant_sword` | Female | tall tanned athletic woman, short dark brown hair, bright expressive eyes, yellow and brown warrior outfit, massive steel broadsword | #2b2118 #d8a83c #784838 #f0b884 #b8c8d8 |
 
 Paste into the **hero, walking** prompt (`assets/heroes_map/<id>.jpg`) and replace the first line's outfit description with the row above; then attach the generated `<id>.jpg` when generating `<id>_1.jpg` with the **hero, attack, hurt and fall** prompt.
 

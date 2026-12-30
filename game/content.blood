@@ -37,8 +37,8 @@ struct Look {
     name: str
 }
 
-const LOOK_COUNT: u32 = 17u32
-const LOOKS: [Look; 17] = [
+const LOOK_COUNT: u32 = 18u32
+const LOOKS: [Look; 18] = [
     Look { art: "explorer", name: "Explorer" },
     Look { art: "moss_scout", name: "Moss Scout" },
     Look { art: "ember_blade", name: "Ember Blade" },
@@ -56,6 +56,7 @@ const LOOKS: [Look; 17] = [
     Look { art: "green_archmage", name: "Elowen Thistle" },
     Look { art: "axe_bulwark", name: "Dorn Stonebeard" },
     Look { art: "twin_blades", name: "Vesh Ravenhart" },
+    Look { art: "giant_sword", name: "Vey Ravenhart" },
 ]
 
 // monsters, each written once. any dungeon may use any of them

@@ -43,6 +43,8 @@ CELLS = {
     "heroes_map/spark_runner": 64,  # same as its attack sheet
     "heroes_map/axe_bulwark": 64,  # same as its attack sheet
 }
+# a sword tip drawn past its square: (row, column, x, n) drops n art pixels of width at x of that pose
+CUTS = {"heroes_map/giant_sword_1": [(2, 2, 55, 8), (3, 1, 0, 2)]}
 WEAK_GRID = 2  # a real grid scores 2.5 or more, no grid about 1
 
 
@@ -78,6 +80,11 @@ def build(src, out, rows, can_breathe):
     xs = ((np.arange(COLUMNS * cell) + 0.3) * size).astype(int)[:, None] + np.arange(4)
     blocks = img[ys[:, None, :, None], xs[None, :, None, :]]
     rgb = np.median(blocks.reshape(rows * cell, COLUMNS * cell, 16, 3), axis=2)
+    for row, col, at, n in CUTS.get(name, []):
+        band = rgb[row * cell : (row + 1) * cell]
+        left, end = col * cell, (col + 1) * cell
+        band[:, left + at : end] = band[:, left + at + n : end + n].copy()
+        band[:, end : end + n] = (255, 0, 255)  # the spilled tip in the next pose
     if out.parent.name == "items":  # purple glass and crystal stay, they have some green and magenta has none
         solid = (rgb[..., 1] > 50) | (np.minimum(rgb[..., 0], rgb[..., 2]) < 110)
     else:

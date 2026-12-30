@@ -22,6 +22,7 @@ export const AVATARS = {
   green_archmage: ['#14261e', '#48a878'],
   axe_bulwark: ['#242126', '#9898a8'],
   twin_blades: ['#1e2434', '#3276b8'],
+  giant_sword: ['#2b2118', '#d8a83c'],
 }
 
 const by_id = id => document.getElementById(id)

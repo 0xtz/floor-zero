@@ -81,6 +81,18 @@ export default {
       "feet": 63,
       "rows": 4
     },
+    "giant_sword": {
+      "file": "heroes_map/giant_sword.png",
+      "cell": 64,
+      "feet": 58,
+      "rows": 3
+    },
+    "giant_sword_1": {
+      "file": "heroes_map/giant_sword_1.png",
+      "cell": 64,
+      "feet": 58,
+      "rows": 4
+    },
     "gold_captain": {
       "file": "heroes_map/gold_captain.png",
       "cell": 64,

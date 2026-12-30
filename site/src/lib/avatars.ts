@@ -200,6 +200,17 @@ export const AVATAR_OPTIONS: readonly AvatarOption[] = [
     glyph: 'V',
     sprite_src: '/game/art/heroes_map/twin_blades.png',
   },
+  {
+    id: 'giant_sword',
+    label: 'Vey Ravenhart',
+    description: 'Short dark brown hair, yellow and brown warrior gear, and a massive steel broadsword slung across her back.',
+    gender: 'female',
+    bg: '#2b2118',
+    border: '#d8a83c',
+    accent: '#f0b884',
+    glyph: 'V',
+    sprite_src: '/game/art/heroes_map/giant_sword.png',
+  },
 ] as const
 
 export const VALID_AVATAR_IDS = new Set(AVATAR_OPTIONS.map((item) => item.id))
