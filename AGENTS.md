@@ -6,8 +6,9 @@ Run `blood check` and `blood test` after edits (both auto-sync disk).
 
 ## Goal
 A small browser RPG where a level 0 hero gets stronger by going
-deeper into a dungeon. Done = I can play from level 0, beat the
-boss on floor 10, and it feels like my choices shaped my skills.
+deeper into a dungeon, alone, with hired helpers or with friends.
+Done = I can play from level 0, beat the boss on floor 10, and it
+feels like my choices shaped my skills.
 
 ## Core loop
 Town -> dungeon -> fight -> XP and magic stones -> sell at the Guild
@@ -24,6 +25,11 @@ Town -> dungeon -> fight -> XP and magic stones -> sell at the Guild
   - Run away often -> Quick Feet
 - Death = back to town, keep level, keep gold and gear,
   lose this trip's XP and magic stones
+- Helpers: hired at the Guild for one hunt, at most 3. They make it
+  easier but never win alone. Bots check this
+- Party: 2 to 4 friends with a room code. The server runs the dungeon,
+  browsers only send keys. At most 4 fighters, helpers included
+- In a party a fallen friend can be helped up. Too late = the normal death
 
 ## Tech
 - Blood compiled to WebAssembly, minimal JS/HTML
@@ -32,9 +38,15 @@ Town -> dungeon -> fight -> XP and magic stones -> sell at the Guild
 - Sounds and music are made in code (game/web/sound.js), no audio files
 - Home page in site/ (TanStack Start), Play opens the game from game/web
 - `./run.sh build` builds the game, `./run.sh serve` starts home page and game on http://localhost:8080
+- One server program (Bun) for site, game, saves and party rooms
+- Party rooms run the same surface.wasm on the server. No second copy of the rules
+- Save words are only added at the end. A new length goes into read_save and
+  api/stats.ts in the same change
+- Database changes only add. Never drop or rename in the release that stops using something
 
 ## Not now
-Multiplayer, full inventory (bag), story
+Public rooms with strangers, chat, fighting each other, trading,
+full inventory (bag), story
 
 ## Working rules
 - Do only the current step, then stop so I can test it

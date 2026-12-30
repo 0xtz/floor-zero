@@ -170,6 +170,61 @@ Row 2: [4 ITEMS]
 Crisp square pixels, dark outline, no blur, no anti-aliasing. Flat solid magenta background #FF00FF, no magenta on the items. No shadow, no text, no grid lines, no borders.
 ```
 
+## Pictures for steps 007 to 025
+Helpers and friends use the hero pictures we have. Only one new picture is needed.
+
+### Needed for step 015: badges
+Attach `assets/items/shop_2.jpg`. Save as `assets/items/badges.jpg`. Shown small, so big and simple shapes.
+```text
+Same pixel art style, pixel size and outline as the attached icons. 8 badge icons, 4 columns x 2 rows of equal square cells, wide 2:1 image. One icon centered in each cell, same size, about 70% of the cell. Big simple shapes that are still clear at 24 pixels.
+Row 1: a round iron shield with a copper rim, a short wooden staff with a glowing violet crystal, a small green healing flask with a white leaf on it, a brown leather boot with a small green feather
+Row 2: a rolled parchment contract with a red wax seal, a round copper guild medal with a plain star, a curved war horn made of bone with copper rings, two small crossed banners in teal and gold
+Main colors: #10191c #354c4a #7f6343 #c99658 #f3c45d #62d18c #e8e0cf, violet #7e63a3.
+Crisp square pixels, dark outline, no blur, no anti-aliasing. Flat solid magenta background #FF00FF, no magenta on the icons. No shadow, no text, no letters, no numbers, no grid lines, no borders.
+```
+
+### Only when the idea is chosen (tasks/ideas.md)
+
+Biting chest. Attach `assets/monsters/cave_slime.jpeg`. Save as `assets/monsters/biting_chest.jpg`.
+```text
+Pixel art sprite sheet of one game monster: a living treasure chest, dark old wood with copper bands, a wide mouth with short uneven stone teeth under the lid, one amber eye in the lock, four short root-like legs. Same style and pixel size as the attached monster. Side view, facing left. Exactly 4 columns and 4 rows, equal square cells, image size 1664x1664, same foot position in every cell.
+Row 1: idle, 4 clearly different poses, in the first one it is closed and looks like a normal chest. Row 2: attack, jumping and biting to the left. Row 3: getting hurt. Row 4: defeated, falling apart into planks and a few gold coins.
+Main colors: #3a2a1c #7f6343 #c99658 #f3c45d #e8e0cf, with bright readable edges so it stands out on a dark floor.
+Flat solid magenta #FF00FF background, no magenta on the monster. No text, grid lines, shadows or scenery.
+```
+
+Traveling trader. Attach `assets/heroes_map/explorer.jpg`. Save as `assets/heroes_map/lamp_trader.jpg`. No second sheet: he never fights.
+```text
+Pixel art sprite sheet for a top-down 2.5D game, same style, pixel size and camera angle as the attached hero, but a different person: an old traveling trader, short and round, long grey braided beard, patched dark green coat, wide flat straw hat, a tall wooden backpack frame full of small lamps, pots and rolled cloth. No weapon, empty hands. Camera looks down at an angle: we see the top of the hat and the full body.
+Exactly 4 columns and 3 rows, equal square cells, image size 1664x1248, one full-body pose per cell, same size and same foot position in every cell.
+Row 1: walking down, toward the camera. Row 2: walking up, away from the camera. Row 3: walking right.
+In each row: standing, left foot forward, standing, right foot forward.
+Main colors: #1a2d26 #3c8c5e #7f6343 #c99658 #f3c45d #e8e0cf.
+Flat solid magenta #FF00FF background. No text, grid lines, shadows or scenery.
+```
+
+Gear from monster parts. Attach `assets/items/shop_2.jpg`. Save as `assets/items/parts.jpg`.
+```text
+Same pixel art style, pixel size and outline as the attached icons. 8 item icons, 4 columns x 2 rows of equal square cells, wide 2:1 image. One item centered in each cell, same size, about 70% of the cell.
+Row 1: a curved yellow monster fang, a blue crystal beetle shell plate, a tuft of silver fur tied with string, a small dark glass drop with violet smoke inside
+Row 2: a sword with a blade carved from a big fang and a leather grip, a breastplate made of blue crystal beetle shells, a pair of boots with silver fur, a dark ring with a violet stone
+Crisp square pixels, dark outline, no blur, no anti-aliasing. Flat solid magenta background #FF00FF, no magenta on the items. No shadow, no text, no grid lines, no borders.
+```
+
+Pet, three ages in one sheet. Attach `assets/heroes_map/explorer.jpg`. Save as `assets/heroes_map/ember_newt.jpg`. The import needs a new row count (9).
+```text
+Pixel art sprite sheet of one small friendly pet for a top-down 2.5D game, same style, pixel size and camera angle as the attached hero: a round little cave newt with teal skin, big amber eyes, a glowing orange tail tip and tiny leaf-shaped gills. Three ages of the same animal.
+Exactly 4 columns and 9 rows, equal square cells, one full-body pose per cell, same foot position in every cell.
+Rows 1 to 3: baby, very small and round, about 30% of the cell height. Row 1 walking down toward the camera, row 2 walking up seen from behind, row 3 walking right.
+Rows 4 to 6: young, longer body, about 40% of the cell height, same three directions.
+Rows 7 to 9: grown, strong legs, small crest on the head, brighter tail, about 50% of the cell height, same three directions.
+In each row: standing, left feet forward, standing, right feet forward.
+Main colors: #1a2727 #3f7f86 #62d18c #f39c5d #f3c45d #e8e0cf.
+Flat solid magenta #FF00FF background, no magenta on the animal. No text, grid lines, shadows or scenery.
+```
+
+Titles, records, monster rush, quest board, Guild rank and secret rooms need no picture: text, code effects and `badges.jpg` are enough.
+
 ## Before saving a picture
 - Rooms: both arches in the same place as in `deep_caves`, the middle open, floor and wall easy to tell apart
 - Sheets: right number of rows, all poses inside their cells, nothing cut off
