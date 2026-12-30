@@ -1,7 +1,7 @@
 # 026 - Walk into the Guild
 
 The user's idea (2026-12-30): enter the Guild like a house, not press X and read a list.
-**Order: after 014, before 015.** Then 015 puts the helpers for hire into this room.
+**Order: now, before 014 and 015** (the user wants it first, the pictures are there). Then 015 puts the helpers for hire into this room.
 
 ## Goal
 I walk through the door of the Guild Hall and stand in a real room, with a mascot who greets me.

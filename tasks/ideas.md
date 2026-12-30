@@ -19,8 +19,8 @@ Every step has its own file. Shared decisions and what can be built at the same 
 5. `011-many-fighters`: the dungeon can hold 4 fighters, nothing to see yet
 6. `012-helper-follows`: a helper walks with me
 7. `013-shield-and-scout`: two roles fight
+   `026-guild-hall`: walk into the Guild like a house, Mumble greets me. In 015 the helpers for hire stand in it
 8. `014-mage-and-healer`: the other two
-   `026-guild-hall` comes before the next one: walk into the Guild like a house, with a mascot (needs two pictures)
 9. `015-guild-hire`: random helpers, ranks F to S, gold
 10. `016-helper-balance`: bots check that they never win alone
 

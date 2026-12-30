@@ -66,6 +66,9 @@ special items, X and C keys).
   - Depends on: `012`
   - Update: Built and merged, not online yet, waits for the user's test. `?helper=iron_delver,moss_scout&helper_level=3`
   - Validation: Game without a helper equal in 800,000 steps, 114 Blood tests, 2,000 walks with fighting helpers, checked again by the parent. For 016: the shield takes 98% of the attacks
+- [~] `026-guild-hall` - I walk into the Guild like a house, Mumble greets me
+  - Owner: `Claude Opus 5.6, medium`
+  - Depends on: `013` merged
 - [~] `018-party-room` - Friends join with a code, choose heroes, press Ready
   - Owner: `Claude Opus 5.6, medium`
   - Depends on: `017`
