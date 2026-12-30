@@ -29,3 +29,18 @@ The smallest test of playing together: two browsers see each other walk. It also
 - One closes: the other sees them go within 5 seconds
 - With 150 ms of extra lag in the browser's tools the other one still walks smoothly
 - Written down here: ping, biggest gap, memory and CPU of the server, traffic for each player
+
+## Measurements (2026-12-30, local machine, 30 s each)
+
+Idle server RSS with `surface.wasm` compiled once: **63.5 MB**.
+
+| Load (30 s) | Ping (median / p95 / max) | Biggest gap | Server RSS (end / peak) | Server CPU | Traffic per player (down + up) |
+|---|---|---|---|---|---|
+| 2 players | 22.2 / 48.4 / 50.5 ms | 53.7 ms | 61.0 / 61.1 MB | 1.73% | 714 + 8 = 722 B/s |
+| 4 players | 23.6 / 49.2 / 50.1 ms | 55.0 ms | 63.4 / 65.6 MB | 1.60% | 1353 + 8 = 1361 B/s |
+
+With 150 ms of added lag in headless Chrome (`?lag=150`): ping 203.8 ms, biggest gap 57.1 ms, biggest step between two drawn frames for the other hero **1.94 px** (smooth, no jumps).
+
+## Progress log
+- 2026-12-30: Implemented `site/src/rooms/room.ts`, `site/src/rooms/room.test.ts`, `/ws/room-test` in `site/server.ts` (gated by `ROOM_TEST=1` with same-origin check), and `/game/room_test.html` + `/game/room_test.js`. Verified with unit/integration tests (19/19 pass), `tsc --noEmit`, two headless Chrome tabs walking together, 150 ms added lag check, and 30 s measurements for 2 and 4 players.
+- Still open: manual test on phone + computer, and test on the real online server (waiting for step 009).
