@@ -133,6 +133,9 @@ pub struct Status {
     has_quick_feet: bool = false
 }
 
+// my place in Dungeon.fighters
+priv const ME: u64 = 0u64
+
 priv const TOAST_MS: u32 = 3400u32
 priv const TITLE_MS: u32 = 2000u32
 
@@ -155,7 +158,7 @@ priv fn has_skill(level: u32, slot: u64) -> bool { slot == 0u64 || level >= SECO
 // how far a skill is on its way to ready, 0 to 1. another hero's skill may have a shorter wait than what is left
 priv fn ready_part(s: Model, slot: u64) -> f32 {
     let wait = skill_of(s, slot).wait_ms
-    let left = s.dungeon.skill_ms[slot]
+    let left = s.dungeon.fighters[ME].skill_ms[slot]
     if left >= wait { 0.0 } else { 1.0 - left.to_f32() / wait.to_f32() }
 }
 
@@ -204,7 +207,7 @@ priv fn trip_text(s: Model) -> str {
 }
 
 priv fn reset_town_spawn(mut s: Model) {
-    end_skills(mut s.dungeon)
+    end_skills(mut s.dungeon.fighters[ME])
     s.town_hero = Walker { x: TOWN_SPAWN_X, y: TOWN_SPAWN_Y, facing: FACE_DOWN }
     s.town_jump_ms = 0u32
     s.is_off_gate = false
@@ -329,17 +332,17 @@ priv fn take_hit(mut s: Model, strength: u32) {
         s.trip_stones_value = 0u32
         s.trip_fangs = 0u32
         s.trip_fangs_value = 0u32
-        s.dungeon.fall_ms = 1u32
-        end_skills(mut s.dungeon)
+        s.dungeon.fighters[ME].fall_ms = 1u32
+        end_skills(mut s.dungeon.fighters[ME])
     }
 }
 
 // the dying hero lies there for a moment, then wakes in town. the monsters go on, but hit nobody
 priv fn fall(mut s: Model, ms: u32) {
     let _ = move_foes(mut s.dungeon, dungeon_room(s.floor), s.floor, ms)
-    let _ = move_props(mut s.dungeon, dungeon_room(s.floor), s.floor, s.hero_attack, ms)
-    s.dungeon.fall_ms += ms
-    if s.dungeon.fall_ms < FALL_MS { return }
+    let _ = move_props(mut s.dungeon, dungeon_room(s.floor), s.floor, [s.hero_attack; 4], ms)
+    s.dungeon.fighters[ME].fall_ms += ms
+    if s.dungeon.fighters[ME].fall_ms < FALL_MS { return }
     s.hero_hp = s.hero_max_hp
     s.in_town = true
     reset_town_spawn(mut s)
@@ -458,7 +461,7 @@ priv fn read_settings(mut s: Model, data: [u32]) -> bool {
         s.picked_look = data[0]
         // the account just answered: until now a loaded wait was the one of the default hero
         if data[2] != 0u32 && !s.has_account {
-            for slot in 0u64..2u64 { if s.dungeon.skill_ms[slot] > 0u32 { s.dungeon.skill_ms[slot] = WHOLE_WAIT } }
+            for slot in 0u64..2u64 { if s.dungeon.fighters[ME].skill_ms[slot] > 0u32 { s.dungeon.fighters[ME].skill_ms[slot] = WHOLE_WAIT } }
         }
     }
     s.look_state = data[1]
@@ -651,7 +654,7 @@ priv fn enter_floor_now(mut s: Model) {
     s.show_victory = false
     s.is_at_guild = false
     enter_floor(mut s.dungeon)
-    s.dungeon.sight = if s.items[LANTERN] > 0u32 { LANTERN_SIGHT } else { SIGHT }
+    s.dungeon.fighters[ME].sight = if s.items[LANTERN] > 0u32 { LANTERN_SIGHT } else { SIGHT }
     let is_safe = s.floor == DEEP_CAVES_SAFE
     if is_safe {
         // no chest, and nothing to clear: being here is enough
@@ -720,20 +723,20 @@ priv fn go_town(mut s: Model) {
 priv fn hero_speed_px(s: Model) -> f32 {
     let speed = (160.0 + s.hero_speed.to_f32() * 5.0) * PACE
     let running = if has_quick_feet(s) { speed * 1.2 } else { speed }
-    if s.dungeon.rage_ms > 0u32 { running * 1.2 } else { running }
+    if s.dungeon.fighters[ME].rage_ms > 0u32 { running * 1.2 } else { running }
 }
 
 // his attack now, a RAGE counts for everything he does
-priv fn attack_now(s: Model) -> u32 { part_of(s.hero_attack, 100u32 + s.dungeon.rage) }
+priv fn attack_now(s: Model) -> u32 { part_of(s.hero_attack, 100u32 + s.dungeon.fighters[ME].rage) }
 
 // the waits also go on in town, or loading a save there would shorten them
 priv fn pass_waits(mut s: Model, ms: u32) {
     if ms == 0u32 { return }
     for slot in 0u64..2u64 {
-        let old = s.dungeon.skill_ms[slot]
+        let old = s.dungeon.fighters[ME].skill_ms[slot]
         if old == 0u32 { continue }
         let old_part = ready_part(s, slot)
-        s.dungeon.skill_ms[slot] = if old == WHOLE_WAIT { skill_of(s, slot).wait_ms } else { less(old, ms) }
+        s.dungeon.fighters[ME].skill_ms[slot] = if old == WHOLE_WAIT { skill_of(s, slot).wait_ms } else { less(old, ms) }
         // the hotbar fills in steps, drawing it every frame would be a waste
         let part = ready_part(s, slot)
         if !s.in_town && (old_part * FILL_STEPS).to_u32() != (part * FILL_STEPS).to_u32() { s.ui_rev += 1u32 }
@@ -743,28 +746,28 @@ priv fn pass_waits(mut s: Model, ms: u32) {
 // V or Z. dx and dy are the way he walks, standing still he aims where he looks
 priv fn use_skill(mut s: Model, slot: u64, dx: i32, dy: i32) {
     if s.in_town || s.hero_hp == 0u32 || s.is_paused || s.show_stats || s.show_settings || s.show_victory { return }
-    if !has_skill(s.hero_level, slot) || s.dungeon.skill_ms[slot] > 0u32 || s.dungeon.dash > 0.0 { return }
+    if !has_skill(s.hero_level, slot) || s.dungeon.fighters[ME].skill_ms[slot] > 0u32 || s.dungeon.fighters[ME].dash > 0.0 { return }
     let skill = skill_of(s, slot)
     if skill.kind == HEAL {
         if s.hero_hp >= s.hero_max_hp { return }
         let hp = s.hero_hp + part_of(s.hero_max_hp, skill.power)
         s.hero_hp = if hp > s.hero_max_hp { s.hero_max_hp } else { hp }
     }
-    let facing = s.dungeon.hero.facing
+    let facing = s.dungeon.fighters[ME].hero.facing
     let way_x = if dx != 0 { dx.to_f32() } else if dy != 0 { 0.0 } else if facing == FACE_RIGHT { 1.0 } else if facing == FACE_LEFT { -1.0 } else { 0.0 }
     let way_y = if dy != 0 { dy.to_f32() } else if dx != 0 { 0.0 } else if facing == FACE_DOWN { 1.0 } else if facing == FACE_UP { -1.0 } else { 0.0 }
     let long = if way_x != 0.0 && way_y != 0.0 { 0.7071 } else { 1.0 }
     let attack = attack_now(s)
-    s.dungeon.skill_ms[slot] = skill.wait_ms
+    s.dungeon.fighters[ME].skill_ms[slot] = skill.wait_ms
     s.ui_rev += 1u32
-    let won = cast(mut s.dungeon, slot, skill, way_x * long, way_y * long, attack, dungeon_room(s.floor), s.floor)
+    let won = cast(mut s.dungeon, ME, slot, skill, way_x * long, way_y * long, attack, dungeon_room(s.floor), s.floor)
     reward(mut s, won)
 }
 
 priv fn swing_at_foes(mut s: Model, is_power: bool) {
     let damage = if is_power { attack_now(s) * 2u32 } else { attack_now(s) }
-    let won = swing(mut s.dungeon, dungeon_room(s.floor), s.floor, damage, is_power)
-    if is_power { s.dungeon.power_ms = power_wait(s) }
+    let won = swing(mut s.dungeon, ME, dungeon_room(s.floor), s.floor, damage, is_power)
+    if is_power { s.dungeon.fighters[ME].power_ms = power_wait(s) }
     reward(mut s, won)
 }
 
@@ -799,7 +802,7 @@ priv fn reward(mut s: Model, won: Kills) {
 }
 
 priv fn pick_up(mut s: Model) {
-    let found = pick_up_stones(mut s.dungeon, s.floor)
+    let found = pick_up_stones(mut s.dungeon, ME, s.floor)
     if found.count == 0u32 { return }
     s.trip_stones += found.count - found.fangs
     s.trip_stones_value += found.value
@@ -825,10 +828,10 @@ priv fn use_chest(mut s: Model) {
     for i in 0u64..s.dungeon.props.len() {
         let chest = s.dungeon.props[i]
         if chest.kind != PROP_CHEST { continue }
-        let far = distance(s.dungeon.hero, chest.at)
-        if far > CHEST_AWAY { s.dungeon.is_at_chest = false }
-        if far >= CHEST_REACH || s.dungeon.is_at_chest { return }
-        s.dungeon.is_at_chest = true
+        let far = distance(s.dungeon.fighters[ME].hero, chest.at)
+        if far > CHEST_AWAY { s.dungeon.fighters[ME].is_at_chest = false }
+        if far >= CHEST_REACH || s.dungeon.fighters[ME].is_at_chest { return }
+        s.dungeon.fighters[ME].is_at_chest = true
         s.toast_ms = TOAST_MS
         s.ui_rev += 1u32
         if s.items[GOLDEN_KEY] == 0u32 {
@@ -966,62 +969,63 @@ priv fn tick(mut s: Model, dx: i32, dy: i32, held: u32, real_ms: u32) {
         return
     }
     let room = dungeon_room(s.floor)
-    s.dungeon.swing_ms = less(s.dungeon.swing_ms, ms)
-    s.dungeon.power_ms = less(s.dungeon.power_ms, ms)
-    s.dungeon.jump_ms = less(s.dungeon.jump_ms, ms)
-    s.dungeon.safe_ms = less(s.dungeon.safe_ms, ms)
-    s.dungeon.bolt_ms = less(s.dungeon.bolt_ms, ms)
-    if held & TAPS_BLUE_POTION != 0u32 && s.items[BLUE_POTION] > 0u32 && has_power_strike(s) && s.dungeon.power_ms > 0u32 {
+    s.dungeon.fighters[ME].swing_ms = less(s.dungeon.fighters[ME].swing_ms, ms)
+    s.dungeon.fighters[ME].power_ms = less(s.dungeon.fighters[ME].power_ms, ms)
+    s.dungeon.fighters[ME].jump_ms = less(s.dungeon.fighters[ME].jump_ms, ms)
+    s.dungeon.fighters[ME].safe_ms = less(s.dungeon.fighters[ME].safe_ms, ms)
+    s.dungeon.fighters[ME].bolt_ms = less(s.dungeon.fighters[ME].bolt_ms, ms)
+    if held & TAPS_BLUE_POTION != 0u32 && s.items[BLUE_POTION] > 0u32 && has_power_strike(s) && s.dungeon.fighters[ME].power_ms > 0u32 {
         s.items[BLUE_POTION] -= 1u32
-        s.dungeon.power_ms = 0u32
+        s.dungeon.fighters[ME].power_ms = 0u32
         s.ui_rev += 1u32
     }
-    s.dungeon.guard_ms = less(s.dungeon.guard_ms, ms)
-    s.dungeon.rage_ms = less(s.dungeon.rage_ms, ms)
-    if s.dungeon.rage_ms == 0u32 { s.dungeon.rage = 0u32 }
+    s.dungeon.fighters[ME].guard_ms = less(s.dungeon.fighters[ME].guard_ms, ms)
+    s.dungeon.fighters[ME].rage_ms = less(s.dungeon.fighters[ME].rage_ms, ms)
+    if s.dungeon.fighters[ME].rage_ms == 0u32 { s.dungeon.fighters[ME].rage = 0u32 }
     if held & HOLDS_SKILL != 0u32 { use_skill(mut s, 0u64, dx, dy) }
     if held & HOLDS_SECOND_SKILL != 0u32 { use_skill(mut s, 1u64, dx, dy) }
-    if s.dungeon.dash > 0.0 {
-        let won = rush(mut s.dungeon, room, s.floor, ms)
+    if s.dungeon.fighters[ME].dash > 0.0 {
+        let won = rush(mut s.dungeon, ME, room, s.floor, ms)
         reward(mut s, won)
     } else {
-        walk(mut s.dungeon.hero, room, dx, dy, hero_speed_px(s) * ms.to_f32() / 1000.0)
+        walk(mut s.dungeon.fighters[ME].hero, room, dx, dy, hero_speed_px(s) * ms.to_f32() / 1000.0)
     }
     if s.show_victory { return }
-    if held & HOLDS_JUMP != 0u32 && s.dungeon.jump_ms == 0u32 { s.dungeon.jump_ms = JUMP_WAIT_MS }
-    if s.dungeon.swing_ms == 0u32 {
-        let is_power = held & HOLDS_POWER != 0u32 && has_power_strike(s) && s.dungeon.power_ms == 0u32
+    if held & HOLDS_JUMP != 0u32 && s.dungeon.fighters[ME].jump_ms == 0u32 { s.dungeon.fighters[ME].jump_ms = JUMP_WAIT_MS }
+    if s.dungeon.fighters[ME].swing_ms == 0u32 {
+        let is_power = held & HOLDS_POWER != 0u32 && has_power_strike(s) && s.dungeon.fighters[ME].power_ms == 0u32
         if is_power || held & HOLDS_SWING != 0u32 {
             swing_at_foes(mut s, is_power)
             if s.show_victory { return }
         }
     }
-    let hero = s.dungeon.hero
+    let hero = s.dungeon.fighters[ME].hero
     if held & TAPS_BOMB != 0u32 && s.items[BOMB] > 0u32 {
         s.items[BOMB] -= 1u32
-        s.dungeon.props.push(Prop { kind: PROP_BOMB, at: hero, ms: BOMB_MS })
+        s.dungeon.props.push(Prop { kind: PROP_BOMB, at: hero, owner: ME, ms: BOMB_MS })
         s.ui_rev += 1u32
     }
-    if held & HOLDS_BOLT != 0u32 && s.items[SPELL_BOOK] > 0u32 && s.dungeon.bolt_ms == 0u32 {
-        s.dungeon.bolt_ms = BOLT_WAIT_MS
-        s.dungeon.props.push(Prop { kind: PROP_BOLT, at: hero })
+    if held & HOLDS_BOLT != 0u32 && s.items[SPELL_BOOK] > 0u32 && s.dungeon.fighters[ME].bolt_ms == 0u32 {
+        s.dungeon.fighters[ME].bolt_ms = BOLT_WAIT_MS
+        s.dungeon.props.push(Prop { kind: PROP_BOLT, at: hero, owner: ME })
         s.ui_rev += 1u32
     }
     if s.floor == DEEP_CAVES_SAFE { rest_at_fire(mut s, distance(hero, Walker { x: CAMP_X, y: CAMP_Y }), 90.0) }
     let attack = attack_now(s)
-    let won = move_props(mut s.dungeon, room, s.floor, attack, ms)
-    reward(mut s, won)
+    // I am the only fighter so far
+    let won = move_props(mut s.dungeon, room, s.floor, [attack; 4], ms)
+    reward(mut s, won[ME])
     if s.show_victory { return }
     use_chest(mut s)
     pick_up(mut s)
     spawn_some(mut s.dungeon, s.floor, ms)
-    let strength = move_foes(mut s.dungeon, room, s.floor, ms)
+    let strength = move_foes(mut s.dungeon, room, s.floor, ms)[ME]
     if strength > 0u32 { take_hit(mut s, strength) }
-    if takes_exit(mut s.dungeon) {
+    if takes_exit(mut s.dungeon.fighters[ME]) {
         go_town(mut s)
         return
     }
-    let is_on_stairs = takes_stairs(mut s.dungeon)
+    let is_on_stairs = takes_stairs(mut s.dungeon.fighters[ME])
     if is_on_stairs { go_deeper(mut s) }
 }
 
@@ -1156,7 +1160,7 @@ priv fn read_save(mut s: Model, data: [u32]) -> bool {
     s.show_victory = false
     s.is_status_update = false
     // waits are not saved, so a reload must not end them
-    s.dungeon.skill_ms = [WHOLE_WAIT; 2]
+    s.dungeon.fighters[ME].skill_ms = [WHOLE_WAIT; 2]
     if data[5] == 0u32 {
         enter_floor_now(mut s)
     } else {
@@ -1330,9 +1334,9 @@ pub fn read_surface_tick(handle: u64, dx: i32, dy: i32, held: u32, ms: u32, mut 
     out[20] = props_count.to_f32()
     out[21] = scene_state(s.model)
     // skills at work: time left, and pixels left. all 0 in town
-    out[22] = s.model.dungeon.guard_ms.to_f32()
-    out[23] = s.model.dungeon.rage_ms.to_f32()
-    out[24] = s.model.dungeon.dash
+    out[22] = s.model.dungeon.fighters[ME].guard_ms.to_f32()
+    out[23] = s.model.dungeon.fighters[ME].rage_ms.to_f32()
+    out[24] = s.model.dungeon.fighters[ME].dash
     if s.model.in_town {
         out[0] = s.model.town_hero.x
         out[1] = s.model.town_hero.y
@@ -1359,25 +1363,25 @@ pub fn read_surface_tick(handle: u64, dx: i32, dy: i32, held: u32, ms: u32, mut 
         out[18] = TOWN_GUILD_Y
         return TICK_HEADER.to_u32()
     }
-    out[0] = s.model.dungeon.hero.x
-    out[1] = s.model.dungeon.hero.y
-    out[2] = s.model.dungeon.hero.facing.to_f32()
+    out[0] = s.model.dungeon.fighters[ME].hero.x
+    out[1] = s.model.dungeon.fighters[ME].hero.y
+    out[2] = s.model.dungeon.fighters[ME].hero.facing.to_f32()
     out[3] = 0.0
-    if is_in_air(s.model.dungeon) {
+    if is_in_air(s.model.dungeon.fighters[ME]) {
         // up and down again in one smooth curve
-        let part = (JUMP_WAIT_MS - s.model.dungeon.jump_ms).to_f32() / JUMP_MS.to_f32()
+        let part = (JUMP_WAIT_MS - s.model.dungeon.fighters[ME].jump_ms).to_f32() / JUMP_MS.to_f32()
         out[3] = 4.0 * JUMP_HEIGHT * part * (1.0 - part)
     }
-    out[4] = if s.model.dungeon.swing_ms > 0u32 { (SWING_MS - s.model.dungeon.swing_ms).to_f32() } else { SWING_MS.to_f32() }
-    out[5] = if s.model.dungeon.is_power_swing { 1.0 } else { 0.0 }
-    out[6] = s.model.dungeon.safe_ms.to_f32()
+    out[4] = if s.model.dungeon.fighters[ME].swing_ms > 0u32 { (SWING_MS - s.model.dungeon.fighters[ME].swing_ms).to_f32() } else { SWING_MS.to_f32() }
+    out[5] = if s.model.dungeon.fighters[ME].is_power_swing { 1.0 } else { 0.0 }
+    out[6] = s.model.dungeon.fighters[ME].safe_ms.to_f32()
     out[7] = STAIRS_X
     out[8] = STAIRS_Y
     out[9] = if s.model.floor == LAST_FLOOR { 0.0 } else if is_floor_open(s.model) { 2.0 } else { 1.0 }
     out[10] = s.model.floor.to_f32()
-    out[11] = if has_power_strike(s.model) { 1.0 - s.model.dungeon.power_ms.to_f32() / power_wait(s.model).to_f32() } else { 0.0 }
+    out[11] = if has_power_strike(s.model) { 1.0 - s.model.dungeon.fighters[ME].power_ms.to_f32() / power_wait(s.model).to_f32() } else { 0.0 }
     out[12] = count.to_f32()
-    out[13] = s.model.dungeon.fall_ms.to_f32()
+    out[13] = s.model.dungeon.fighters[ME].fall_ms.to_f32()
     out[14] = EXIT_X
     out[15] = EXIT_Y
     out[16] = s.model.ui_rev.to_f32()
@@ -1456,12 +1460,12 @@ test "a falling hero cannot act, be hit or leave, and is saved as dead at once" 
     for _ in 0u32..55u32 { tick(mut s, 1, 0, HOLDS_SWING | HOLDS_JUMP, 16u32) }
     go_town(mut s)
     assert !s.in_town && s.damage_taken == taken && s.times_run == 1u32
-    assert s.dungeon.hero.x == ROOM_SPAWN_X && s.dungeon.swing_ms == 0u32 && s.dungeon.jump_ms == 0u32
+    assert s.dungeon.fighters[ME].hero.x == ROOM_SPAWN_X && s.dungeon.fighters[ME].swing_ms == 0u32 && s.dungeon.fighters[ME].jump_ms == 0u32
     assert s.dungeon.foes[0].hp == 12u32
     tick(mut s, 0, 0, 0u32, 50u32)
     assert s.in_town && s.trip_xp == 0u32 && s.trip_stones == 0u32 && s.magic_stones == 2u32
     enter_middle(mut s)
-    assert s.dungeon.fall_ms == 0u32
+    assert s.dungeon.fighters[ME].fall_ms == 0u32
 }
 
 test "stones picked up are kept in town, lost on death, and left behind on the floor" {
@@ -1610,15 +1614,15 @@ test "the kill count opens the stairs, cleared floors stay open, and trips resta
     swing_at_foes(mut s, true)
     assert s.dungeon.killed == 4u32 && s.best_floor == 1u32
     // the hero has to walk onto the stairs from outside
-    s.dungeon.hero = Walker { x: STAIRS_X, y: STAIRS_Y }
+    s.dungeon.fighters[ME].hero = Walker { x: STAIRS_X, y: STAIRS_Y }
     tick(mut s, 0, 0, 0u32, 16u32)
     assert s.floor == 1u32
-    s.dungeon.hero = Walker { x: STAIRS_X, y: STAIRS_Y + 80.0 }
+    s.dungeon.fighters[ME].hero = Walker { x: STAIRS_X, y: STAIRS_Y + 80.0 }
     for _ in 0u32..60u32 { if s.floor == 1u32 { tick(mut s, 0, -1, 0u32, 16u32) } }
     assert s.floor == 2u32 && s.dungeon.killed == 0u32
     assert s.message == "Floor 2 · defeat 5 · level 1+"
     // he stands in the south door of the next floor, and it does not send him to town
-    assert s.dungeon.hero.x == EXIT_X && s.dungeon.hero.y == EXIT_Y
+    assert s.dungeon.fighters[ME].hero.x == EXIT_X && s.dungeon.fighters[ME].hero.y == EXIT_Y
     for _ in 0u32..30u32 { tick(mut s, 0, 0, 0u32, 16u32) }
     assert !s.in_town && s.floor == 2u32
     // dying keeps best_floor
@@ -1632,7 +1636,7 @@ test "the kill count opens the stairs, cleared floors stay open, and trips resta
     for _ in 0u32..30u32 { tick(mut s, 0, 0, 0u32, 50u32) }
     assert s.dungeon.foes.len() > 0u64
     // can walk straight through to floor 2 without killing anything
-    s.dungeon.hero = Walker { x: STAIRS_X, y: STAIRS_Y + 80.0 }
+    s.dungeon.fighters[ME].hero = Walker { x: STAIRS_X, y: STAIRS_Y + 80.0 }
     for _ in 0u32..60u32 { if s.floor == 1u32 { tick(mut s, 0, -1, 0u32, 16u32) } }
     assert s.floor == 2u32 && s.dungeon.killed == 0u32
 }
@@ -1654,7 +1658,7 @@ test "the safe floor stays empty, its camp fire heals, and the stairs are open" 
     s.hero_hp = 5u32
     for _ in 0u32..30u32 { tick(mut s, 0, 0, 0u32, 16u32) }
     assert s.hero_hp == 5u32
-    s.dungeon.hero = Walker { x: STAIRS_X, y: STAIRS_Y + 80.0 }
+    s.dungeon.fighters[ME].hero = Walker { x: STAIRS_X, y: STAIRS_Y + 80.0 }
     for _ in 0u32..60u32 { if s.floor == DEEP_CAVES_SAFE { tick(mut s, 0, -1, 0u32, 16u32) } }
     assert s.floor == 7u32 && s.best_floor == DEEP_CAVES_SAFE && !is_floor_open(s)
 }
@@ -1671,17 +1675,17 @@ test "tough skin unlocks from damage and blocks 2" {
 test "power strike unlocks from wins, hits double and needs a pause" {
     let s = Model { fights_won: 9u32 }
     enter_middle(mut s)
-    s.dungeon.hero.facing = FACE_UP
+    s.dungeon.fighters[ME].hero.facing = FACE_UP
     s.dungeon.foes.push(Foe { hp: 5u32, at: Walker { y: ROOM_SPAWN_Y - 30.0 } })
     tick(mut s, 0, 0, HOLDS_POWER, 16u32)
     assert s.dungeon.foes[0].hp == 5u32
     tick(mut s, 0, 0, HOLDS_SWING, 16u32)
     assert has_power_strike(s) && s.trip_xp == 5u32
     s.dungeon.foes.push(Foe { hp: 90u32, at: Walker { y: ROOM_SPAWN_Y - 30.0 } })
-    s.dungeon.swing_ms = 0u32
+    s.dungeon.fighters[ME].swing_ms = 0u32
     tick(mut s, 0, 0, HOLDS_POWER, 16u32)
     assert s.dungeon.foes[1].hp == 80u32
-    s.dungeon.swing_ms = 0u32
+    s.dungeon.fighters[ME].swing_ms = 0u32
     tick(mut s, 0, 0, HOLDS_POWER, 16u32)
     assert s.dungeon.foes[1].hp == 80u32
 }
@@ -1699,8 +1703,8 @@ test "quick feet unlocks from running away, not from walking out" {
     // the exit and the scroll count the same
     for has_scroll in [false, true] {
         let runner = in_dungeon()
-        runner.dungeon.is_off_exit = true
-        if !has_scroll { runner.dungeon.hero = Walker { x: EXIT_X, y: EXIT_Y - 30.0 } }
+        runner.dungeon.fighters[ME].is_off_exit = true
+        if !has_scroll { runner.dungeon.fighters[ME].hero = Walker { x: EXIT_X, y: EXIT_Y - 30.0 } }
         runner.dungeon.foes.push(Foe { state: FOE_CHASE, at: Walker { x: 1008.0, y: 900.0 } })
         tick(mut runner, 0, 1, if has_scroll { TAPS_SCROLL } else { 0u32 }, 16u32)
         assert runner.in_town && runner.times_run == 1u32
@@ -1716,7 +1720,7 @@ test "a save round trips in town and in the dungeon, and a bad one is refused" {
     let loaded = Model {}
     assert read_save(mut loaded, words[0u64..50u64])
     assert !loaded.in_town && loaded.floor == 3u32 && loaded.best_floor == 4u32
-    assert loaded.dungeon.hero.x == EXIT_X && loaded.dungeon.hero.y == EXIT_Y && loaded.dungeon.killed == 0u32
+    assert loaded.dungeon.fighters[ME].hero.x == EXIT_X && loaded.dungeon.fighters[ME].hero.y == EXIT_Y && loaded.dungeon.killed == 0u32
     assert loaded.hero_hp == 11u32 && loaded.hero_xp == 2u32 && loaded.trip_xp == 5u32
     assert loaded.magic_stones == 4u32 && loaded.trip_stones == 3u32 && loaded.trip_stones_value == 12u32
     assert is_floor_open(loaded) && has_quick_feet(loaded)
@@ -1755,7 +1759,7 @@ priv fn skills_to_use(s: Model, nearest: f32, aside: f32) -> u32 {
     let is_attacked = false
     for i in 0u64..s.dungeon.foes.len() {
         let f = s.dungeon.foes[i]
-        if f.state == FOE_WINDUP && f.state_ms > 200u32 && distance(f.at, s.dungeon.hero) < FOE_HIT_REACH { is_attacked = true }
+        if f.state == FOE_WINDUP && f.state_ms > 200u32 && distance(f.at, s.dungeon.fighters[ME].hero) < FOE_HIT_REACH { is_attacked = true }
     }
     for slot in 0u64..2u64 {
         let skill = skill_of(s, slot)
@@ -1805,8 +1809,8 @@ priv fn beats_boss(floor: u32, level: u32, has_skills: bool, can_jump: bool, gea
             let f = s.dungeon.foes[i]
             if f.state == FOE_DYING { continue }
             if can_jump && f.state == FOE_WINDUP && f.state_ms > 250u32 { held = HOLDS_JUMP }
-            if distance(f.at, s.dungeon.hero) < nearest {
-                nearest = distance(f.at, s.dungeon.hero)
+            if distance(f.at, s.dungeon.fighters[ME].hero) < nearest {
+                nearest = distance(f.at, s.dungeon.fighters[ME].hero)
                 goal = f.at
                 can_hit = can_fight(f)
             }
@@ -1815,17 +1819,17 @@ priv fn beats_boss(floor: u32, level: u32, has_skills: bool, can_jump: bool, gea
         // only with these items: bolts at everything, all bombs for the boss
         if can_hit && nearest < 300.0 { held = held | HOLDS_BOLT }
         if can_hit && nearest < 51.0 && is_boss_floor(s.floor) { held = held | TAPS_BOMB }
-        let dx = goal.x - s.dungeon.hero.x
-        let dy = goal.y - s.dungeon.hero.y
+        let dx = goal.x - s.dungeon.fighters[ME].hero.x
+        let dy = goal.y - s.dungeon.fighters[ME].hero.y
         // along the longer side, so the hero faces the monster
         let is_wide = dx.abs() > dy.abs()
         let way_x: i32 = if is_wide { if dx > 0.0 { 1 } else { -1 } } else { 0 }
         let way_y: i32 = if is_wide { 0 } else if dy > 0.0 { 1 } else { -1 }
         // after a dash the monster can be behind him: a step turns him around
-        let is_facing = s.dungeon.hero.facing == if way_x > 0 { FACE_RIGHT } else if way_x < 0 { FACE_LEFT } else if way_y > 0 { FACE_DOWN } else { FACE_UP }
+        let is_facing = s.dungeon.fighters[ME].hero.facing == if way_x > 0 { FACE_RIGHT } else if way_x < 0 { FACE_LEFT } else if way_y > 0 { FACE_DOWN } else { FACE_UP }
         let is_there = nearest < 34.0 && is_facing || nearest > 9000.0
         if look < LOOK_COUNT && can_hit { held = held | skills_to_use(s, nearest, if is_wide { dy.abs() } else { dx.abs() }) }
-        let old = s.dungeon.hero
+        let old = s.dungeon.fighters[ME].hero
         if detour > 0u32 {
             detour -= 1u32
             let go_x: i32 = if detour_way == 0u64 { 1 } else if detour_way == 1u64 { -1 } else { 0 }
@@ -1833,7 +1837,7 @@ priv fn beats_boss(floor: u32, level: u32, has_skills: bool, can_jump: bool, gea
             tick(mut s, go_x, go_y, held, 33u32)
         } else {
             tick(mut s, if is_there { 0 } else { way_x }, if is_there { 0 } else { way_y }, held, 33u32)
-            if !is_there && distance(old, s.dungeon.hero) < 1.0 {
+            if !is_there && distance(old, s.dungeon.fighters[ME].hero) < 1.0 {
                 detour = 40u32
                 detour_way = roll(mut s.dungeon, 4u64)
             }
@@ -2423,7 +2427,7 @@ priv fn hotbar_slots(s: Model, has_skills: bool) -> Vec<Slot> {
     let slots: Vec<Slot> = []
     if !s.in_town {
         slots.push(Slot { hotkey: "X", label: "Hit", count: "", is_dim: false })
-        if has_power_strike(s) { slots.push(Slot { hotkey: "C", label: "Power", count: "", is_dim: s.dungeon.power_ms > 0u32 }) }
+        if has_power_strike(s) { slots.push(Slot { hotkey: "C", label: "Power", count: "", is_dim: s.dungeon.fighters[ME].power_ms > 0u32 }) }
         for slot in 0u64..2u64 {
             if !has_skills || !has_skill(s.hero_level, slot) { continue }
             let part = ready_part(s, slot)
@@ -2434,7 +2438,7 @@ priv fn hotbar_slots(s: Model, has_skills: bool) -> Vec<Slot> {
     for i in 0u64..6u64 {
         let item = USABLE[i]
         if s.items[item] == 0u32 { continue }
-        let is_dim = item == SPELL_BOOK && s.dungeon.bolt_ms > 0u32 || item == BLUE_POTION && !has_power_strike(s)
+        let is_dim = item == SPELL_BOOK && s.dungeon.fighters[ME].bolt_ms > 0u32 || item == BLUE_POTION && !has_power_strike(s)
         slots.push(Slot { hotkey: USABLE_KEYS[i], label: USABLE_NAMES[i], count: if SHOP[item].most > 1u32 { "${s.items[item]}" } else { "" }, is_dim })
     }
     slots
@@ -3288,7 +3292,7 @@ test "escape closes the shop, then the sheet, then pauses, and no time passes" {
     s.items[BOMB] = 1u32
     s.items[POTION] = 1u32
     s.hero_hp = 5u32
-    s.dungeon.power_ms = 900u32
+    s.dungeon.fighters[ME].power_ms = 900u32
     s.dungeon.foes.push(Foe { hp: 12u32, state: FOE_WINDUP, state_ms: 440u32, at: Walker { x: ROOM_SPAWN_X + 30.0 } })
     tick(mut s, 0, 0, TAPS_ESCAPE, 16u32)
     assert s.is_paused && scene_state(s) == 1.0
@@ -3296,7 +3300,7 @@ test "escape closes the shop, then the sheet, then pauses, and no time passes" {
     let luck = s.dungeon.luck
     for _ in 0u32..100u32 { tick(mut s, 1, 1, TAPS_BOMB | TAPS_POTION | HOLDS_SWING | HOLDS_JUMP, 50u32) }
     assert s.hero_hp == 5u32 && s.items[BOMB] == 1u32 && s.items[POTION] == 1u32 && s.toast_ms == toast && s.dungeon.luck == luck
-    assert s.dungeon.hero.x == ROOM_SPAWN_X && s.dungeon.power_ms == 900u32 && s.dungeon.foes[0].state_ms == 440u32 && s.dungeon.jump_ms == 0u32
+    assert s.dungeon.fighters[ME].hero.x == ROOM_SPAWN_X && s.dungeon.fighters[ME].power_ms == 900u32 && s.dungeon.foes[0].state_ms == 440u32 && s.dungeon.fighters[ME].jump_ms == 0u32
     tick(mut s, 0, 0, TAPS_ESCAPE, 16u32)
     tick(mut s, 0, 0, 0u32, 16u32)
     assert !s.is_paused && s.hero_hp < 5u32
@@ -3459,7 +3463,7 @@ test "the new items are saved, and what is not sold cannot be bought or owned" {
 // for tests: floor 1 with the hero in the open, away from both doors
 priv fn enter_middle(mut s: Model) {
     enter_dungeon(mut s)
-    s.dungeon.hero = Walker {}
+    s.dungeon.fighters[ME].hero = Walker {}
 }
 
 priv fn in_dungeon() -> Model {
@@ -3479,7 +3483,7 @@ test "a bomb hits all near after its fuse, not the hero, and its kills count" {
     s.dungeon.foes.push(Foe { hp: 50u32, at: Walker { x: ROOM_SPAWN_X - 260.0 }, state: FOE_REST })
     tick(mut s, 0, 0, TAPS_BOMB, 0u32)
     assert s.items[BOMB] == 4u32 && s.dungeon.props.len() == 1u64
-    s.dungeon.safe_ms = 5000u32
+    s.dungeon.fighters[ME].safe_ms = 5000u32
     for _ in 0u32..17u32 { tick(mut s, 0, 0, 0u32, 50u32) }
     assert s.dungeon.foes[0].hp == 12u32
     tick(mut s, 0, 0, 0u32, 50u32)
@@ -3492,7 +3496,7 @@ test "a bomb hits all near after its fuse, not the hero, and its kills count" {
 
 test "a fire bolt needs the book, hits only the first monster, stops at walls and cools down" {
     let s = in_dungeon()
-    s.dungeon.hero.facing = FACE_RIGHT
+    s.dungeon.fighters[ME].hero.facing = FACE_RIGHT
     s.dungeon.foes.push(Foe { hp: 90u32, at: Walker { x: ROOM_SPAWN_X + 200.0 }, state: FOE_REST })
     s.dungeon.foes.push(Foe { hp: 90u32, at: Walker { x: ROOM_SPAWN_X + 150.0 }, state: FOE_REST })
     s.items[SPELL_BOOK] = 0u32
@@ -3501,23 +3505,23 @@ test "a fire bolt needs the book, hits only the first monster, stops at walls an
     s.items[SPELL_BOOK] = 1u32
     for _ in 0u32..30u32 { tick(mut s, 0, 0, HOLDS_BOLT, 16u32) }
     assert s.dungeon.foes[0].hp == 90u32 && s.dungeon.foes[1].hp == 90u32 - s.hero_attack
-    assert s.dungeon.props.len() == 0u64 && s.dungeon.bolt_ms > 0u32
+    assert s.dungeon.props.len() == 0u64 && s.dungeon.fighters[ME].bolt_ms > 0u32
     // a wall is 100 px to the left here, the monster behind it is safe
     let walled = Dungeon {}
     walled.foes.push(Foe { hp: 90u32, at: Walker { x: 1008.0, y: 760.0 } })
     walled.props.push(Prop { kind: PROP_BOLT, at: Walker { x: 1008.0, y: 600.0, facing: FACE_DOWN } })
-    for _ in 0u32..60u32 { let _ = move_props(mut walled, deep_caves_room(), 1u32, 5u32, 16u32) }
+    for _ in 0u32..60u32 { let _ = move_props(mut walled, deep_caves_room(), 1u32, [5u32; 4], 16u32) }
     assert walled.foes[0].hp == 90u32 && walled.props.len() == 0u64
 }
 
 test "a blue potion readies Power Strike and is never wasted" {
     let s = in_dungeon()
-    s.dungeon.power_ms = 3000u32
+    s.dungeon.fighters[ME].power_ms = 3000u32
     tick(mut s, 0, 0, TAPS_BLUE_POTION, 16u32)
     assert s.items[BLUE_POTION] == 2u32
     s.fights_won = POWER_STRIKE_AT
     tick(mut s, 0, 0, TAPS_BLUE_POTION, 16u32)
-    assert s.items[BLUE_POTION] == 1u32 && s.dungeon.power_ms == 0u32
+    assert s.items[BLUE_POTION] == 1u32 && s.dungeon.fighters[ME].power_ms == 0u32
     tick(mut s, 0, 0, TAPS_BLUE_POTION, 16u32)
     assert s.items[BLUE_POTION] == 1u32
 }
@@ -3536,7 +3540,7 @@ test "items are not used up in town, while falling or at zero" {
     let s = in_dungeon()
     go_town(mut s)
     s.fights_won = POWER_STRIKE_AT
-    s.dungeon.power_ms = 3000u32
+    s.dungeon.fighters[ME].power_ms = 3000u32
     tick(mut s, 0, 0, all, 16u32)
     assert s.items[BOMB] == 5u32 && s.items[BLUE_POTION] == 2u32 && s.items[SCROLL] == 2u32
     enter_middle(mut s)
@@ -3547,9 +3551,9 @@ test "items are not used up in town, while falling or at zero" {
     let empty = Model { fights_won: POWER_STRIKE_AT }
     enter_middle(mut empty)
     empty.dungeon.props.clear()
-    empty.dungeon.power_ms = 3000u32
+    empty.dungeon.fighters[ME].power_ms = 3000u32
     tick(mut empty, 0, 0, all, 16u32)
-    assert !empty.in_town && empty.dungeon.props.len() == 0u64 && empty.dungeon.power_ms > 0u32
+    assert !empty.in_town && empty.dungeon.props.len() == 0u64 && empty.dungeon.fighters[ME].power_ms > 0u32
 }
 
 test "with a lantern a monster notices the hero later" {
@@ -3588,7 +3592,7 @@ test "a chest needs a key, says so once, and gives gold and only new gear" {
         s.items[GOLDEN_KEY] = 1u32
         s.dungeon.props.clear()
         s.dungeon.props.push(Prop { kind: PROP_CHEST })
-        s.dungeon.is_at_chest = false
+        s.dungeon.fighters[ME].is_at_chest = false
         s.gold = 0u32
         use_chest(mut s)
         assert s.items[GOLDEN_KEY] == 0u32 && s.gold == 60u32 && s.dungeon.props[0].kind == PROP_OPEN_CHEST
@@ -3606,15 +3610,15 @@ test "a chest needs a key, says so once, and gives gold and only new gear" {
 }
 
 test "crystals (1 in 40) and rare fangs (1 in 60, never from bosses) drop and are lost on death" {
-    let d = Dungeon { hero: Walker { facing: FACE_RIGHT } }
+    let d = Dungeon { fighters: [Fighter { hero: Walker { facing: FACE_RIGHT } }] }
     let crystals = 0u32
     let fangs = 0u32
     for _ in 0u32..2400u32 {
         d.foes.clear()
         d.stones.clear()
         d.foes.push(Foe {})
-        assert swing(mut d, deep_caves_room(), 3u32, 5u32, false).count == 1u32
-        let found = pick_up_stones(mut d, 3u32)
+        assert swing(mut d, ME, deep_caves_room(), 3u32, 5u32, false).count == 1u32
+        let found = pick_up_stones(mut d, ME, 3u32)
         crystals += found.crystals
         if found.fang_value > 0u32 {
             assert found.fang_name == "Kobold" && found.fang_value == 80u32
@@ -3629,8 +3633,8 @@ test "crystals (1 in 40) and rare fangs (1 in 60, never from bosses) drop and ar
             d.foes.clear()
             d.stones.clear()
             d.foes.push(Foe {})
-            assert swing(mut d, deep_caves_boss_room(), boss_floor, 5u32, false).count == 1u32
-            let found = pick_up_stones(mut d, boss_floor)
+            assert swing(mut d, ME, deep_caves_boss_room(), boss_floor, 5u32, false).count == 1u32
+            let found = pick_up_stones(mut d, ME, boss_floor)
             assert found.fang_value == 0u32
         }
     }
@@ -3653,11 +3657,11 @@ test "crystals (1 in 40) and rare fangs (1 in 60, never from bosses) drop and ar
     for _ in 0u32..20u32 { tick(mut s, 0, 0, 0u32, 50u32) }
     assert s.in_town && s.fangs == 1u32 && s.fangs_value == 60u32
     // stops dropping new stones once 60 lie on the floor
-    let full = Dungeon { hero: Walker { facing: FACE_RIGHT } }
+    let full = Dungeon { fighters: [Fighter { hero: Walker { facing: FACE_RIGHT } }] }
     for _ in 0u32..70u32 {
         full.foes.clear()
         full.foes.push(Foe { at: Walker { x: ROOM_SPAWN_X + 30.0 } })
-        let _ = swing(mut full, deep_caves_room(), 1u32, 5u32, false)
+        let _ = swing(mut full, ME, deep_caves_room(), 1u32, 5u32, false)
     }
     assert full.stones.len() == MAX_FLOOR_STONES
 }
@@ -3748,14 +3752,14 @@ test "fangs and the fang blade are saved, and a 44 word save loads unchanged wit
 test "hero sheet in the dungeon pauses the fight, buttons still work, and closing goes on" {
     let s = in_dungeon()
     s.stat_points = 2u32
-    s.dungeon.power_ms = 900u32
+    s.dungeon.fighters[ME].power_ms = 900u32
     s.dungeon.foes.push(Foe { hp: 12u32, state: FOE_WINDUP, state_ms: 440u32, at: Walker { x: ROOM_SPAWN_X + 30.0 } })
     tick(mut s, 0, 0, TAPS_SHEET, 16u32)
     assert s.show_stats && scene_state(s) == 0.0
     let luck = s.dungeon.luck
     for _ in 0u32..50u32 { tick(mut s, 1, 1, HOLDS_SWING | HOLDS_JUMP | TAPS_BOMB, 50u32) }
-    assert s.hero_hp == 20u32 && s.items[BOMB] == 5u32 && s.dungeon.power_ms == 900u32
-    assert s.dungeon.foes[0].state_ms == 440u32 && s.dungeon.luck == luck && s.dungeon.hero.x == ROOM_SPAWN_X
+    assert s.hero_hp == 20u32 && s.items[BOMB] == 5u32 && s.dungeon.fighters[ME].power_ms == 900u32
+    assert s.dungeon.foes[0].state_ms == 440u32 && s.dungeon.luck == luck && s.dungeon.fighters[ME].hero.x == ROOM_SPAWN_X
     // hero sheet buttons still work while paused
     spend_stat(mut s, STAT_ATTACK)
     assert s.stat_points == 1u32 && s.hero_attack == 6u32
@@ -3830,18 +3834,18 @@ test "victory panel shows once on floor 10, waits with the stone, and closes on 
     let s = in_dungeon()
     s.floor = LAST_FLOOR
     s.dungeon.foes.push(Foe { hp: 5u32, at: Walker { x: ROOM_SPAWN_X + 30.0 } })
-    s.dungeon.hero.facing = FACE_RIGHT
+    s.dungeon.fighters[ME].hero.facing = FACE_RIGHT
     tick(mut s, 0, 0, HOLDS_SWING, 16u32)
     assert s.boss_beaten && s.best_floor == LAST_FLOOR && s.show_victory && scene_state(s) == 3.0
     assert s.dungeon.stones.len() >= 1u64
     // game waits while victory panel is open
-    let x = s.dungeon.hero.x
+    let x = s.dungeon.fighters[ME].hero.x
     for _ in 0u32..20u32 { tick(mut s, 1, 0, 0u32, 50u32) }
-    assert s.dungeon.hero.x == x && s.trip_stones == 0u32
+    assert s.dungeon.fighters[ME].hero.x == x && s.trip_stones == 0u32
     // X or Enter (TAPS_USE) closes it and he can pick up the stone
     tick(mut s, 0, 0, TAPS_USE, 16u32)
     assert !s.show_victory
-    s.dungeon.hero.x = ROOM_SPAWN_X + 30.0
+    s.dungeon.fighters[ME].hero.x = ROOM_SPAWN_X + 30.0
     tick(mut s, 0, 0, 0u32, 16u32)
     assert s.trip_stones >= 1u32 && s.trip_stones_value >= 200u32
     // Esc also closes it
@@ -3852,7 +3856,7 @@ test "victory panel shows once on floor 10, waits with the stone, and closes on 
     s.dungeon.killed = 0u32
     s.dungeon.foes.clear()
     s.dungeon.foes.push(Foe { hp: 5u32, at: Walker { x: ROOM_SPAWN_X + 30.0 } })
-    s.dungeon.swing_ms = 0u32
+    s.dungeon.fighters[ME].swing_ms = 0u32
     tick(mut s, 0, 0, HOLDS_SWING, 16u32)
     assert !s.show_victory
 }
@@ -3879,7 +3883,7 @@ priv fn as_hero(look: u32, level: u32) -> Model {
     s.hero_level = level
     set_stats(mut s)
     s.hero_hp = s.hero_max_hp
-    s.dungeon.hero.facing = FACE_RIGHT
+    s.dungeon.fighters[ME].hero.facing = FACE_RIGHT
     s
 }
 
@@ -3913,7 +3917,7 @@ test "V works from level 0 and Z from level 4, for every hero, and each waits it
         let young = as_hero(look, SECOND_SKILL_LEVEL - 1u32)
         young.hero_hp = 5u32
         tick(mut young, 0, 0, HOLDS_SKILL | HOLDS_SECOND_SKILL, 16u32)
-        assert young.dungeon.skill_ms[0] == skill_of(young, 0u64).wait_ms && young.dungeon.skill_ms[1] == 0u32
+        assert young.dungeon.fighters[ME].skill_ms[0] == skill_of(young, 0u64).wait_ms && young.dungeon.fighters[ME].skill_ms[1] == 0u32
         for slot in 0u64..2u64 {
             let s = as_hero(look, SECOND_SKILL_LEVEL)
             s.dungeon.luck = 1u64
@@ -3923,10 +3927,10 @@ test "V works from level 0 and Z from level 4, for every hero, and each waits it
             // the key stays down for the whole wait and one step
             for _ in 0u32..wait / 50u32 + 1u32 {
                 s.hero_hp = 5u32
-                s.dungeon.hero = Walker {}
-                old = s.dungeon.skill_ms[slot]
+                s.dungeon.fighters[ME].hero = Walker {}
+                old = s.dungeon.fighters[ME].skill_ms[slot]
                 tick(mut s, 0, 0, skill_key(slot), 50u32)
-                if s.dungeon.skill_ms[slot] > old { uses += 1u32 }
+                if s.dungeon.fighters[ME].skill_ms[slot] > old { uses += 1u32 }
             }
             assert uses == 2u32
         }
@@ -3946,28 +3950,28 @@ test "no skill in town, while falling, paused or in a window, and the wait stand
         use_skill(mut s, 0u64, 0, 0)
         tick(mut s, 0, 0, window | TAPS_ESCAPE, 16u32)
     }
-    assert s.dungeon.skill_ms[0] == 0u32 && s.dungeon.skill_ms[1] == 0u32 && s.dungeon.rage == 0u32
+    assert s.dungeon.fighters[ME].skill_ms[0] == 0u32 && s.dungeon.fighters[ME].skill_ms[1] == 0u32 && s.dungeon.fighters[ME].rage == 0u32
     // one opened in the middle of a skill stops it, and it goes on after that
     tick(mut s, 0, 0, HOLDS_SKILL, 16u32)
-    let left = s.dungeon.rage_ms
-    let wait = s.dungeon.skill_ms[0]
+    let left = s.dungeon.fighters[ME].rage_ms
+    let wait = s.dungeon.fighters[ME].skill_ms[0]
     tick(mut s, 0, 0, TAPS_SETTINGS, 16u32)
     for _ in 0u32..100u32 { tick(mut s, 0, 0, 0u32, 50u32) }
-    assert s.dungeon.rage_ms == left && s.dungeon.skill_ms[0] == wait
+    assert s.dungeon.fighters[ME].rage_ms == left && s.dungeon.fighters[ME].skill_ms[0] == wait
     tick(mut s, 0, 0, TAPS_ESCAPE, 16u32)
     tick(mut s, 0, 0, 0u32, 16u32)
-    assert s.dungeon.rage_ms == left - 16u32
+    assert s.dungeon.fighters[ME].rage_ms == left - 16u32
     go_town(mut s)
     let x = s.town_hero.x
-    s.dungeon.skill_ms = [0u32; 2]
+    s.dungeon.fighters[ME].skill_ms = [0u32; 2]
     tick(mut s, 0, 0, keys, 16u32)
     use_skill(mut s, 1u64, 0, 0)
-    assert s.dungeon.skill_ms[0] == 0u32 && s.dungeon.skill_ms[1] == 0u32 && s.town_hero.x == x
+    assert s.dungeon.fighters[ME].skill_ms[0] == 0u32 && s.dungeon.fighters[ME].skill_ms[1] == 0u32 && s.town_hero.x == x
     enter_middle(mut s)
     take_hit(mut s, 999u32)
     tick(mut s, 0, 0, keys, 16u32)
     use_skill(mut s, 1u64, 0, 0)
-    assert s.dungeon.skill_ms[0] == 0u32 && s.dungeon.dash == 0.0
+    assert s.dungeon.fighters[ME].skill_ms[0] == 0u32 && s.dungeon.fighters[ME].dash == 0.0
 }
 
 test "a dash hits each monster on the way once, takes no damage, and goes as far as it says" {
@@ -3977,8 +3981,8 @@ test "a dash hits each monster on the way once, takes no damage, and goes as far
     s.dungeon.foes.push(Foe { hp: 90u32, at: Walker { x: ROOM_SPAWN_X - 90.0 }, state: FOE_REST })
     let hp = s.hero_hp
     tick(mut s, 0, 0, HOLDS_SKILL, 16u32)
-    for _ in 0u32..20u32 { tick(mut s, 0, 1, 0u32, 16u32); if s.dungeon.dash == 0.0 { break } }
-    assert (s.dungeon.hero.x - ROOM_SPAWN_X - 150.0).abs() < 0.1 && s.dungeon.hero.y == ROOM_SPAWN_Y
+    for _ in 0u32..20u32 { tick(mut s, 0, 1, 0u32, 16u32); if s.dungeon.fighters[ME].dash == 0.0 { break } }
+    assert (s.dungeon.fighters[ME].hero.x - ROOM_SPAWN_X - 150.0).abs() < 0.1 && s.dungeon.fighters[ME].hero.y == ROOM_SPAWN_Y
     assert s.hero_hp == hp && s.dungeon.foes[0].hp == 85u32 && s.dungeon.foes[1].hp == 85u32 && s.dungeon.foes[2].hp == 90u32
 }
 
@@ -3995,13 +3999,13 @@ test "a dash never ends in or passes a wall or a stone, on any floor and in any 
                     if dx == 0 && dy == 0 { continue }
                     let long: f32 = if dx != 0 && dy != 0 { 0.7071 } else { 1.0 }
                     // 220 is further than any hero, 50 ms the longest step
-                    let d = Dungeon { hero: from, dash: 220.0, dash_x: dx.to_f32() * long, dash_y: dy.to_f32() * long }
-                    for _ in 0u32..10u32 { let _ = rush(mut d, room, floor, 50u32) }
-                    assert d.dash == 0.0 && feet_fit(room, d.hero.x, d.hero.y)
-                    let far = distance(from, d.hero)
+                    let d = Dungeon { fighters: [Fighter { hero: from, dash: 220.0, dash_x: dx.to_f32() * long, dash_y: dy.to_f32() * long }] }
+                    for _ in 0u32..10u32 { let _ = rush(mut d, ME, room, floor, 50u32) }
+                    assert d.fighters[ME].dash == 0.0 && feet_fit(room, d.fighters[ME].hero.x, d.fighters[ME].hero.y)
+                    let far = distance(from, d.fighters[ME].hero)
                     let at: f32 = 0.0
                     while at < far {
-                        assert feet_fit(room, from.x + (d.hero.x - from.x) * at / far, from.y + (d.hero.y - from.y) * at / far)
+                        assert feet_fit(room, from.x + (d.fighters[ME].hero.x - from.x) * at / far, from.y + (d.fighters[ME].hero.y - from.y) * at / far)
                         at += 11.0
                     }
                 }
@@ -4020,13 +4024,13 @@ test "a ring hits all around, pushes them back, and not behind a wall" {
     assert s.dungeon.foes[0].hp == 83u32 && s.dungeon.foes[1].hp == 83u32 && s.dungeon.foes[2].hp == 90u32
     assert s.dungeon.foes[0].at.x > ROOM_SPAWN_X + 100.0 && s.dungeon.foes[1].at.x < ROOM_SPAWN_X - 100.0
     // the rock is between these two, and the last one has a wall behind it
-    let d = Dungeon { hero: Walker { x: 1008.0, y: 600.0 } }
+    let d = Dungeon { fighters: [Fighter { hero: Walker { x: 1008.0, y: 600.0 } }] }
     d.foes.push(Foe { hp: 90u32, at: Walker { x: 1008.0, y: 740.0 } })
-    let _ = cast(mut d, 0u64, SKILLS[14][1], 1.0, 0.0, 5u32, deep_caves_room(), 1u32)
+    let _ = cast(mut d, ME, 0u64, SKILLS[14][1], 1.0, 0.0, 5u32, deep_caves_room(), 1u32)
     assert d.foes[0].hp == 90u32
-    d.hero = Walker { x: 215.0, y: 700.0 }
+    d.fighters[ME].hero = Walker { x: 215.0, y: 700.0 }
     d.foes[0].at = Walker { x: 180.0, y: 700.0 }
-    let _ = cast(mut d, 0u64, SKILLS[14][1], 1.0, 0.0, 5u32, deep_caves_room(), 1u32)
+    let _ = cast(mut d, ME, 0u64, SKILLS[14][1], 1.0, 0.0, 5u32, deep_caves_room(), 1u32)
     assert d.foes[0].hp < 90u32 && d.foes[0].at.x < 165.0 && feet_fit(deep_caves_room(), d.foes[0].at.x, d.foes[0].at.y)
 }
 
@@ -4034,7 +4038,7 @@ test "a shot goes through monsters, hits each once and stops at walls, three spr
     let s = as_hero(4u32, 0u32)
     s.dungeon.foes.push(Foe { hp: 90u32, at: Walker { x: ROOM_SPAWN_X + 100.0 }, state: FOE_REST })
     s.dungeon.foes.push(Foe { hp: 90u32, at: Walker { x: ROOM_SPAWN_X + 200.0 }, state: FOE_REST })
-    s.dungeon.safe_ms = 9000u32
+    s.dungeon.fighters[ME].safe_ms = 9000u32
     tick(mut s, 0, 0, HOLDS_SKILL, 16u32)
     for _ in 0u32..60u32 { tick(mut s, 0, 0, 0u32, 16u32) }
     assert s.dungeon.foes[0].hp == 83u32 && s.dungeon.foes[1].hp == 83u32 && s.dungeon.props.len() == 0u64
@@ -4046,14 +4050,14 @@ test "a shot goes through monsters, hits each once and stops at walls, three spr
     // all three on one big monster in front of him
     let near = as_hero(11u32, 0u32)
     near.dungeon.foes.push(Foe { hp: 90u32, at: Walker { x: ROOM_SPAWN_X + 45.0 }, state: FOE_REST })
-    near.dungeon.safe_ms = 9000u32
+    near.dungeon.fighters[ME].safe_ms = 9000u32
     tick(mut near, 0, 0, HOLDS_SKILL, 16u32)
     for _ in 0u32..60u32 { tick(mut near, 0, 0, 0u32, 16u32) }
     assert near.dungeon.foes[0].hp == 90u32 - 3u32 * part_of(5u32, 70u32)
-    let walled = Dungeon { hero: Walker { x: 1008.0, y: 600.0 } }
+    let walled = Dungeon { fighters: [Fighter { hero: Walker { x: 1008.0, y: 600.0 } }] }
     walled.foes.push(Foe { hp: 90u32, at: Walker { x: 1008.0, y: 740.0 } })
-    let _ = cast(mut walled, 0u64, SKILLS[4][0], 0.0, 1.0, 5u32, deep_caves_room(), 1u32)
-    for _ in 0u32..60u32 { let _ = move_props(mut walled, deep_caves_room(), 1u32, 5u32, 16u32) }
+    let _ = cast(mut walled, ME, 0u64, SKILLS[4][0], 0.0, 1.0, 5u32, deep_caves_room(), 1u32)
+    for _ in 0u32..60u32 { let _ = move_props(mut walled, deep_caves_room(), 1u32, [5u32; 4], 16u32) }
     assert walled.foes[0].hp == 90u32 && walled.props.len() == 0u64
 }
 
@@ -4064,7 +4068,7 @@ test "a guard takes no damage for its time and then does again" {
     tick(mut s, 0, 0, HOLDS_SKILL, 16u32)
     assert s.hero_hp == s.hero_max_hp && s.dungeon.foes[0].state == FOE_REST
     for _ in 0u32..29u32 { tick(mut s, 0, 0, 0u32, 50u32) }
-    assert s.dungeon.guard_ms == 50u32 && s.hero_hp == s.hero_max_hp
+    assert s.dungeon.fighters[ME].guard_ms == 50u32 && s.hero_hp == s.hero_max_hp
     tick(mut s, 0, 0, 0u32, 50u32)
     s.dungeon.foes[0] = ready
     tick(mut s, 0, 0, 0u32, 16u32)
@@ -4074,11 +4078,11 @@ test "a guard takes no damage for its time and then does again" {
 test "a heal gives back its part, and at full hp nothing happens and nothing waits" {
     let s = as_hero(6u32, 0u32)
     tick(mut s, 0, 0, HOLDS_SKILL, 16u32)
-    assert s.dungeon.skill_ms[0] == 0u32 && s.dungeon.props.len() == 0u64
+    assert s.dungeon.fighters[ME].skill_ms[0] == 0u32 && s.dungeon.props.len() == 0u64
     s.hero_hp = 10u32
     tick(mut s, 0, 0, HOLDS_SKILL, 16u32)
-    assert s.hero_hp == 13u32 && s.dungeon.skill_ms[0] == 14000u32
-    s.dungeon.skill_ms = [0u32; 2]
+    assert s.hero_hp == 13u32 && s.dungeon.fighters[ME].skill_ms[0] == 14000u32
+    s.dungeon.fighters[ME].skill_ms = [0u32; 2]
     s.hero_hp = 19u32
     tick(mut s, 0, 0, HOLDS_SKILL, 16u32)
     assert s.hero_hp == 20u32
@@ -4090,7 +4094,7 @@ test "a rage hits harder and walks faster for its time" {
     s.dungeon.foes.push(Foe { hp: 90u32, at: Walker { x: ROOM_SPAWN_X + 40.0 }, state: FOE_REST })
     tick(mut s, 0, 0, HOLDS_SKILL, 16u32)
     assert (hero_speed_px(s) - speed * 1.2).abs() < 0.1 && attack_now(s) == 7u32
-    s.dungeon.swing_ms = 0u32
+    s.dungeon.fighters[ME].swing_ms = 0u32
     tick(mut s, 0, 0, HOLDS_SWING, 16u32)
     assert s.dungeon.foes[0].hp == 83u32
     for _ in 0u32..60u32 { tick(mut s, 0, 0, 0u32, 50u32) }
@@ -4130,7 +4134,7 @@ test "skills hit both bosses, and winning with one shows the victory" {
             let s = as_hero(look, 5u32)
             s.floor = floor
             s.dungeon.wave_spawned = 1u32
-            s.dungeon.hero = Walker { x: 700.0, y: 820.0, facing: FACE_RIGHT }
+            s.dungeon.fighters[ME].hero = Walker { x: 700.0, y: 820.0, facing: FACE_RIGHT }
             s.dungeon.foes.push(Foe { hp: 700u32, at: Walker { x: 760.0, y: 820.0 }, state: FOE_REST })
             tick(mut s, 0, 0, skill_key(slot), 16u32)
             for _ in 0u32..30u32 { tick(mut s, 0, 0, 0u32, 16u32) }
@@ -4145,15 +4149,15 @@ test "skills hit both bosses, and winning with one shows the victory" {
 }
 
 priv fn make_busy(mut s: Model) {
-    s.dungeon.guard_ms = 900u32
-    s.dungeon.rage_ms = 900u32
-    s.dungeon.rage = 40u32
-    s.dungeon.dash = 100.0
-    s.dungeon.skill_ms = [5000u32, 6000u32]
+    s.dungeon.fighters[ME].guard_ms = 900u32
+    s.dungeon.fighters[ME].rage_ms = 900u32
+    s.dungeon.fighters[ME].rage = 40u32
+    s.dungeon.fighters[ME].dash = 100.0
+    s.dungeon.fighters[ME].skill_ms = [5000u32, 6000u32]
 }
 
 priv fn is_clean(s: Model) -> bool {
-    !is_guarded(s.dungeon) && s.dungeon.rage_ms == 0u32 && attack_now(s) == s.hero_attack && s.dungeon.skill_ms[0] > 4000u32 && s.dungeon.skill_ms[1] > 5000u32
+    !is_guarded(s.dungeon.fighters[ME]) && s.dungeon.fighters[ME].rage_ms == 0u32 && attack_now(s) == s.hero_attack && s.dungeon.fighters[ME].skill_ms[0] > 4000u32 && s.dungeon.fighters[ME].skill_ms[1] > 5000u32
 }
 
 test "dying, leaving and the next floor end every skill at work, but not the waits" {
@@ -4175,11 +4179,11 @@ test "dying, leaving and the next floor end every skill at work, but not the wai
     // rushing into the open stairs and out of the south door
     let rusher = as_hero(1u32, 0u32)
     rusher.best_floor = 1u32
-    rusher.dungeon.is_off_stairs = true
-    rusher.dungeon.hero = Walker { x: STAIRS_X, y: STAIRS_Y + 100.0, facing: FACE_UP }
+    rusher.dungeon.fighters[ME].is_off_stairs = true
+    rusher.dungeon.fighters[ME].hero = Walker { x: STAIRS_X, y: STAIRS_Y + 100.0, facing: FACE_UP }
     tick(mut rusher, 0, 0, HOLDS_SKILL, 16u32)
     for _ in 0u32..10u32 { if rusher.floor == 1u32 { tick(mut rusher, 0, 0, 0u32, 16u32) } }
-    assert rusher.floor == 2u32 && rusher.dungeon.dash == 0.0 && rusher.dungeon.hero.y == EXIT_Y
+    assert rusher.floor == 2u32 && rusher.dungeon.fighters[ME].dash == 0.0 && rusher.dungeon.fighters[ME].hero.y == EXIT_Y
 }
 
 test "another hero or a reload does not end a wait" {
@@ -4188,22 +4192,22 @@ test "another hero or a reload does not end a wait" {
     s.has_account = true
     tick(mut s, 0, 0, HOLDS_SKILL, 16u32)
     for _ in 0u32..20u32 { tick(mut s, 0, 0, 0u32, 16u32) }
-    let left = s.dungeon.skill_ms[0]
+    let left = s.dungeon.fighters[ME].skill_ms[0]
     let account: [u32; 6] = [2u32, LOOK_IDLE, 1u32, 25u32, 40u32, 0u32]
-    assert read_settings(mut s, account[0u64..6u64]) && skill_of(s, 0u64).name == "Ember Sweep" && s.dungeon.skill_ms[0] == left
+    assert read_settings(mut s, account[0u64..6u64]) && skill_of(s, 0u64).name == "Ember Sweep" && s.dungeon.fighters[ME].skill_ms[0] == left
     tick(mut s, 0, 0, HOLDS_SKILL, 16u32)
-    assert s.dungeon.skill_ms[0] == left - 16u32
+    assert s.dungeon.fighters[ME].skill_ms[0] == left - 16u32
     let words: [u32; 50] = [0u32; 50]
     assert write_save(s, mut words[0u64..50u64]) == 50u32 && read_save(mut s, words[0u64..50u64])
     // the page starts with the default hero, the account answers a moment later
     s.look = 0u32
     s.has_account = false
     tick(mut s, 0, 0, 0u32, 50u32)
-    assert s.dungeon.skill_ms[0] == 9000u32
+    assert s.dungeon.fighters[ME].skill_ms[0] == 9000u32
     account[0] = 11u32
     assert read_settings(mut s, account[0u64..6u64])
     tick(mut s, 0, 0, HOLDS_SKILL | HOLDS_SECOND_SKILL, 16u32)
-    assert s.dungeon.skill_ms[0] == 7000u32 && s.dungeon.skill_ms[1] == 14000u32 && s.dungeon.guard_ms == 0u32
+    assert s.dungeon.fighters[ME].skill_ms[0] == 7000u32 && s.dungeon.fighters[ME].skill_ms[1] == 14000u32 && s.dungeon.fighters[ME].guard_ms == 0u32
     assert ready_part(s, 0u64) == 0.0
 }
 
@@ -4211,13 +4215,13 @@ test "the blue potion and the power ring change only Power Strike" {
     let s = as_hero(1u32, 5u32)
     s.fights_won = POWER_STRIKE_AT
     s.items[11] = 1u32
-    s.dungeon.skill_ms = [3000u32, 4000u32]
-    s.dungeon.power_ms = 1000u32
+    s.dungeon.fighters[ME].skill_ms = [3000u32, 4000u32]
+    s.dungeon.fighters[ME].power_ms = 1000u32
     tick(mut s, 0, 0, TAPS_BLUE_POTION, 16u32)
-    assert s.dungeon.power_ms == 0u32 && s.dungeon.skill_ms[0] == 2984u32 && s.dungeon.skill_ms[1] == 3984u32
-    s.dungeon.skill_ms = [0u32; 2]
+    assert s.dungeon.fighters[ME].power_ms == 0u32 && s.dungeon.fighters[ME].skill_ms[0] == 2984u32 && s.dungeon.fighters[ME].skill_ms[1] == 3984u32
+    s.dungeon.fighters[ME].skill_ms = [0u32; 2]
     tick(mut s, 0, 0, HOLDS_SKILL, 16u32)
-    assert s.dungeon.skill_ms[0] == 6000u32
+    assert s.dungeon.fighters[ME].skill_ms[0] == 6000u32
 }
 
 test "coming home with level 4 opens the status update with the Z skill as new" {
@@ -4295,7 +4299,7 @@ test "walking in town heals at the campfire and enters dungeon at the north gate
     }
     assert !s.in_town && s.floor == 1u32
     // walk south into the dungeon exit door to return to town
-    s.dungeon.hero = Walker { x: EXIT_X, y: EXIT_Y - 80.0 }
+    s.dungeon.fighters[ME].hero = Walker { x: EXIT_X, y: EXIT_Y - 80.0 }
     for _ in 0u32..80u32 {
         if !s.in_town { tick(mut s, 0, 1, 0u32, 16u32) }
     }
