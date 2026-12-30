@@ -207,6 +207,7 @@ priv fn trip_text(s: Model) -> str {
 }
 
 priv fn reset_town_spawn(mut s: Model) {
+    end_hunt(mut s.dungeon)
     end_skills(mut s.dungeon.fighters[ME])
     s.town_hero = Walker { x: TOWN_SPAWN_X, y: TOWN_SPAWN_Y, facing: FACE_DOWN }
     s.town_jump_ms = 0u32
@@ -341,7 +342,8 @@ priv fn take_hit(mut s: Model, strength: u32) {
 priv fn fall(mut s: Model, ms: u32) {
     let _ = move_foes(mut s.dungeon, dungeon_room(s.floor), s.floor, ms)
     let _ = move_props(mut s.dungeon, dungeon_room(s.floor), s.floor, [s.hero_attack; 4], ms)
-    move_my_helpers(mut s, ms)
+    // they do not fight on alone
+    let _ = move_my_helpers(mut s, ms)
     s.dungeon.fighters[ME].fall_ms += ms
     if s.dungeon.fighters[ME].fall_ms < FALL_MS { return }
     s.hero_hp = s.hero_max_hp
@@ -541,6 +543,9 @@ priv fn return_home(mut s: Model, how: str) {
 priv fn heal(mut s: Model) {
     if !s.in_town && s.floor != DEEP_CAVES_SAFE { return }
     s.hero_hp = s.hero_max_hp
+    for i in 0u64..s.dungeon.fighters.len() {
+        if !is_down(s.dungeon.fighters[i]) { s.dungeon.fighters[i].hp = s.dungeon.fighters[i].max_hp }
+    }
     s.message = if s.in_town { "You rest by the fire. HP is full" } else { "You rest at the camp fire. HP is full" }
     s.note = ""
     s.toast_ms = TOAST_MS
@@ -552,7 +557,9 @@ priv fn rest_at_fire(mut s: Model, far: f32, reach: f32) {
     if far > reach + 12.0 { s.is_off_heal = true }
     if s.is_off_heal && far < reach {
         s.is_off_heal = false
-        if s.hero_hp < s.hero_max_hp { heal(mut s) }
+        let is_hurt = s.hero_hp < s.hero_max_hp
+        for a in s.dungeon.fighters { if a.hp < a.max_hp { is_hurt = true } }
+        if is_hurt { heal(mut s) }
     }
 }
 
@@ -687,6 +694,9 @@ priv fn enter_floor_now(mut s: Model) {
     } else {
         "South door: Exit to town"
     }
+    let has_chest = false
+    for p in s.dungeon.props { if p.kind == PROP_CHEST { has_chest = true } }
+    for a in s.dungeon.fighters { if has_chest && a.role == SCOUT { s.note = "${LOOKS[a.look.to_u64()].name}: there is a chest here" } }
     s.toast_ms = TOAST_MS
     s.ui_rev += 1u32
 }
@@ -722,27 +732,63 @@ priv fn go_town(mut s: Model) {
 }
 
 priv fn hero_speed_px(s: Model) -> f32 {
-    let speed = (160.0 + s.hero_speed.to_f32() * 5.0) * PACE
+    let speed = walk_speed(s.hero_speed)
     let running = if has_quick_feet(s) { speed * 1.2 } else { speed }
     if s.dungeon.fighters[ME].rage_ms > 0u32 { running * 1.2 } else { running }
 }
 
-priv fn move_my_helpers(mut s: Model, ms: u32) {
+priv fn move_my_helpers(mut s: Model, ms: u32) -> Kills {
     let step = hero_speed_px(s) * ms.to_f32() / 1000.0
-    move_helpers(mut s.dungeon, ME, dungeon_room(s.floor), step, ms)
+    move_helpers(mut s.dungeon, ME, dungeon_room(s.floor), s.floor, step, ms)
 }
 
-// one more helper who looks like `look`. false when there is no such look, or no place left
-priv fn add_helper(mut s: Model, look: u32) -> bool {
-    if look >= LOOK_COUNT || s.dungeon.fighters.len() >= MOST_FIGHTERS { return false }
-    // on a floor that is already loaded he comes to where I am
-    let at = s.dungeon.fighters[ME].hero
-    s.dungeon.fighters.push(Fighter { hero: at, is_helper: true, look })
+// one more helper of this level who looks like `look`: a hero without gear and stat points, and his role on top.
+// false when there is no such look or level, or no place left
+priv fn add_helper(mut s: Model, look: u32, level: u32 = 0u32) -> bool {
+    if look >= LOOK_COUNT || level > 1000u32 || s.dungeon.fighters.len() >= MOST_FIGHTERS { return false }
+    let hero = current_hero()
+    let kind = LOOKS[look.to_u64()].role
+    let role = ROLES[kind.to_u64()]
+    let max_hp = part_of(hero.max_hp + level * 5u32, role.hp)
+    s.dungeon.fighters.push(Fighter {
+        // on a floor that is already loaded he comes to where I am
+        hero: s.dungeon.fighters[ME].hero
+        is_helper: true
+        look
+        role: kind
+        hp: max_hp
+        max_hp
+        attack: part_of(hero.attack + level, role.attack)
+        defense: hero.defense + level + role.defense
+        speed: hero.speed + level
+    })
     true
+}
+
+// what the monsters hit in one moment, see `move_foes`
+priv fn hit_helpers(mut s: Model, hits: [u32; 4]) {
+    for i in 0u64..s.dungeon.fighters.len() {
+        let a = s.dungeon.fighters[i]
+        if !a.is_helper || hits[i] == 0u32 { continue }
+        a.hp = hp_after_hit(a.hp, damage_dealt(hits[i], a.defense))
+        if a.hp == 0u32 {
+            a.fall_ms = 1u32
+            a.is_walking = false
+            end_skills(mut a)
+        }
+        s.dungeon.fighters[i] = a
+    }
 }
 
 // his attack now, a RAGE counts for everything he does
 priv fn attack_now(s: Model) -> u32 { part_of(s.hero_attack, 100u32 + s.dungeon.fighters[ME].rage) }
+
+// what each fighter's things on the floor do now
+priv fn attacks_now(s: Model) -> [u32; 4] {
+    let attacks = [0u32; 4]
+    for i in 0u64..s.dungeon.fighters.len() { attacks[i] = if i == ME { attack_now(s) } else { s.dungeon.fighters[i].attack } }
+    attacks
+}
 
 // the waits also go on in town, or loading a save there would shorten them
 priv fn pass_waits(mut s: Model, ms: u32) {
@@ -786,13 +832,16 @@ priv fn swing_at_foes(mut s: Model, is_power: bool) {
     reward(mut s, won)
 }
 
-// what the kills of one moment bring, by sword, bomb or bolt
-priv fn reward(mut s: Model, won: Kills) {
+// what the kills of one moment bring, by sword, bomb or bolt. those of helpers do not teach Power Strike
+priv fn reward(mut s: Model, mine: Kills, helped: Kills = Kills {}) {
+    let won = Kills {}
+    add_kills(mut won, helped)
+    add_kills(mut won, mine)
     if won.count == 0u32 { return }
     let had_skill = has_power_strike(s)
     let was_cleared = s.dungeon.killed - won.count >= kills_needed(s.floor)
     s.trip_xp += won.xp
-    s.fights_won += won.count
+    s.fights_won += mine.count
     s.message = "Defeated ${won.name} · +${won.xp} XP"
     s.note = ""
     if has_power_strike(s) && !had_skill { s.note = "Power Strike unlocked: C hits all around, x2" }
@@ -816,8 +865,9 @@ priv fn reward(mut s: Model, won: Kills) {
     }
 }
 
-priv fn pick_up(mut s: Model) {
-    let found = pick_up_stones(mut s.dungeon, ME, s.floor)
+// what a scout picks up is mine too
+priv fn pick_up(mut s: Model, who: u64 = ME) {
+    let found = pick_up_stones(mut s.dungeon, who, s.floor)
     if found.count == 0u32 { return }
     s.trip_stones += found.count - found.fangs
     s.trip_stones_value += found.value
@@ -984,19 +1034,12 @@ priv fn tick(mut s: Model, dx: i32, dy: i32, held: u32, real_ms: u32) {
         return
     }
     let room = dungeon_room(s.floor)
-    s.dungeon.fighters[ME].swing_ms = less(s.dungeon.fighters[ME].swing_ms, ms)
-    s.dungeon.fighters[ME].power_ms = less(s.dungeon.fighters[ME].power_ms, ms)
-    s.dungeon.fighters[ME].jump_ms = less(s.dungeon.fighters[ME].jump_ms, ms)
-    s.dungeon.fighters[ME].safe_ms = less(s.dungeon.fighters[ME].safe_ms, ms)
-    s.dungeon.fighters[ME].bolt_ms = less(s.dungeon.fighters[ME].bolt_ms, ms)
+    pass_time(mut s.dungeon.fighters[ME], ms)
     if held & TAPS_BLUE_POTION != 0u32 && s.items[BLUE_POTION] > 0u32 && has_power_strike(s) && s.dungeon.fighters[ME].power_ms > 0u32 {
         s.items[BLUE_POTION] -= 1u32
         s.dungeon.fighters[ME].power_ms = 0u32
         s.ui_rev += 1u32
     }
-    s.dungeon.fighters[ME].guard_ms = less(s.dungeon.fighters[ME].guard_ms, ms)
-    s.dungeon.fighters[ME].rage_ms = less(s.dungeon.fighters[ME].rage_ms, ms)
-    if s.dungeon.fighters[ME].rage_ms == 0u32 { s.dungeon.fighters[ME].rage = 0u32 }
     if held & HOLDS_SKILL != 0u32 { use_skill(mut s, 0u64, dx, dy) }
     if held & HOLDS_SECOND_SKILL != 0u32 { use_skill(mut s, 1u64, dx, dy) }
     if s.dungeon.fighters[ME].dash > 0.0 {
@@ -1026,17 +1069,20 @@ priv fn tick(mut s: Model, dx: i32, dy: i32, held: u32, real_ms: u32) {
         s.ui_rev += 1u32
     }
     if s.floor == DEEP_CAVES_SAFE { rest_at_fire(mut s, distance(hero, Walker { x: CAMP_X, y: CAMP_Y }), 90.0) }
-    let attack = attack_now(s)
-    // I am the only one who fights so far
-    let won = move_props(mut s.dungeon, room, s.floor, [attack; 4], ms)
-    reward(mut s, won[ME])
+    let attacks = attacks_now(s)
+    let won = move_props(mut s.dungeon, room, s.floor, attacks, ms)
+    let helped = move_my_helpers(mut s, ms)
+    for i in 0u64..MOST_FIGHTERS { if i != ME { add_kills(mut helped, won[i]) } }
+    reward(mut s, won[ME], helped)
     if s.show_victory { return }
-    move_my_helpers(mut s, ms)
     use_chest(mut s)
-    pick_up(mut s)
+    for i in 0u64..s.dungeon.fighters.len() {
+        if i == ME || s.dungeon.fighters[i].role == SCOUT && !is_down(s.dungeon.fighters[i]) { pick_up(mut s, i) }
+    }
     spawn_some(mut s.dungeon, s.floor, ms)
-    let strength = move_foes(mut s.dungeon, room, s.floor, ms)[ME]
-    if strength > 0u32 { take_hit(mut s, strength) }
+    let hits = move_foes(mut s.dungeon, room, s.floor, ms)
+    hit_helpers(mut s, hits)
+    if hits[ME] > 0u32 { take_hit(mut s, hits[ME]) }
     if takes_exit(mut s.dungeon.fighters[ME]) {
         go_town(mut s)
         return
@@ -1177,6 +1223,7 @@ priv fn read_save(mut s: Model, data: [u32]) -> bool {
     s.is_status_update = false
     // waits are not saved, so a reload must not end them
     s.dungeon.fighters[ME].skill_ms = [WHOLE_WAIT; 2]
+    end_hunt(mut s.dungeon)
     if data[5] == 0u32 {
         enter_floor_now(mut s)
     } else {
@@ -1245,12 +1292,12 @@ pub fn read_surface_settings_load(handle: u64, data: [u32]) -> bool {
     is_ok
 }
 
-// only for testing: ?helper=moss_scout in the address gives me one, see web/window.js. 015 removes it
+// only for testing: ?helper=iron_delver,moss_scout in the address gives me these, see web/window.js. 015 removes it
 @export("read_surface_helper")
-pub fn read_surface_helper(handle: u64, look: u32) -> bool {
+pub fn read_surface_helper(handle: u64, look: u32, level: u32) -> bool {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
     defer { std.hot.box_put<State>(handle, move s) }
-    add_helper(mut s.model, look)
+    add_helper(mut s.model, look, level)
 }
 
 // art names to draw: hero, town background, this floor's main monster, its other monster, this floor's map
@@ -1330,10 +1377,14 @@ priv fn scroll_sheet(mut s: State, dy: i32, ms: u32) {
 // runs one moment, then writes what to draw: TICK_HEADER numbers for the hero, landmarks and floor,
 // 7 for each monster (kind, x, y, facing, state + 10 when hurt + 20 when chilled, its time, hp part),
 // 3 for each stone (x, y, kind of the monster that dropped it or 2 for a crystal), 5 for each prop,
-// and HELPER_SIZE for each helper (x, y, facing, look, time of his swing, hp part, 1 when he walks, the time of what he does).
+// and HELPER_SIZE for each helper (x, y, facing, look, time of his swing, hp part, what he does, its time).
+// what he does is a sum: 1 walks, 2 guard, 4 dash, 8 lies there, 16 just hit. its time is what is left of the guard or
+// the pixels left of the dash, or the time since he fell.
 // nothing says how many helpers there are, they are what is left at the end. web/map.js reads them in the same order
 priv const TICK_HEADER: u64 = 25u64
 priv const HELPER_SIZE: u64 = 8u64
+// the first 200 of SAFE_MS after a hit, as web/map.js shows it for me
+priv const HURT_SHOWN_FROM: u32 = 400u32
 
 @export("read_surface_tick")
 pub fn read_surface_tick(handle: u64, dx: i32, dy: i32, held: u32, ms: u32, mut out: [f32]) -> u32 {
@@ -1451,11 +1502,10 @@ pub fn read_surface_tick(handle: u64, dx: i32, dy: i32, held: u32, ms: u32, mut 
         out[at + 1u64] = a.hero.y
         out[at + 2u64] = a.hero.facing.to_f32()
         out[at + 3u64] = a.look.to_f32()
-        // he neither fights nor gets hurt yet, 013 fills in these three
-        out[at + 4u64] = SWING_MS.to_f32()
-        out[at + 5u64] = 1.0
-        out[at + 6u64] = if a.is_walking { 1.0 } else { 0.0 }
-        out[at + 7u64] = 0.0
+        out[at + 4u64] = (SWING_MS - a.swing_ms).to_f32()
+        out[at + 5u64] = a.hp.to_f32() / a.max_hp.to_f32()
+        out[at + 6u64] = (if a.is_walking { 1.0 } else { 0.0 }) + (if a.guard_ms > 0u32 { 2.0 } else { 0.0 }) + (if a.dash > 0.0 { 4.0 } else { 0.0 }) + (if is_down(a) { 8.0 } else { 0.0 }) + (if a.safe_ms > HURT_SHOWN_FROM { 16.0 } else { 0.0 })
+        out[at + 7u64] = if is_down(a) { a.fall_ms.to_f32() } else if a.dash > 0.0 { a.dash } else { a.guard_ms.to_f32() }
         at += HELPER_SIZE
     }
     end.to_u32()
@@ -4286,12 +4336,12 @@ test "the numbers for the map fit TICK_CAP in web/window.js on the fullest floor
     assert most == 545u64 && most <= 1024u64
 }
 
-test "a helper comes along to the next floor, and changes nothing for the hero" {
+test "a helper without a role comes along to the next floor, and changes nothing for the hero" {
     let alone = as_hero(1u32, 5u32)
     alone.best_floor = 9u32
     let s = as_hero(1u32, 5u32)
     s.best_floor = 9u32
-    assert add_helper(mut s, 3u32) && s.dungeon.fighters[1].is_helper && s.dungeon.fighters[1].look == 3u32
+    assert add_helper(mut s, 2u32) && s.dungeon.fighters[1].is_helper && s.dungeon.fighters[1].look == 2u32
     let words: [u32; 50] = [0u32; 50]
     let other_words: [u32; 50] = [0u32; 50]
     let hurt = false
@@ -4324,6 +4374,409 @@ test "a helper comes along to the next floor, and changes nothing for the hero" 
     // at most 4, and only looks that exist
     assert !add_helper(mut s, LOOK_COUNT) && add_helper(mut s, 0u32) && add_helper(mut s, 1u32) && !add_helper(mut s, 2u32)
     assert s.dungeon.fighters.len() == MOST_FIGHTERS
+}
+
+// on an empty floor 1 with these helpers right beside him, looking right
+priv fn with_helpers(looks: [u32], level: u32) -> Model {
+    let s = as_hero(0u32, level)
+    for look in looks { assert add_helper(mut s, look, level) }
+    s
+}
+
+priv const IRON_DELVER: u32 = 3u32
+priv const MOSS_SCOUT: u32 = 1u32
+
+test "a helper is a level 0 hero plus his level, and then his role" {
+    let s = with_helpers([IRON_DELVER, MOSS_SCOUT, 2u32], 0u32)
+    let shield = s.dungeon.fighters[1]
+    let scout = s.dungeon.fighters[2]
+    let other = s.dungeon.fighters[3]
+    assert shield.max_hp == 40u32 && shield.attack == 3u32 && shield.defense == 6u32 && shield.speed == 3u32 && shield.hp == 40u32
+    assert scout.max_hp == 18u32 && scout.attack == 4u32 && scout.defense == 2u32 && ROLES[scout.role.to_u64()].walk == 1.2
+    assert other.role == NO_ROLE
+    let old = with_helpers([IRON_DELVER, MOSS_SCOUT], 10u32)
+    assert old.dungeon.fighters[1].max_hp == 140u32 && old.dungeon.fighters[1].attack == 8u32 && old.dungeon.fighters[1].defense == 16u32 && old.dungeon.fighters[1].speed == 13u32
+    assert old.dungeon.fighters[2].max_hp == 63u32 && old.dungeon.fighters[2].attack == 11u32 && old.dungeon.fighters[2].defense == 12u32
+    assert !add_helper(mut old, 1u32, 1001u32)
+    // everyone with a role has the skill it needs
+    let shields = 0u32
+    let scouts = 0u32
+    for look in 0u64..LOOK_COUNT.to_u64() {
+        let role = LOOKS[look].role
+        if role == NO_ROLE { continue }
+        assert SKILLS[look][0].kind == ROLES[role.to_u64()].skill || SKILLS[look][1].kind == ROLES[role.to_u64()].skill
+        if role == SHIELD { shields += 1u32 } else { scouts += 1u32 }
+    }
+    assert shields == 2u32 && scouts == 4u32
+}
+
+// how many monsters were hit in the last tick of 16 ms
+priv fn count_hits(s: Model) -> u32 {
+    let n = 0u32
+    for f in s.dungeon.foes { if f.hurt_ms >= HURT_MS - 16u32 { n += 1u32 } }
+    n
+}
+
+priv fn refill(mut s: Model) {
+    s.hero_hp = s.hero_max_hp
+    for i in 0u64..s.dungeon.fighters.len() { s.dungeon.fighters[i].hp = s.dungeon.fighters[i].max_hp }
+}
+
+test "20 fights with a hero who only stands: two helpers do no damage after 6 seconds" {
+    let early = 0u32
+    let late = 0u32
+    for seed in 1u64..=20u64 {
+        let s = with_helpers([IRON_DELVER, MOSS_SCOUT], 5u32)
+        s.floor = [1u32, 5u32, 9u32, 10u32][seed % 4u64]
+        enter_floor_now(mut s)
+        s.dungeon.luck = seed * 7919u64
+        s.dungeon.fighters[ME].hero = Walker { x: 1008.0, y: 900.0, facing: FACE_RIGHT }
+        // half of them never hit at all, the others once
+        let has_hit = seed % 2u64 == 0u64
+        s.dungeon.foes.push(Foe { hp: 100000u32, at: Walker { x: 1050.0, y: 900.0 }, state: FOE_CHASE })
+        let time = 0u32
+        while time < 30000u32 {
+            tick(mut s, 0, 0, if has_hit && time == 0u32 { HOLDS_SWING } else { 0u32 }, 16u32)
+            // the first one is my own
+            if time > 0u32 { if has_hit && time < LEAD_MS { early += count_hits(s) } else { late += count_hits(s) } }
+            refill(mut s)
+            time += 16u32
+        }
+        assert s.dungeon.foes.len() > 0u64 && !s.in_town
+    }
+    assert early > 60u32 && late == 0u32
+}
+
+// the longest lead after pressing `held` once with a monster this far away
+priv fn lead_after(look: u32, held: u32, far: f32) -> u32 {
+    let s = as_hero(look, 5u32)
+    s.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: ROOM_SPAWN_X + far }, state: FOE_REST })
+    s.dungeon.fighters[ME].safe_ms = 60000u32
+    let most = 0u32
+    tick(mut s, 0, 0, held, 16u32)
+    for _ in 0u32..70u32 {
+        if s.dungeon.fighters[ME].lead_ms > most { most = s.dungeon.fighters[ME].lead_ms }
+        tick(mut s, 0, 0, 0u32, 16u32)
+    }
+    most
+}
+
+test "a hit by hand, bolt, bomb or skill gives the lead for 6 seconds, a miss and a bubble do not" {
+    assert lead_after(0u32, HOLDS_SWING, 40.0) == LEAD_MS && lead_after(0u32, HOLDS_SWING, 200.0) == 0u32
+    assert lead_after(0u32, HOLDS_BOLT, 150.0) == LEAD_MS && lead_after(0u32, TAPS_BOMB, 90.0) == LEAD_MS
+    for kind in [DASH, RING, SHOT, CHILL] {
+        let (look, slot) = hero_with(kind)
+        assert lead_after(look, skill_key(slot), 60.0) == LEAD_MS && lead_after(look, skill_key(slot), 900.0) == 0u32
+    }
+    for kind in [GUARD, RAGE] {
+        let (look, slot) = hero_with(kind)
+        assert lead_after(look, skill_key(slot), 60.0) == 0u32
+    }
+    // to the moment
+    let s = with_helpers([IRON_DELVER], 0u32)
+    s.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: ROOM_SPAWN_X + 40.0 }, state: FOE_REST })
+    tick(mut s, 0, 0, HOLDS_SWING, 10u32)
+    for _ in 0u32..599u32 { tick(mut s, 0, 0, 0u32, 10u32); refill(mut s) }
+    assert s.dungeon.fighters[ME].lead_ms == 10u32
+    tick(mut s, 0, 0, 0u32, 10u32)
+    assert s.dungeon.fighters[ME].lead_ms == 0u32
+    // a helper's own hits do not make it longer
+    let own = with_helpers([IRON_DELVER], 0u32)
+    own.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: ROOM_SPAWN_X + 40.0 }, state: FOE_REST })
+    own.dungeon.fighters[ME].lead_ms = 500u32
+    for _ in 0u32..20u32 { tick(mut own, 0, 0, 0u32, 16u32) }
+    assert own.dungeon.foes[0].hp < 9000u32 && own.dungeon.fighters[ME].lead_ms == 500u32 - 320u32
+}
+
+test "a helper hits every 900 ms, the nearest monster within 350 pixels of me" {
+    let s = with_helpers([IRON_DELVER], 0u32)
+    // the monster is held in place
+    let foe = Foe { hp: 9000u32, at: Walker { x: ROOM_SPAWN_X + 60.0 }, state: FOE_EMERGE }
+    s.dungeon.foes.push(foe)
+    for _ in 0u32..900u32 {
+        s.dungeon.fighters[ME].lead_ms = LEAD_MS
+        s.dungeon.foes[0] = Foe { hp: s.dungeon.foes[0].hp, at: foe.at, state: FOE_REST }
+        tick(mut s, 0, 0, 0u32, 10u32)
+    }
+    // 9 seconds, 3 damage each, and he has to walk there first
+    let hits = (9000u32 - s.dungeon.foes[0].hp) / 3u32
+    assert hits == 10u32 || hits == 9u32
+    for far in [340.0f32, 360.0f32] {
+        let reach = with_helpers([IRON_DELVER], 0u32)
+        for _ in 0u32..300u32 {
+            reach.dungeon.fighters[ME].lead_ms = LEAD_MS
+            reach.dungeon.foes.clear()
+            reach.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: ROOM_SPAWN_X - far }, state: FOE_REST })
+            tick(mut reach, 0, 0, 0u32, 16u32)
+        }
+        assert distance(reach.dungeon.fighters[1].hero, Walker { x: ROOM_SPAWN_X - far }) < 50.0 == (far < LEAD_REACH)
+    }
+    let two = with_helpers([IRON_DELVER], 0u32)
+    two.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: ROOM_SPAWN_X + 250.0 } })
+    two.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: ROOM_SPAWN_X - 150.0 } })
+    let at = two.dungeon.fighters[1].hero
+    assert find_prey(two.dungeon, two.dungeon.fighters[ME].hero, at, dungeon_room(1u32)) == 1u64
+    // not one in the wall, and not one behind a wall
+    two.dungeon.foes[1].state = FOE_EMERGE
+    assert find_prey(two.dungeon, two.dungeon.fighters[ME].hero, at, dungeon_room(1u32)) == 0u64
+    two.dungeon.foes.clear()
+    two.dungeon.foes.push(Foe { at: Walker { x: 1008.0, y: 740.0 } })
+    assert find_prey(two.dungeon, Walker { x: 1008.0, y: 600.0 }, Walker { x: 1008.0, y: 600.0 }, dungeon_room(1u32)) == 1u64
+}
+
+// I am 60 pixels left of a monster in this state, and a shield stands at `x`
+priv fn target_with_shield_at(x: f32, state: u32) -> u64 {
+    let s = with_helpers([IRON_DELVER], 0u32)
+    s.dungeon.fighters[ME].hero = Walker { x: 1008.0, y: 600.0 }
+    s.dungeon.fighters[1].hero = Walker { x, y: 600.0 }
+    s.dungeon.foes.push(Foe { at: Walker { x: 1068.0, y: 600.0 }, state })
+    let _ = move_foes(mut s.dungeon, dungeon_room(1u32), 1u32, 16u32)
+    s.dungeon.foes[0].target
+}
+
+test "a monster takes a shield within 200 pixels as target, but finishes its attack first" {
+    let room = dungeon_room(1u32)
+    assert target_with_shield_at(1258.0, FOE_CHASE) == 1u64 && target_with_shield_at(1278.0, FOE_CHASE) == ME
+    assert target_with_shield_at(1258.0, FOE_WANDER) == 1u64 && target_with_shield_at(1278.0, FOE_WANDER) == ME
+    assert target_with_shield_at(1258.0, FOE_WINDUP) == ME
+    let s = with_helpers([IRON_DELVER], 0u32)
+    s.dungeon.fighters[ME].hero = Walker { x: 1008.0, y: 600.0 }
+    s.dungeon.fighters[1].hero = Walker { x: 1108.0, y: 600.0 }
+    // not through the rock
+    s.dungeon.foes.push(Foe { at: Walker { x: 1008.0, y: 760.0 }, state: FOE_CHASE })
+    let _ = move_foes(mut s.dungeon, room, 1u32, 16u32)
+    assert !sees(room, s.dungeon.foes[0].at, s.dungeon.fighters[1].hero) && s.dungeon.foes[0].target == ME
+    // a scout does not draw it away from me
+    let scout = with_helpers([MOSS_SCOUT], 0u32)
+    scout.dungeon.fighters[ME].hero = Walker { x: 1008.0, y: 600.0 }
+    scout.dungeon.fighters[1].hero = Walker { x: 1108.0, y: 600.0 }
+    scout.dungeon.foes.push(Foe { at: Walker { x: 1088.0, y: 600.0 }, state: FOE_CHASE })
+    let _ = move_foes(mut scout.dungeon, room, 1u32, 16u32)
+    assert scout.dungeon.foes[0].target == ME
+}
+
+// walks at the nearest monster, around walls the way monsters do, and hits it
+priv fn play_on(mut s: Model, ms: u32) {
+    let nearest: f32 = 9999.0
+    let goal = Walker {}
+    for f in s.dungeon.foes {
+        let far = distance(f.at, s.dungeon.fighters[ME].hero)
+        if can_fight(f) && far < nearest { nearest = far; goal = f.at }
+    }
+    let a = s.dungeon.fighters[ME]
+    if nearest < 9999.0 { go_to(mut a, goal, 34.0, dungeon_room(s.floor), hero_speed_px(s) * ms.to_f32() / 1000.0, ms) }
+    s.dungeon.fighters[ME] = a
+    tick(mut s, 0, 0, if nearest < 51.0 { HOLDS_SWING } else { 0u32 }, ms)
+}
+
+test "with a shield more than 70 percent of the attacks go at him while he stands" {
+    let all = 0u32
+    let at_shield = 0u32
+    for floor in [1u32, 4u32, 5u32, 9u32, 10u32] {
+        let attacks = 0u32
+        let taken = 0u32
+        for seed in 1u64..=20u64 {
+            let s = with_helpers([IRON_DELVER], floor - 1u32)
+            s.floor = floor
+            enter_floor_now(mut s)
+            s.dungeon.luck = seed * 7919u64
+            for _ in 0u32..1800u32 {
+                play_on(mut s, 33u32)
+                if is_down(s.dungeon.fighters[1]) || s.show_victory || s.in_town { break }
+                s.hero_hp = s.hero_max_hp
+                for f in s.dungeon.foes {
+                    if f.state != FOE_WINDUP || f.state_ms > 0u32 { continue }
+                    attacks += 1u32
+                    if f.target == 1u64 { taken += 1u32 }
+                }
+            }
+        }
+        assert taken * 100u32 > attacks * 70u32
+        all += attacks
+        at_shield += taken
+    }
+    assert all > 500u32 && at_shield * 100u32 > all * 70u32
+}
+
+test "a shield uses GUARD when a monster winds up at him, a scout rushes at 70 to 150 pixels" {
+    for look in [IRON_DELVER, 15u32] {
+        let s = with_helpers([look], 0u32)
+        s.dungeon.fighters[1].hero = Walker {}
+        s.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: ROOM_SPAWN_X + 30.0 }, state: FOE_WINDUP, target: ME })
+        tick(mut s, 0, 0, 0u32, 16u32)
+        assert s.dungeon.fighters[1].guard_ms == 0u32
+        // no hit of mine is needed
+        s.dungeon.foes[0] = Foe { hp: 9000u32, at: Walker { x: ROOM_SPAWN_X + 30.0 }, state: FOE_WINDUP, target: 1u64 }
+        for _ in 0u32..40u32 { tick(mut s, 0, 0, 0u32, 16u32) }
+        assert s.dungeon.fighters[1].guard_ms > 0u32 && s.dungeon.fighters[1].hp == 40u32 && s.dungeon.foes[0].state == FOE_REST && s.dungeon.fighters[1].skill_ms[0] > 5000u32
+        // it waits: the next one hits. 5 - 6 is at least a quarter
+        s.dungeon.fighters[1].guard_ms = 0u32
+        s.dungeon.foes[0] = Foe { hp: 9000u32, at: s.dungeon.fighters[1].hero, state: FOE_WINDUP, state_ms: 440u32, target: 1u64 }
+        tick(mut s, 0, 0, 0u32, 16u32)
+        assert s.dungeon.fighters[1].hp == 38u32 && s.hero_hp == s.hero_max_hp
+    }
+    for look in [MOSS_SCOUT, 5u32, 8u32, 12u32] {
+        for (far, is_led, will_rush) in [(60.0f32, true, false), (80.0f32, true, true), (140.0f32, true, true), (160.0f32, true, false), (100.0f32, false, false)] {
+            let s = with_helpers([look], 0u32)
+            s.dungeon.fighters[1].hero = Walker {}
+            s.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: ROOM_SPAWN_X + far }, state: FOE_REST })
+            if is_led { s.dungeon.fighters[ME].lead_ms = LEAD_MS }
+            tick(mut s, 0, 0, 0u32, 10u32)
+            assert s.dungeon.fighters[1].dash > 0.0 == will_rush
+            if !will_rush { continue }
+            for _ in 0u32..40u32 { tick(mut s, 0, 0, 0u32, 10u32) }
+            let damage = part_of(4u32, SKILLS[look.to_u64()][0].power)
+            assert s.dungeon.foes[0].hp <= 9000u32 - damage && s.dungeon.fighters[1].dash == 0.0 && s.dungeon.fighters[ME].dash == 0.0
+        }
+    }
+}
+
+test "a scout fetches stones close to me when nobody is chased, and they are mine" {
+    let s = with_helpers([IRON_DELVER, MOSS_SCOUT], 0u32)
+    s.dungeon.stones.push(Stone { at: Walker { x: ROOM_SPAWN_X + 190.0 } })
+    s.dungeon.stones.push(Stone { at: Walker { x: ROOM_SPAWN_X + 210.0, y: ROOM_SPAWN_Y - 60.0 } })
+    // chased: he stays
+    s.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: 1008.0, y: 300.0 }, state: FOE_REST })
+    for _ in 0u32..100u32 { s.dungeon.foes[0].state_ms = 0u32; tick(mut s, 0, 0, 0u32, 16u32) }
+    assert s.trip_stones == 0u32
+    s.dungeon.foes.clear()
+    for _ in 0u32..300u32 { tick(mut s, 0, 0, 0u32, 16u32) }
+    assert s.trip_stones == 1u32 && s.trip_stones_value == 1u32 && s.dungeon.stones.len() == 1u64
+    // and he is back at his place
+    assert distance(s.dungeon.fighters[2].hero, s.dungeon.fighters[ME].hero) < FOLLOW_START + 80.0
+    // a shield does not
+    let other = with_helpers([IRON_DELVER], 0u32)
+    other.dungeon.stones.push(Stone { at: Walker { x: ROOM_SPAWN_X + 100.0 } })
+    for _ in 0u32..300u32 { tick(mut other, 0, 0, 0u32, 16u32) }
+    assert other.trip_stones == 0u32
+}
+
+test "a scout says when a new floor has a chest" {
+    let told = 0u32
+    for look in [MOSS_SCOUT, IRON_DELVER] {
+        for seed in 1u64..40u64 {
+            let s = with_helpers([look], 0u32)
+            s.best_floor = 9u32
+            s.floor = 1u32 + (seed % 8u64).to_u32()
+            s.dungeon.luck = seed * 7919u64
+            go_deeper(mut s)
+            let has_chest = s.dungeon.props.len() > 0u64
+            assert (s.note == "Moss Scout: there is a chest here") == (has_chest && look == MOSS_SCOUT)
+            if has_chest && look == MOSS_SCOUT { told += 1u32 }
+        }
+    }
+    assert told > 3u32
+}
+
+test "helper kills give XP, stones and the stairs, but not Power Strike" {
+    let s = with_helpers([IRON_DELVER, MOSS_SCOUT], 0u32)
+    s.fights_won = POWER_STRIKE_AT - 1u32
+    for i in 0u32..kills_needed(1u32) {
+        assert !is_floor_open(s)
+        s.dungeon.foes.push(Foe { hp: 1u32, at: Walker { x: ROOM_SPAWN_X + 100.0 }, state: FOE_REST })
+        s.dungeon.fighters[ME].lead_ms = LEAD_MS
+        for _ in 0u32..200u32 { if s.dungeon.killed == i { tick(mut s, 0, 0, 0u32, 16u32) } }
+        assert s.dungeon.killed == i + 1u32
+    }
+    assert s.fights_won == POWER_STRIKE_AT - 1u32 && !has_power_strike(s) && s.trip_xp == 4u32 * cave_slime().xp
+    assert is_floor_open(s) && s.best_floor == 1u32 && s.dungeon.stones.len() + s.trip_stones.to_u64() >= 4u64
+    // the last one that is needed is mine, and a helper gets one in the same moment
+    let both = with_helpers([IRON_DELVER], 0u32)
+    both.dungeon.killed = kills_needed(1u32) + 1u32
+    reward(mut both, Kills { count: 1u32, xp: 5u32, name: "A" }, Kills { count: 1u32, xp: 5u32, name: "B" })
+    assert both.best_floor == 1u32 && both.fights_won == 1u32 && both.trip_xp == 10u32 && both.message == "Floor 1 cleared!"
+    // the boss too
+    let boss = with_helpers([IRON_DELVER], 0u32)
+    boss.floor = LAST_FLOOR
+    boss.dungeon.fighters[ME].lead_ms = LEAD_MS
+    boss.dungeon.foes.push(Foe { hp: 1u32, at: Walker { x: ROOM_SPAWN_X + 60.0 }, state: FOE_REST })
+    for _ in 0u32..60u32 { if !boss.show_victory { tick(mut boss, 0, 0, 0u32, 16u32) } }
+    assert boss.show_victory && boss.boss_beaten && boss.fights_won == 0u32
+}
+
+test "a fallen helper gets no hits, stays down on this floor and stands up on the next with half HP" {
+    let s = with_helpers([IRON_DELVER, MOSS_SCOUT], 0u32)
+    s.best_floor = 9u32
+    s.dungeon.fighters[1].hp = 1u32
+    s.dungeon.fighters[1].hero = Walker {}
+    s.dungeon.fighters[ME].hero = Walker { x: ROOM_SPAWN_X - 60.0 }
+    s.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: ROOM_SPAWN_X + 30.0 }, state: FOE_WINDUP, state_ms: 440u32, target: 1u64 })
+    s.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: ROOM_SPAWN_X + 30.0, y: ROOM_SPAWN_Y + 30.0 }, state: FOE_WINDUP, state_ms: 300u32, target: 1u64 })
+    s.dungeon.fighters[1].skill_ms = [9000u32, 9000u32]
+    tick(mut s, 0, 0, 0u32, 16u32)
+    assert is_down(s.dungeon.fighters[1]) && s.dungeon.fighters[1].fall_ms > 0u32
+    let at = s.dungeon.fighters[1].hero
+    for i in 0u32..1800u32 {
+        tick(mut s, if i % 100u32 < 50u32 { 1 } else { -1 }, 0, HOLDS_SWING, 33u32)
+        refill_hero(mut s)
+        assert s.dungeon.fighters[1].hp == 0u32 && distance(s.dungeon.fighters[1].hero, at) == 0.0 && s.dungeon.fighters[1].safe_ms <= SAFE_MS
+        // the one that had begun may finish, after that nobody goes for him
+        if i > 20u32 { for f in s.dungeon.foes { assert f.target != 1u64 || f.state != FOE_WINDUP } }
+    }
+    assert !s.in_town && s.floor == 1u32 && s.dungeon.fighters.len() == 3u64
+    // alone with him a monster forgets him
+    let room = dungeon_room(1u32)
+    s.dungeon.fighters[ME].hero = Walker { x: 200.0, y: 1140.0 }
+    s.dungeon.fighters[2].hero = Walker { x: 200.0, y: 1140.0 }
+    s.dungeon.foes.clear()
+    s.dungeon.foes.push(Foe { hp: 9u32, at: Walker { x: at.x + 20.0, y: at.y }, state: FOE_CHASE, target: 1u64 })
+    for _ in 0u32..60u32 {
+        let hits = move_foes(mut s.dungeon, room, 1u32, 16u32)
+        assert hits[1] == 0u32 && s.dungeon.foes[0].state == FOE_WANDER
+    }
+    go_deeper(mut s)
+    assert s.floor == 2u32 && s.dungeon.fighters[1].hp == 20u32 && s.dungeon.fighters[1].fall_ms == 0u32 && !is_down(s.dungeon.fighters[1])
+    // who did not fall keeps what he had
+    s.dungeon.fighters[2].hp = 7u32
+    go_deeper(mut s)
+    assert s.dungeon.fighters[1].hp == 20u32 && s.dungeon.fighters[2].hp == 7u32
+}
+
+priv fn refill_hero(mut s: Model) { s.hero_hp = s.hero_max_hp }
+
+test "the camp fire heals helpers, and going home or dying ends the hunt for them" {
+    let s = with_helpers([IRON_DELVER, MOSS_SCOUT], 0u32)
+    s.best_floor = 9u32
+    s.floor = 5u32
+    s.dungeon.fighters[1].hp = 0u32
+    s.dungeon.fighters[2].hp = 3u32
+    go_deeper(mut s)
+    assert s.floor == DEEP_CAVES_SAFE && s.dungeon.fighters[1].hp == 20u32
+    // I am whole myself
+    for _ in 0u32..300u32 { tick(mut s, 0, -1, 0u32, 16u32) }
+    assert s.hero_hp == s.hero_max_hp && s.dungeon.fighters[1].hp == 40u32 && s.dungeon.fighters[2].hp == 18u32
+    for is_dying in [false, true] {
+        let hunt = with_helpers([IRON_DELVER, MOSS_SCOUT], 0u32)
+        hunt.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: ROOM_SPAWN_X + 60.0 }, state: FOE_REST })
+        hunt.dungeon.fighters[ME].lead_ms = LEAD_MS
+        hunt.dungeon.fighters[1].hp = 0u32
+        hunt.dungeon.fighters[1].fall_ms = 900u32
+        if is_dying {
+            take_hit(mut hunt, 9999u32)
+            // a last bomb of mine is no reason to fight on
+            hunt.dungeon.props.push(Prop { kind: PROP_BOMB, at: Walker { x: ROOM_SPAWN_X + 60.0 }, ms: 1u32 })
+            tick(mut hunt, 0, 0, 0u32, 16u32)
+            let hp = hunt.dungeon.foes[0].hp
+            assert hp < 9000u32
+            for _ in 0u32..60u32 { tick(mut hunt, 0, 0, 0u32, 16u32); assert hunt.dungeon.foes[0].hp == hp }
+        } else {
+            go_town(mut hunt)
+        }
+        assert hunt.in_town && hunt.dungeon.fighters[ME].lead_ms == 0u32
+        for i in 1u64..3u64 {
+            let a = hunt.dungeon.fighters[i]
+            assert a.hp == a.max_hp && a.fall_ms == 0u32 && a.dash == 0.0 && a.guard_ms == 0u32 && a.skill_ms[0] == 0u32
+        }
+    }
+}
+
+test "what a helper left on the floor hits with his attack, not with mine" {
+    let s = with_helpers([IRON_DELVER, MOSS_SCOUT, 2u32], 0u32)
+    s.items[3] = 1u32
+    set_stats(mut s)
+    s.dungeon.fighters[ME].rage = 40u32
+    let attacks = attacks_now(s)
+    assert attacks[0] == attack_now(s) && attacks[0] > 5u32 && attacks[1] == 3u32 && attacks[2] == 4u32 && attacks[3] == 5u32
 }
 
 // all the bombs one can carry, and the spell book

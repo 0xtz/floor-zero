@@ -35,26 +35,28 @@ fn explorer() -> Hero {
 struct Look {
     art: str
     name: str
+    // what he does as a helper, a place in ROLES
+    role: u32 = NO_ROLE
 }
 
 const LOOK_COUNT: u32 = 18u32
 const LOOKS: [Look; 18] = [
     Look { art: "explorer", name: "Explorer" },
-    Look { art: "moss_scout", name: "Moss Scout" },
+    Look { art: "moss_scout", name: "Moss Scout", role: SCOUT },
     Look { art: "ember_blade", name: "Ember Blade" },
-    Look { art: "iron_delver", name: "Iron Delver" },
+    Look { art: "iron_delver", name: "Iron Delver", role: SHIELD },
     Look { art: "lantern_sage", name: "Lantern Sage" },
-    Look { art: "rose_blade", name: "Rose Blade" },
+    Look { art: "rose_blade", name: "Rose Blade", role: SCOUT },
     Look { art: "dawn_patron", name: "Linnet Vale" },
     Look { art: "pack_scout", name: "Tuck Pebblewick" },
-    Look { art: "spark_runner", name: "Kit Larkin" },
+    Look { art: "spark_runner", name: "Kit Larkin", role: SCOUT },
     Look { art: "forge_smith", name: "Brann Emberforge" },
     Look { art: "dusk_blade", name: "Hana Kurogane" },
     Look { art: "gold_fox", name: "Suzu Hanabi" },
-    Look { art: "wind_rapier", name: "Selene Aurelle" },
+    Look { art: "wind_rapier", name: "Selene Aurelle", role: SCOUT },
     Look { art: "gold_captain", name: "Cael Brightspear" },
     Look { art: "green_archmage", name: "Elowen Thistle" },
-    Look { art: "axe_bulwark", name: "Dorn Stonebeard" },
+    Look { art: "axe_bulwark", name: "Dorn Stonebeard", role: SHIELD },
     Look { art: "twin_blades", name: "Vesh Ravenhart" },
     Look { art: "giant_sword", name: "Vey Ravenhart" },
 ]
@@ -175,6 +177,30 @@ const SKILLS: [[Skill; 2]; 18] = [
         Skill { name: "Wide Cleave", kind: RING, wait_ms: 8000u32, power: 140u32, reach: 110.0 },
         Skill { name: "Comet Leap", kind: DASH, wait_ms: 13000u32, power: 220u32, reach: 200.0 },
     ],
+]
+
+// what a helper does in a fight. without a role he only follows, mage and healer come in step 014
+const NO_ROLE: u32 = 0u32
+const SHIELD: u32 = 1u32
+const SCOUT: u32 = 2u32
+
+// what is different from a hero of the helper's level without gear and stat points
+struct Role {
+    // percent
+    hp: u32 = 100u32
+    attack: u32 = 100u32
+    // on top
+    defense: u32 = 0u32
+    // times his walking speed, when he does not just walk beside a hero
+    walk: f32 = 1.0
+    // the kind of the one skill he uses, every look with this role has it in SKILLS
+    skill: u32 = GUARD
+}
+
+const ROLES: [Role; 3] = [
+    Role {},
+    Role { hp: 200u32, attack: 50u32, defense: 4u32, skill: GUARD },
+    Role { hp: 90u32, attack: 70u32, walk: 1.2, skill: DASH },
 ]
 
 // monsters, each written once. any dungeon may use any of them

@@ -557,6 +557,64 @@ body {
   background: #d9503c;
 }
 
+.map_hp.is_friend,
+.map_face_hp {
+  background: #11241c;
+}
+
+.is_friend > .map_hp_fill,
+.map_face_hp > .map_hp_fill {
+  background: #62d18c;
+}
+
+/* the helpers' faces, just under my own bars */
+.map_faces {
+  position: absolute;
+  left: 14px;
+  top: 126px;
+  z-index: 2;
+  display: flex;
+  gap: 6px;
+}
+
+.map_face {
+  border: 2px solid #7f6343;
+  background: #121c1d;
+}
+
+.map_face_picture {
+  width: 36px;
+  height: 36px;
+  image-rendering: pixelated;
+  background-repeat: no-repeat;
+}
+
+.map_face_hp {
+  height: 6px;
+  border-top: 2px solid #7f6343;
+}
+
+.map_face.is_down {
+  border-color: #354c4a;
+}
+
+.map_face.is_down > .map_face_picture {
+  filter: grayscale(1) brightness(0.55);
+}
+
+/* the place name and the messages are under my bars here: go below them, and stay at the edge of a tall phone */
+@media (max-width: 979px) {
+  .map_faces {
+    top: 182px;
+  }
+}
+
+@media (max-width: 759px) and (orientation: portrait) {
+  .map_faces {
+    flex-direction: column;
+  }
+}
+
 /* the painted arch in the north wall: dark while closed, lit when open */
 .map_stairs {
   width: 96px;

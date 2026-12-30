@@ -45,6 +45,7 @@ const STEP_PX = 60 // ground covered between two step sounds
 const SWING_SHOWN_MS = 170
 const SWING_MS = 380
 const FALL_MS = 900
+const SAFE_MS = 600
 const ROW = [0, 1, 2, 2] // hero sheet row for facing down, up, right, left (left is right, flipped)
 const LEFT = 3
 const SWING_ANGLE = [90, -90, 0, 180]
@@ -95,6 +96,14 @@ const SHOT = 5
 const HEAL = 8
 const PROP_SIZE = 5
 const HELPER_SIZE = 8 // numbers of each helper, behind the props
+// what a helper does, a sum of these: see read_surface_tick
+const WALKS = 1
+const GUARDS = 2
+const DASHES = 4
+const IS_DOWN = 8
+const IS_HIT = 16
+const FACE_PX = 36 // width of a face under my bars, same as .map_face in style.css
+const FACE_ART_PX = 26 // how much of the hero picture it shows
 const FLASH_MS = 450
 const GUARD_ENDS_MS = 400
 const TRAIL_MS = 220
@@ -155,15 +164,17 @@ const make_person = root => ({
   root, shadow: make(root, 'map_shadow'), el: make(root, 'map_hero'),
   // `sheet` is his walk. `action_sheet` is attack, hurt and fall, the _1 sheet: without one he keeps the walk sheet
   name: '', sheet: null, action_sheet: null, painted: null, x: 0, y: 0, walked_px: 0, is_walking: false,
+  // what a skill does to him as long as it lasts, see draw_skills
+  guard: make(root, 'map_guard'), rage: make(root, 'map_rage'), trail: make(root, 'map_trail'),
+  // where the last dash began, and the clock when it was last seen going on
+  dash_from: null, dash_seen: -Infinity,
 })
 // the whole map has my colors, so the skills and shots in it are mine. each helper has a root with his own
 const me = make_person(world)
 const helpers = []
 const slash = make(world, 'map_slash')
-// what a skill does to the hero as long as it lasts, see draw_skills
-const guard = make(world, 'map_guard')
-const rage = make(world, 'map_rage')
-const trail = make(world, 'map_trail')
+// a face for each helper, under my own bars
+const faces = make(box, 'map_faces')
 const power = make(make(box, 'map_power'), 'map_power_fill')
 box.setAttribute('aria-hidden', 'true')
 box.hidden = true
@@ -184,9 +195,6 @@ let size = null
 let frame = 0
 let last_ms = 0
 let hidden_at = -Infinity
-// where the last dash began, and the clock when it was last seen going on
-let dash_from = null
-let dash_seen = -Infinity
 let floor = -1
 let fronts = []
 let last_ui_rev = -1
@@ -252,7 +260,7 @@ function dress(person, name) {
 }
 
 function build(name) {
-  world.append(stairs, heal_spot, guild_spot, prompt, me.shadow, trail, rage, me.el, slash, guard)
+  world.append(stairs, heal_spot, guild_spot, prompt, me.shadow, me.trail, me.rage, me.el, slash, me.guard)
   dress(me, name)
 }
 
@@ -296,18 +304,41 @@ function draw_person(person, { facing, height = 0, swing_ms = SWING_MS, safe_ms 
   el.classList.toggle('is_safe', safe_ms > 0 && fall_ms === 0)
 }
 
-// hp and the time of what he does are not shown before 013
-function draw_helper(i, [x, y, facing, look, swing_ms, , is_walking]) {
+// his face, cut out of the first cell of the walking sheet
+function paint_face(el, name, { file, cell, feet }) {
+  const zoom = FACE_PX / FACE_ART_PX
+  Object.assign(el.style, {
+    backgroundImage: `url('./art/${file}')`,
+    backgroundSize: `${4 * cell * zoom}px auto`,
+    backgroundPosition: `${-(cell - FACE_ART_PX) / 2 * zoom}px ${-(feet - (HERO_TALL[name] ?? 47)) * zoom}px`,
+  })
+}
+
+function draw_helper(i, now, [x, y, facing, look, swing_ms, hp, does, time]) {
   helpers[i] ??= (() => {
     const root = make(null, 'map_helper')
     // before me: where we stand on one line, I am on top
     me.shadow.before(root)
-    return { ...make_person(root), x, y }
+    const bar = make(root, 'map_hp is_friend')
+    const face = make(faces, 'map_face')
+    return { ...make_person(root), x, y, bar, fill: make(bar, 'map_hp_fill'), face, picture: make(face, 'map_face_picture'), face_fill: make(make(face, 'map_face_hp'), 'map_hp_fill') }
   })()
+  const helper = helpers[i]
   const name = game.look(look)
-  if (helpers[i].name !== name) dress(helpers[i], name)
-  move_person(helpers[i], x, y, is_walking === 1)
-  draw_person(helpers[i], { facing, swing_ms })
+  if (helper.name !== name) {
+    dress(helper, name)
+    if (helper.sheet) paint_face(helper.picture, name, helper.sheet)
+  }
+  const is_down = (does & IS_DOWN) > 0
+  const dash = does & DASHES ? time : 0
+  // before he moves: a dash begins where he stood
+  draw_skills(helper, now, Math.round(x), Math.round(y), 0, does & GUARDS ? time : 0, 0, dash)
+  move_person(helper, x, y, (does & WALKS) > 0)
+  draw_person(helper, { facing, swing_ms, safe_ms: does & IS_HIT ? SAFE_MS : 0, fall_ms: is_down ? time : 0, dash })
+  helper.bar.hidden = is_down
+  helper.bar.style.transform = `translate(${Math.round(x)}px, ${Math.round(y) - HERO_PX - 12}px)`
+  helper.fill.style.width = helper.face_fill.style.width = `${hp * 100}%`
+  helper.face.classList.toggle('is_down', is_down)
 }
 
 // centers the room when it fits on screen, otherwise follows the hero within room edges
@@ -383,7 +414,8 @@ function draw_crack(el, x, y, way, state_ms, leap) {
 }
 
 // time left of a guard and a rage, and the pixels a dash still goes. style.css has the pictures
-function draw_skills(now, x, y, height, guard_ms, rage_ms, dash) {
+function draw_skills(person, now, x, y, height, guard_ms, rage_ms, dash) {
+  const { guard, rage, trail } = person
   const is_still = reduced_motion.matches
   guard.hidden = guard_ms === 0
   guard.style.transform = `translate(${x}px, ${y - height}px)`
@@ -395,14 +427,14 @@ function draw_skills(now, x, y, height, guard_ms, rage_ms, dash) {
   rage.style.zIndex = y - 1
   if (dash > 0) {
     // seen first after one step, so it starts where he stood a frame ago
-    dash_from ??= [me.x, me.y]
-    dash_seen = now
-    const [from_x, from_y] = dash_from
+    person.dash_from ??= [person.x, person.y]
+    person.dash_seen = now
+    const [from_x, from_y] = person.dash_from
     trail.style.width = `${Math.hypot(x - from_x, y - from_y)}px`
     trail.style.transform = `translate(${from_x}px, ${from_y - 28}px) rotate(${Math.atan2(y - from_y, x - from_x)}rad)`
     trail.style.zIndex = Math.round(Math.max(y, from_y)) - 1
-  } else dash_from = null
-  const gone = (now - dash_seen) / TRAIL_MS
+  } else person.dash_from = null
+  const gone = (now - person.dash_seen) / TRAIL_MS
   trail.hidden = gone >= 1
   trail.style.opacity = 1 - gone
 }
@@ -441,7 +473,7 @@ function draw(now, state, wants_to_walk) {
   const [exact_x, exact_y, facing, height, swing_ms, is_power, safe_ms, stairs_x, stairs_y, stairs_state, next_floor, power_part, count, fall_ms, heal_x, heal_y, ui_rev, guild_x, guild_y, stone_count, prop_count, next_scene, guard_ms, rage_ms, dash] = state
   scene = next_scene
   // before me.x changes: a dash begins there
-  draw_skills(now, Math.round(exact_x), Math.round(exact_y), height, guard_ms, rage_ms, dash)
+  draw_skills(me, now, Math.round(exact_x), Math.round(exact_y), height, guard_ms, rage_ms, dash)
   const old_walked_px = me.walked_px
   move_person(me, exact_x, exact_y, wants_to_walk)
   if (me.is_walking && height === 0 && Math.ceil(me.walked_px / STEP_PX) > Math.ceil(old_walked_px / STEP_PX)) play('step')
@@ -450,8 +482,10 @@ function draw(now, state, wants_to_walk) {
   if (next_floor !== floor) {
     floor = next_floor
     me.painted = null
-    trail.hidden = true
-    dash_seen = -Infinity
+    for (const person of [me, ...helpers]) {
+      person.trail.hidden = true
+      person.dash_seen = -Infinity
+    }
     const room_name = floor === 0 ? 'town' : game.map()
     build_room(game.room(), room_name)
     play_music(floor === 0 ? 'town' : room_name.endsWith('_boss') ? 'boss' : 'dungeon')
@@ -526,8 +560,8 @@ function draw(now, state, wants_to_walk) {
 
   const helpers_at = props_at + prop_count * PROP_SIZE
   const helper_count = (state.length - helpers_at) / HELPER_SIZE
-  for (let i = 0; i < helper_count; i++) draw_helper(i, state.slice(helpers_at + i * HELPER_SIZE, helpers_at + (i + 1) * HELPER_SIZE))
-  for (const { root } of helpers.splice(helper_count)) root.remove()
+  for (let i = 0; i < helper_count; i++) draw_helper(i, now, state.slice(helpers_at + i * HELPER_SIZE, helpers_at + (i + 1) * HELPER_SIZE))
+  for (const { root, face } of helpers.splice(helper_count)) { root.remove(); face.remove() }
   draw_person(me, { facing, height, swing_ms, safe_ms, fall_ms, dash })
 }
 

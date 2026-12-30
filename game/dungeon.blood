@@ -100,6 +100,21 @@ const FOLLOW_STUCK_MS: u32 = 3000u32
 const FOLLOW_GAIN: f32 = 1.0
 // this close to where he last saw him he has looked there
 const SEARCH_REACH: f32 = 8.0
+// helpers attack only this long after a hit of the hero they follow
+const LEAD_MS: u32 = 6000u32
+// and only monsters this close to him
+const LEAD_REACH: f32 = 350.0
+// from one hit of a helper to his next
+const HELPER_HIT_MS: u32 = 900u32
+// he walks this close to a monster. from here it is always in his swing
+const HELPER_NEAR: f32 = 44.0
+// a monster goes for a shield it sees this close
+const SHIELD_REACH: f32 = 200.0
+// a scout rushes at a monster between these two
+const RUSH_FROM: f32 = 70.0
+const RUSH_TO: f32 = 150.0
+// a scout fetches stones this close to the hero
+const FETCH_REACH: f32 = 200.0
 // feet that stand beside each other in a doorway
 const DOOR_SIDE: f32 = 30.0
 
@@ -261,10 +276,21 @@ pub struct Fighter {
     is_off_exit: bool = false
     // the hero was already told that the chest needs a key
     is_at_chest: bool = false
-    // walks behind a hero, see `move_helpers`. monsters ignore him
+    // time left in which this hero's helpers attack, see `lead`
+    lead_ms: u32 = 0u32
+    // walks behind a hero and fights beside him, see `move_helpers`
     is_helper: bool = false
-    // a helper: who he looks like, a place in LOOKS
+    // a helper: who he looks like, a place in LOOKS, and what he does, a place in ROLES
     look: u32 = 0u32
+    role: u32 = NO_ROLE
+    // the numbers of a hero are in Model. at 0 hp a helper lies there until the next floor
+    hp: u32 = 1u32
+    max_hp: u32 = 1u32
+    attack: u32 = 0u32
+    defense: u32 = 0u32
+    speed: u32 = 0u32
+    // time left until his next hit
+    hit_wait_ms: u32 = 0u32
     path: Path = Path {}
     is_walking: bool = false
     // where he last saw the one he follows, and whether he still has to look there
@@ -337,6 +363,28 @@ fn distance(a: Walker, b: Walker) -> f32 {
 // nothing can hurt him
 fn is_guarded(a: Fighter) -> bool { a.guard_ms > 0u32 || a.dash > 0.0 }
 
+// a helper without hp. he keeps his place in `fighters`
+fn is_down(a: Fighter) -> bool { a.is_helper && a.hp == 0u32 }
+
+// monsters do not see a helper who lies there or who does not fight
+fn is_ignored(a: Fighter) -> bool { is_down(a) || a.is_helper && a.role == NO_ROLE }
+
+fn walk_speed(speed: u32) -> f32 { (160.0 + speed.to_f32() * 5.0) * PACE }
+
+// `ms` pass for everything one fighter waits for, except his skills
+fn pass_time(mut a: Fighter, ms: u32) {
+    a.swing_ms = less(a.swing_ms, ms)
+    a.power_ms = less(a.power_ms, ms)
+    a.jump_ms = less(a.jump_ms, ms)
+    a.safe_ms = less(a.safe_ms, ms)
+    a.bolt_ms = less(a.bolt_ms, ms)
+    a.guard_ms = less(a.guard_ms, ms)
+    a.rage_ms = less(a.rage_ms, ms)
+    if a.rage_ms == 0u32 { a.rage = 0u32 }
+    a.lead_ms = less(a.lead_ms, ms)
+    a.hit_wait_ms = less(a.hit_wait_ms, ms)
+}
+
 // what a skill still does to the hero stops at once. the waits go on
 fn end_skills(mut a: Fighter) {
     a.guard_ms = 0u32
@@ -376,6 +424,23 @@ fn enter_floor(mut d: Dungeon) {
         d.fighters[i].is_off_stairs = false
         d.fighters[i].is_off_exit = false
         d.fighters[i].fall_ms = 0u32
+        d.fighters[i].lead_ms = 0u32
+        // who fell on the last floor stands up again
+        if is_down(d.fighters[i]) { d.fighters[i].hp = part_of(d.fighters[i].max_hp, 50u32) }
+        end_skills(mut d.fighters[i])
+    }
+}
+
+// the hero is home or dead. the helpers of the next hunt start whole
+fn end_hunt(mut d: Dungeon) {
+    for i in 0u64..d.fighters.len() {
+        d.fighters[i].lead_ms = 0u32
+        if !d.fighters[i].is_helper { continue }
+        d.fighters[i].hp = d.fighters[i].max_hp
+        d.fighters[i].fall_ms = 0u32
+        d.fighters[i].safe_ms = 0u32
+        d.fighters[i].hit_wait_ms = 0u32
+        d.fighters[i].skill_ms = [0u32; 2]
         end_skills(mut d.fighters[i])
     }
 }
@@ -397,7 +462,7 @@ fn spawn(mut d: Dungeon, floor: u32) {
         let at = if is_boss_floor(floor) { BOSS_SPAWN } else { CAVE_SPAWNS[roll(mut d, CAVE_SPAWN_COUNT)] }
         let is_free = true
         for i in 0u64..d.fighters.len() {
-            // helpers do not count: monsters ignore them, so with one the same monsters come at the same places
+            // only heroes count: a helper near the stone circle must not keep the boss away
             if !d.fighters[i].is_helper && distance(at, d.fighters[i].hero) <= SPAWN_DISTANCE { is_free = false }
         }
         for i in 0u64..d.foes.len() {
@@ -521,20 +586,132 @@ fn helper_place(hero: Walker, n: u64, room: str) -> Walker {
     hero
 }
 
-// every helper walks behind fighter `who`. `step` is how far that one walks in `ms`. never uses `roll`
-fn move_helpers(mut d: Dungeon, who: u64, room: str, step: f32, ms: u32) {
+// every helper of fighter `who` fights beside him or walks behind him. `step` is how far that one walks in `ms`.
+// returns what they killed. without a kill it never uses `roll`
+fn move_helpers(mut d: Dungeon, who: u64, room: str, floor: u32, step: f32, ms: u32) -> Kills {
+    let won = Kills {}
     // a moment without time moves nobody
-    if ms == 0u32 { return }
-    let hero = d.fighters[who].hero
+    if ms == 0u32 { return won }
     let n = 0u64
     for i in 0u64..d.fighters.len() {
         if !d.fighters[i].is_helper { continue }
-        let a = d.fighters[i]
-        let place = helper_place(hero, n, room)
+        let place = helper_place(d.fighters[who].hero, n, room)
         n += 1u64
-        follow(mut a, hero, place, room, step, ms)
+        if is_down(d.fighters[i]) {
+            // the time of his fall, for the picture
+            if d.fighters[i].fall_ms < FALL_MS { d.fighters[i].fall_ms += ms }
+            continue
+        }
+        pass_time(mut d.fighters[i], ms)
+        for slot in 0u64..2u64 { d.fighters[i].skill_ms[slot] = less(d.fighters[i].skill_ms[slot], ms) }
+        if d.fighters[i].role != NO_ROLE && helper_acts(mut d, who, i, room, floor, ms, mut won) { continue }
+        let a = d.fighters[i]
+        follow(mut a, d.fighters[who].hero, place, room, step, ms)
         d.fighters[i] = a
     }
+    won
+}
+
+// what helper `i` does before he just follows. false when there is nothing to do
+fn helper_acts(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, ms: u32, mut won: Kills) -> bool {
+    let hero = d.fighters[who].hero
+    let role = ROLES[d.fighters[i].role.to_u64()]
+    let skills = SKILLS[d.fighters[i].look.to_u64()]
+    let slot = if skills[0].kind == role.skill { 0u64 } else { 1u64 }
+    let is_ready = d.fighters[i].skill_ms[slot] == 0u32
+    let is_led = d.fighters[who].lead_ms > 0u32 && d.fighters[who].fall_ms == 0u32
+    // a rush is an attack too
+    if !is_led { d.fighters[i].dash = 0.0 }
+    if role.skill == GUARD && is_ready && is_wound_up_at(d, i) {
+        d.fighters[i].skill_ms[slot] = skills[slot].wait_ms
+        let _ = cast(mut d, i, slot, skills[slot], 0.0, 0.0, 0u32, room, floor)
+    }
+    if d.fighters[i].dash > 0.0 {
+        add_kills(mut won, rush(mut d, i, room, floor, ms))
+        return true
+    }
+    let a = d.fighters[i]
+    if distance(a.hero, hero) > FOLLOW_LOST { return false }
+    let step = walk_speed(a.speed) * role.walk * ms.to_f32() / 1000.0
+    let prey = if is_led { find_prey(d, hero, a.hero, room) } else { d.foes.len() }
+    if prey < d.foes.len() {
+        let foe = d.foes[prey].at
+        let far = distance(a.hero, foe)
+        if role.skill == DASH && is_ready && far >= RUSH_FROM && far <= RUSH_TO {
+            let way_x = (foe.x - a.hero.x) / far
+            let way_y = (foe.y - a.hero.y) / far
+            face(mut d.fighters[i].hero, way_x, way_y)
+            d.fighters[i].skill_ms[slot] = skills[slot].wait_ms
+            add_kills(mut won, cast(mut d, i, slot, skills[slot], way_x, way_y, a.attack, room, floor))
+            add_kills(mut won, rush(mut d, i, room, floor, ms))
+            return true
+        }
+        go_to(mut a, foe, HELPER_NEAR, room, step, ms)
+        let is_hit = a.hit_wait_ms == 0u32 && is_in_swing(a.hero, foe)
+        if is_hit { a.hit_wait_ms = HELPER_HIT_MS }
+        d.fighters[i] = a
+        if is_hit { add_kills(mut won, swing(mut d, i, room, floor, a.attack, false)) }
+        return true
+    }
+    if a.role == SCOUT && !is_chased(d) {
+        let nearest = 9999.0
+        let stone = Walker {}
+        for g in d.stones {
+            let far = distance(g.at, a.hero)
+            if far < nearest && distance(g.at, hero) < FETCH_REACH && can_walk_to(room, a.hero, g.at) { nearest = far; stone = g.at }
+        }
+        if nearest < 9999.0 {
+            go_to(mut a, stone, 1.0, room, step, ms)
+            d.fighters[i] = a
+            return true
+        }
+    }
+    false
+}
+
+// the monster a helper at `at` goes for: the nearest one that is close to the hero and that his feet can reach.
+// when a wall is between them he follows the hero instead, who is in the fight
+fn find_prey(d: Dungeon, hero: Walker, at: Walker, room: str) -> u64 {
+    let found = d.foes.len()
+    let nearest = 9999.0
+    for i in 0u64..d.foes.len() {
+        let f = d.foes[i]
+        let far = distance(at, f.at)
+        if can_fight(f) && far < nearest && distance(hero, f.at) <= LEAD_REACH && can_walk_to(room, at, f.at) {
+            found = i
+            nearest = far
+        }
+    }
+    found
+}
+
+// some monster is about to hit him
+fn is_wound_up_at(d: Dungeon, who: u64) -> bool {
+    for f in d.foes { if f.state == FOE_WINDUP && f.target == who { return true } }
+    false
+}
+
+// walks up to `near` pixels from a point and looks at it
+fn go_to(mut a: Fighter, goal: Walker, near: f32, room: str, step: f32, ms: u32) {
+    let old = a.hero
+    if distance(old, goal) >= near { chase(mut a.hero, mut a.path, room, goal, step, ms) }
+    a.is_walking = distance(old, a.hero) > 0.0
+    face(mut a.hero, goal.x - a.hero.x, goal.y - a.hero.y)
+    a.behind = FOLLOW_GAIN
+    a.stuck_ms = 0u32
+}
+
+fn add_kills(mut won: Kills, more: Kills) {
+    if more.count == 0u32 { return }
+    won.count += more.count
+    won.xp += more.xp
+    won.name = more.name.clone()
+}
+
+// like a hero he looks to the side when he goes diagonally
+fn face(mut at: Walker, dx: f32, dy: f32) {
+    if dx.abs() + dy.abs() == 0.0 { return }
+    at.facing = if dx.abs() * 2.0 > dy.abs() { if dx > 0.0 { FACE_RIGHT } else { FACE_LEFT } } else if dy > 0.0 { FACE_DOWN } else { FACE_UP }
 }
 
 // like `sees`, but for his feet: nothing is in his way on the straight line
@@ -574,26 +751,37 @@ fn follow(mut a: Fighter, hero: Walker, place: Walker, room: str, step: f32, ms:
     // most of the time he sees him again from there
     if distance(old, a.last_seen) < SEARCH_REACH { a.is_searching = false }
     let target = if !a.is_searching || can_walk_to(room, old, place) { place } else { a.last_seen }
-    chase(mut a.hero, mut a.path, room, target, if far > FOLLOW_FAR { step * FOLLOW_FASTER } else { step }, ms)
+    chase(mut a.hero, mut a.path, room, target, if far > FOLLOW_FAR { step * FOLLOW_FASTER * ROLES[a.role.to_u64()].walk } else { step }, ms)
     // only his own steps: walking after someone who runs away is not being stuck
     a.behind -= far - distance(a.hero, hero)
-    let dx = a.hero.x - old.x
-    let dy = a.hero.y - old.y
-    // like a hero he looks to the side when he walks diagonally
-    if dx.abs() + dy.abs() > 0.0 {
-        a.hero.facing = if dx.abs() * 2.0 > dy.abs() { if dx > 0.0 { FACE_RIGHT } else { FACE_LEFT } } else if dy > 0.0 { FACE_DOWN } else { FACE_UP }
-    } else {
-        a.hero.facing = old.facing
-    }
+    a.hero.facing = old.facing
+    face(mut a.hero, a.hero.x - old.x, a.hero.y - old.y)
 }
 
-// the nearest fighter a monster at `at` can see, fighters.len() when it sees nobody
+// the nearest shield a monster at `at` sees close by, fighters.len() without one. `old` stays when he is one
+fn find_shield(d: Dungeon, room: str, at: Walker, old: u64) -> u64 {
+    let found = d.fighters.len()
+    let nearest = SHIELD_REACH
+    for i in 0u64..d.fighters.len() {
+        let a = d.fighters[i]
+        if a.role != SHIELD || is_ignored(a) { continue }
+        let far = distance(at, a.hero)
+        if far >= SHIELD_REACH || !sees(room, at, a.hero) { continue }
+        if i == old { return i }
+        if far < nearest { found = i; nearest = far }
+    }
+    found
+}
+
+// the fighter a monster at `at` goes for: a shield close by, else the nearest it can see. fighters.len() when it sees nobody
 fn nearest_seen(d: Dungeon, room: str, at: Walker) -> u64 {
+    let shield = find_shield(d, room, at, d.fighters.len())
+    if shield < d.fighters.len() { return shield }
     let found = d.fighters.len()
     let nearest = LOSE_SIGHT
     for i in 0u64..d.fighters.len() {
         let a = d.fighters[i]
-        if a.is_helper { continue }
+        if is_ignored(a) { continue }
         let far = distance(at, a.hero)
         if far < a.sight && far < nearest && sees(room, at, a.hero) {
             found = i
@@ -603,13 +791,21 @@ fn nearest_seen(d: Dungeon, room: str, at: Walker) -> u64 {
     found
 }
 
-// a chasing monster that lost sight of its fighter goes for another one it sees. when it sees nobody, it still follows the old one
+// a chasing monster changes to a shield close by, and when it lost sight of its fighter or he fell, to another one it sees.
+// when it sees nobody it still follows the old one, but not one who lies there
 fn find_target(d: Dungeon, mut f: Foe, room: str) {
     if d.fighters.len() == 1u64 { return }
-    let old = d.fighters[f.target].hero
-    if distance(f.at, old) <= LOSE_SIGHT && sees(room, f.at, old) { return }
-    let seen = nearest_seen(d, room, f.at)
-    if seen == d.fighters.len() { return }
+    let old = d.fighters[f.target]
+    let seen = find_shield(d, room, f.at, f.target)
+    if seen == f.target { return }
+    if seen == d.fighters.len() {
+        if !is_down(old) && distance(f.at, old.hero) <= LOSE_SIGHT && sees(room, f.at, old.hero) { return }
+        seen = nearest_seen(d, room, f.at)
+    }
+    if seen == d.fighters.len() {
+        if is_down(old) { set_state(mut f, FOE_WANDER) }
+        return
+    }
     f.target = seen
     // the wall it followed was on the way to the old one
     f.path.detour_ms = 0u32
@@ -652,7 +848,7 @@ fn think(mut d: Dungeon, mut f: Foe, room: str, floor: u32, ms: u32) -> bool {
             if f.state_ms >= WINDUP_MS {
                 set_state(mut f, FOE_REST)
                 let a = d.fighters[f.target]
-                return far < FOE_HIT_REACH && !is_in_air(a) && !is_guarded(a) && a.safe_ms == 0u32
+                return far < FOE_HIT_REACH && !is_in_air(a) && !is_guarded(a) && !is_down(a) && a.safe_ms == 0u32
             }
         }
         _ => {
@@ -713,8 +909,12 @@ fn drop_stone(mut d: Dungeon, stone: Stone) {
     if d.stones.len() < MAX_FLOOR_STONES { d.stones.push(stone) }
 }
 
+// a hit of a hero landed, by hand, bolt, bomb or skill: his helpers attack now
+fn lead(mut a: Fighter) { if !a.is_helper { a.lead_ms = LEAD_MS } }
+
 // one foe takes damage by fighter `who`, that comes from `from`
 fn hurt(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, damage: u32, from: Walker, mut won: Kills) {
+    lead(mut d.fighters[who])
     let f = d.foes[i]
     f.hurt_ms = HURT_MS
     if damage >= f.hp {
@@ -855,7 +1055,10 @@ fn cast(mut d: Dungeon, who: u64, slot: u64, k: Skill, way_x: f32, way_y: f32, a
             d.props.push(Prop { kind: PROP_CHILL, at: hero, reach: k.reach })
             for i in 0u64..d.foes.len() {
                 let f = d.foes[i]
-                if can_fight(f) && distance(hero, f.at) < k.reach && sees(room, hero, f.at) { d.foes[i].chill_ms = k.ms }
+                if can_fight(f) && distance(hero, f.at) < k.reach && sees(room, hero, f.at) {
+                    d.foes[i].chill_ms = k.ms
+                    lead(mut d.fighters[who])
+                }
             }
         }
     }
@@ -1390,7 +1593,7 @@ test "helpers walk behind a hero on every floor, never in a wall and never far a
                 if d.fighters[0].dash > 0.0 { let _ = rush(mut d, 0u64, room, floor, 33u32) } else { walk(mut d.fighters[0].hero, room, dx, dy, 4.0) }
                 let luck = d.luck
                 let old: Vec<Fighter> = d.fighters.clone()
-                move_helpers(mut d, 0u64, room, 4.0, 33u32)
+                let _ = move_helpers(mut d, 0u64, room, floor, 4.0, 33u32)
                 assert d.luck == luck && distance(old[0].hero, d.fighters[0].hero) == 0.0
                 for i in 1u64..4u64 {
                     let at = d.fighters[i].hero
@@ -1412,19 +1615,19 @@ test "a helper starts and stops without shaking, and appears beside a hero who i
     // on his place, and a bit away from it, he stands still
     for x in [1008.0f32, 1090.0f32] {
         d.fighters[0].hero.x = x
-        move_helpers(mut d, 0u64, room, 2.0, 16u32)
+        let _ = move_helpers(mut d, 0u64, room, 1u32, 2.0, 16u32)
         assert !d.fighters[1].is_walking && d.fighters[1].hero.x == 948.0 && d.fighters[1].hero.facing == FACE_DOWN
     }
     d.fighters[0].hero.x = 1140.0
-    move_helpers(mut d, 0u64, room, 2.0, 16u32)
+    let _ = move_helpers(mut d, 0u64, room, 1u32, 2.0, 16u32)
     assert d.fighters[1].is_walking && d.fighters[1].hero.x == 950.0 && d.fighters[1].hero.facing == FACE_RIGHT
     // a moment without time changes nothing
-    move_helpers(mut d, 0u64, room, 0.0, 0u32)
+    let _ = move_helpers(mut d, 0u64, room, 1u32, 0.0, 0u32)
     assert d.fighters[1].is_walking && d.fighters[1].hero.x == 950.0
-    for _ in 0u32..100u32 { move_helpers(mut d, 0u64, room, 2.0, 16u32) }
+    for _ in 0u32..100u32 { let _ = move_helpers(mut d, 0u64, room, 1u32, 2.0, 16u32) }
     assert !d.fighters[1].is_walking && distance(d.fighters[1].hero, Walker { x: 1080.0, y: 960.0 }) < FOLLOW_STOP
     d.fighters[0].hero.x = 1700.0
-    move_helpers(mut d, 0u64, room, 2.0, 16u32)
+    let _ = move_helpers(mut d, 0u64, room, 1u32, 2.0, 16u32)
     assert d.fighters[1].hero.x == 1640.0 && d.fighters[1].hero.y == 960.0 && !d.fighters[1].is_walking
     // with his back to a wall there is still a free place, and it is not on top of the hero
     let back = Walker { x: 800.0, y: 320.0, facing: FACE_DOWN }
@@ -1436,7 +1639,7 @@ test "a helper starts and stops without shaking, and appears beside a hero who i
     }
 }
 
-test "monsters ignore a helper" {
+test "monsters ignore a helper without a role" {
     let room = deep_caves_room()
     let helper = Fighter { is_helper: true, hero: Walker { x: 1108.0, y: 600.0 } }
     // the hero is too far away to be seen
