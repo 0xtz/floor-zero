@@ -991,7 +991,7 @@ export async function start(opts = {}) {
   }
   let ui
   try {
-    ui = await openWindow(bytes, posFinite(surface.clientWidth), height, matchMedia('(prefers-reduced-motion: reduce)').matches)
+    ui = await openWindow(bytes, posFinite(surface.clientWidth), height, matchMedia('(prefers-reduced-motion: reduce)').matches, () => send())
   } catch (err) {
     destroyRenderer()
     removeCreatedOverlays()

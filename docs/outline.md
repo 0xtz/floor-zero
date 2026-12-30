@@ -4,17 +4,24 @@ Single index of docs, scripts, and key files so you don't need to search the rep
 
 ## Quick start (`run.sh`)
 - `./run.sh` or `./run.sh all` — rebuild `game/floor_zero_ui.blood` into `game/blood-tmp`, copy only `surface.wasm` and `view.txt` into `game/web/` (preserves `index.html`, `style.css`, `render.js`), then serve at `http://localhost:8080`
+- `./run.sh art` — rebuild `game/web/art/` from the images in `assets/`
 - `./run.sh build` — build only
 - `./run.sh serve` or `./run.sh dev` — serve only (skip build)
 - Override defaults with env vars: `BLOOD=/path/to/blood`, `PORT=8080`, `PREVIEW_HEIGHT=360`
 
 ## Project docs
 - [AGENTS.md](../AGENTS.md) — project goal, core loop, rules, scope boundaries, and working rules
-- [tasks/progress.md](../tasks/progress.md) — step-by-step checklist (steps 1–18); tick only after testing confirms it works
+- [tasks/progress.md](../tasks/progress.md) — step-by-step checklist (steps 1–26); tick only after testing confirms it works
 - [docs/blood-ui.md](blood-ui.md) — toolchain paths, `pkg/ui` + `pkg/ui/web` API notes, text clipping gotcha, corner rivet pattern, and wasm/FFI rules
 
 ## Key game files
 - [game/floor_zero_ui.blood](../game/floor_zero_ui.blood) — 100% Blood UI (`namespace preview`: `Model`, `Msg`, `draw`, `on`)
+- [game/content.blood](../game/content.blood) — heroes, monsters, dungeons and shop items
+- [game/map.blood](../game/map.blood) — walking map: room, walls and movement (drawn by [game/web/map.js](../game/web/map.js))
+- [game/dungeon.blood](../game/dungeon.blood) — real-time monsters: spawn, chase, attack, kills, stairs
+- [assets/build_art.py](../assets/build_art.py) — turns `assets/heroes` and `assets/monsters` sheets into `game/web/art/`
+- [game/web/icons.js](../game/web/icons.js) — draws the item pictures in the shop
+- [game/web/stage.js](../game/web/stage.js) — plays the hero in town
 - [game/main.blood](../game/main.blood) — original minimal Blood wasm module
 - [game/package.blood](../game/package.blood) — Blood package manifest
 - [game/web/index.html](../game/web/index.html) — full-viewport host shell, Google Fonts loader, and font-ready boot script

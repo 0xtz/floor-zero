@@ -1,0 +1,455 @@
+/// Floor Zero dungeon: monsters that spawn, see the hero, chase and attack. Runs in real time,
+/// web/map.js only draws it. What a win or a death does to the hero is in floor_zero_ui.blood.
+namespace preview
+
+// all distances are screen pixels, all times are milliseconds
+// everyone's walking speed, hero and monsters alike, so fights stay fair when it changes.
+// the hero is 64 px tall: at 0.65 a new hero jogs at 114 px a second, almost two body lengths
+const PACE: f32 = 0.65
+const SIGHT: f32 = 230.0
+const LOSE_SIGHT: f32 = 400.0
+const SPAWN_DISTANCE: f32 = 200.0
+const FOE_REACH: f32 = 46.0
+// stepping back this far during the windup dodges the hit
+const FOE_HIT_REACH: f32 = 62.0
+const FOE_GAP: f32 = 36.0
+const WINDUP_MS: u32 = 450u32
+const REST_MS: u32 = 700u32
+const DYING_MS: u32 = 600u32
+const HURT_MS: u32 = 200u32
+const SPAWN_MS: u32 = 1500u32
+// wait after clearing a regular floor before a fresh wave respawns
+const RESPAWN_COOLDOWN_MS: u32 = 8000u32
+const KNOCKBACK: f32 = 14.0
+
+const FOE_WANDER: u32 = 0u32
+const FOE_CHASE: u32 = 1u32
+const FOE_WINDUP: u32 = 2u32
+const FOE_REST: u32 = 3u32
+const FOE_DYING: u32 = 4u32
+
+const HERO_REACH: f32 = 78.0
+const HERO_REACH_SIDE: f32 = 48.0
+const SWING_MS: u32 = 380u32
+const POWER_MS: u32 = 4000u32
+const JUMP_MS: u32 = 450u32
+const JUMP_WAIT_MS: u32 = 950u32
+const JUMP_HEIGHT: f32 = 46.0
+// how close the feet must come to a magic stone to pick it up
+const PICKUP_REACH: f32 = 28.0
+// after a hit nothing else can hurt the hero for this long, so a group cannot kill in one moment
+const SAFE_MS: u32 = 600u32
+// from the last hit until the hero wakes in town
+const FALL_MS: u32 = 900u32
+
+// the stairs down (north), they open when the floor is cleared
+const STAIRS_X: f32 = 480.0
+const STAIRS_Y: f32 = 120.0
+// the exit door back to town (tucked against the south wall, always open)
+const EXIT_X: f32 = 480.0
+const EXIT_Y: f32 = 616.0
+
+@derive(Copy)
+pub struct Foe {
+    // 0 is this floor's monster, 1 the one from the floor above
+    kind: u32 = 0u32
+    at: Walker = Walker {}
+    hp: u32 = 1u32
+    state: u32 = 0u32
+    // time spent in this state
+    state_ms: u32 = 0u32
+    hurt_ms: u32 = 0u32
+    // where it strolls while it sees nobody
+    way_x: f32 = 0.0
+    way_y: f32 = 0.0
+}
+
+// a magic stone on the floor, `count` stones in one pickup
+@derive(Copy)
+pub struct Stone {
+    at: Walker = Walker {}
+    count: u32 = 1u32
+}
+
+pub struct Dungeon {
+    hero: Walker = Walker {}
+    foes: Vec<Foe> = []
+    stones: Vec<Stone> = []
+    spawned: u32 = 0u32
+    wave_spawned: u32 = 0u32
+    killed: u32 = 0u32
+    spawn_ms: u32 = 500u32
+    respawn_ms: u32 = 0u32
+    luck: u64 = 1u64
+    // time left on each of these, 0 = ready
+    swing_ms: u32 = 0u32
+    power_ms: u32 = 0u32
+    jump_ms: u32 = 0u32
+    safe_ms: u32 = 0u32
+    is_power_swing: bool = false
+    // time since the hero died, 0 = alive
+    fall_ms: u32 = 0u32
+    // the hero stepped away from the stairs / exit, so they do not trigger on spawn
+    is_off_stairs: bool = false
+    is_off_exit: bool = false
+}
+
+pub struct Kills {
+    count: u32 = 0u32
+    xp: u32 = 0u32
+    name: str = ""
+}
+
+fn monster_of(floor: u32, kind: u32) -> Monster { deep_caves(floor - kind) }
+fn kills_needed(floor: u32) -> u32 { deep_caves_kills(floor) }
+fn is_cleared(d: Dungeon, floor: u32) -> bool { d.killed >= kills_needed(floor) }
+// jump_ms also counts the wait on the ground, the air part comes first
+fn is_in_air(d: Dungeon) -> bool { d.jump_ms > JUMP_WAIT_MS - JUMP_MS }
+
+fn less(time: u32, ms: u32) -> u32 { if time > ms { time - ms } else { 0u32 } }
+
+fn distance(a: Walker, b: Walker) -> f32 {
+    let dx = a.x - b.x
+    let dy = a.y - b.y
+    (dx * dx + dy * dy).sqrt()
+}
+
+// 0 up to `below`
+fn roll(mut d: Dungeon, below: u64) -> u64 {
+    d.luck = d.luck * 48271u64 % 2147483647u64
+    d.luck % below
+}
+
+// keeps the cooldowns and the luck, everything else starts over
+fn enter_floor(mut d: Dungeon) {
+    d.hero = Walker {}
+    d.foes.clear()
+    d.stones.clear()
+    d.spawned = 0u32
+    d.wave_spawned = 0u32
+    d.killed = 0u32
+    d.spawn_ms = 500u32
+    d.respawn_ms = 0u32
+    d.is_off_stairs = false
+    d.is_off_exit = false
+    d.fall_ms = 0u32
+}
+
+// looks for a wall every few steps on the straight line between them
+fn sees(room: str, a: Walker, b: Walker) -> bool {
+    for i in 1u32..16u32 {
+        let part = i.to_f32() / 16.0
+        if is_wall(room, a.x + (b.x - a.x) * part, a.y + (b.y - a.y) * part) { return false }
+    }
+    true
+}
+
+fn spawn(mut d: Dungeon, room: str, floor: u32) {
+    // floors between the first and the boss also get some monsters from the floor above
+    let is_mixed = floor > 1u32 && kills_needed(floor) > 1u32
+    let kind = if is_mixed && roll(mut d, 3u64) == 0u64 { 1u32 } else { 0u32 }
+    for _ in 0u32..20u32 {
+        let col = roll(mut d, ROOM_COLS)
+        let row = roll(mut d, ROOM_ROWS)
+        let at = Walker { x: (col.to_f32() + 0.5) * TILE, y: (row.to_f32() + 0.8) * TILE }
+        if feet_fit(room, at.x, at.y) && distance(at, d.hero) > SPAWN_DISTANCE {
+            d.foes.push(Foe { kind, at, hp: monster_of(floor, kind).max_hp })
+            d.spawned += 1u32
+            d.wave_spawned += 1u32
+            return
+        }
+    }
+}
+
+fn alive_foes(d: Dungeon) -> u32 {
+    let n = 0u32
+    for i in 0u64..d.foes.len() {
+        if d.foes[i].state != FOE_DYING { n += 1u32 }
+    }
+    n
+}
+
+// fills the floor up to a few at once. once a regular floor is emptied, waits a cooldown and spawns a fresh wave
+fn spawn_some(mut d: Dungeon, room: str, floor: u32, ms: u32) {
+    d.spawn_ms = less(d.spawn_ms, ms)
+    let needed = kills_needed(floor)
+    if d.wave_spawned >= needed {
+        if floor >= DEEP_CAVES_FLOORS || d.foes.len() > 0u64 { return }
+        if d.respawn_ms == 0u32 {
+            d.respawn_ms = RESPAWN_COOLDOWN_MS
+            return
+        }
+        d.respawn_ms = less(d.respawn_ms, ms)
+        if d.respawn_ms == 0u32 {
+            d.wave_spawned = 0u32
+            d.spawn_ms = 0u32
+        }
+        return
+    }
+    let most = if floor > 2u32 { 5u32 } else { floor + 2u32 }
+    if d.spawn_ms > 0u32 || alive_foes(d) >= most { return }
+    spawn(mut d, room, floor)
+    d.spawn_ms = SPAWN_MS
+}
+
+fn set_state(mut f: Foe, state: u32) {
+    f.state = state
+    f.state_ms = 0u32
+}
+
+// steps toward a point. ponytail: straight line that slides along walls, so a foe can get stuck
+// behind a corner until the hero moves. path finding if rooms become mazes
+fn step_to(mut f: Foe, room: str, x: f32, y: f32, step: f32) {
+    let dx = x - f.at.x
+    let dy = y - f.at.y
+    let far = (dx * dx + dy * dy).sqrt()
+    if far < 1.0 { return }
+    f.at.facing = if dx > 0.0 { FACE_RIGHT } else { FACE_LEFT }
+    slide(mut f.at, room, dx / far * step, dy / far * step)
+}
+
+// one foe for `ms`. returns true at the moment its attack lands on the hero
+fn think(mut d: Dungeon, mut f: Foe, room: str, floor: u32, ms: u32) -> bool {
+    f.state_ms += ms
+    f.hurt_ms = less(f.hurt_ms, ms)
+    let far = distance(f.at, d.hero)
+    let step = (50.0 + monster_of(floor, f.kind).speed.to_f32() * 8.0) * PACE * ms.to_f32() / 1000.0
+    match f.state {
+        FOE_WANDER => {
+            if far < SIGHT && sees(room, f.at, d.hero) {
+                set_state(mut f, FOE_CHASE)
+                return false
+            }
+            if f.state_ms > 1200u32 {
+                f.state_ms = 0u32
+                f.way_x = roll(mut d, 3u64).to_f32() - 1.0
+                f.way_y = roll(mut d, 3u64).to_f32() - 1.0
+            }
+            step_to(mut f, room, f.at.x + f.way_x * 100.0, f.at.y + f.way_y * 100.0, step * 0.4)
+        }
+        FOE_CHASE => {
+            if far > LOSE_SIGHT {
+                set_state(mut f, FOE_WANDER)
+            } else if far < FOE_REACH && sees(room, f.at, d.hero) {
+                f.at.facing = if d.hero.x > f.at.x { FACE_RIGHT } else { FACE_LEFT }
+                set_state(mut f, FOE_WINDUP)
+            } else {
+                step_to(mut f, room, d.hero.x, d.hero.y, step)
+            }
+        }
+        FOE_WINDUP => {
+            if f.state_ms >= WINDUP_MS {
+                set_state(mut f, FOE_REST)
+                return far < FOE_HIT_REACH && !is_in_air(d) && d.safe_ms == 0u32
+            }
+        }
+        _ => {
+            if f.state_ms >= REST_MS { set_state(mut f, FOE_CHASE) }
+        }
+    }
+    false
+}
+
+// every foe moves. returns the attack strength of the one that hit the hero, 0 when nobody did
+fn move_foes(mut d: Dungeon, room: str, floor: u32, ms: u32) -> u32 {
+    let hit = 0u32
+    d.foes.retain(|f: Foe| -> bool { f.state != FOE_DYING || f.state_ms < DYING_MS })
+    for i in 0u64..d.foes.len() {
+        let f = d.foes[i]
+        if f.state == FOE_DYING {
+            d.foes[i].state_ms += ms
+            continue
+        }
+        if think(mut d, mut f, room, floor, ms) {
+            hit = monster_of(floor, f.kind).attack
+            d.safe_ms = SAFE_MS
+        }
+        // keep some room between them, or they look like one monster
+        for j in 0u64..d.foes.len() {
+            let other = d.foes[j]
+            let gap = distance(f.at, other.at)
+            if j != i && other.state != FOE_DYING && gap < FOE_GAP {
+                let side = if f.at.x > other.at.x || (f.at.x == other.at.x && i > j) { 1.5 } else { -1.5 }
+                slide(mut f.at, room, side, if f.at.y > other.at.y { 1.0 } else { -1.0 })
+            }
+        }
+        d.foes[i] = f
+    }
+    hit
+}
+
+// in front of the hero and close enough
+fn is_in_swing(hero: Walker, foe: Walker) -> bool {
+    let dx = foe.x - hero.x
+    let dy = foe.y - hero.y
+    let ahead = if hero.facing == FACE_RIGHT { dx } else if hero.facing == FACE_LEFT { -dx } else if hero.facing == FACE_DOWN { dy } else { -dy }
+    let aside = if hero.facing == FACE_RIGHT || hero.facing == FACE_LEFT { dy.abs() } else { dx.abs() }
+    ahead > -12.0 && ahead < HERO_REACH && aside < HERO_REACH_SIDE
+}
+
+// hits every foe in front, or all around with a power swing
+fn swing(mut d: Dungeon, room: str, floor: u32, damage: u32, is_power: bool) -> Kills {
+    let won = Kills {}
+    d.swing_ms = SWING_MS
+    d.is_power_swing = is_power
+    if is_power { d.power_ms = POWER_MS }
+    for i in 0u64..d.foes.len() {
+        let f = d.foes[i]
+        let is_hit = if is_power { distance(d.hero, f.at) < HERO_REACH + 14.0 } else { is_in_swing(d.hero, f.at) }
+        if f.state == FOE_DYING || !is_hit || !sees(room, d.hero, f.at) { continue }
+        f.hurt_ms = HURT_MS
+        if damage >= f.hp {
+            let monster = monster_of(floor, f.kind)
+            f.hp = 0u32
+            set_state(mut f, FOE_DYING)
+            // monsters and the hero fit in the same places, so the hero can always stand here
+            d.stones.push(Stone { at: f.at, count: if floor == DEEP_CAVES_FLOORS { 5u32 } else { 1u32 } })
+            d.killed += 1u32
+            won.count += 1u32
+            won.xp += monster.xp
+            won.name = monster.name
+        } else {
+            f.hp -= damage
+            // being hit also wakes it up
+            if f.state == FOE_WANDER { set_state(mut f, FOE_CHASE) }
+            let far = distance(d.hero, f.at)
+            if far > 1.0 {
+                slide(mut f.at, room, (f.at.x - d.hero.x) / far * KNOCKBACK, (f.at.y - d.hero.y) / far * KNOCKBACK)
+            }
+        }
+        d.foes[i] = f
+    }
+    won
+}
+
+// takes every stone the hero touches off the floor and returns how many that is
+fn pick_up_stones(mut d: Dungeon) -> u32 {
+    let hero = d.hero
+    let found = 0u32
+    for i in 0u64..d.stones.len() {
+        if distance(d.stones[i].at, hero) < PICKUP_REACH { found += d.stones[i].count }
+    }
+    if found > 0u32 { d.stones.retain(|g: Stone| -> bool { distance(g.at, hero) >= PICKUP_REACH }) }
+    found
+}
+
+fn is_chased(d: Dungeon) -> bool {
+    for i in 0u64..d.foes.len() {
+        if d.foes[i].state != FOE_WANDER && d.foes[i].state != FOE_DYING { return true }
+    }
+    false
+}
+
+// true once, when the hero walks onto the open stairs down
+fn takes_stairs(mut d: Dungeon) -> bool {
+    let far = distance(d.hero, Walker { x: STAIRS_X, y: STAIRS_Y })
+    if far > 60.0 { d.is_off_stairs = true }
+    d.is_off_stairs && far < 24.0
+}
+
+// true once, when the hero intentionally walks up to the south exit door
+fn takes_exit(mut d: Dungeon) -> bool {
+    let far = distance(d.hero, Walker { x: EXIT_X, y: EXIT_Y })
+    if far > 60.0 { d.is_off_exit = true }
+    d.is_off_exit && far < 20.0
+}
+
+test "monsters come from far away, on floor, and only as many as needed" {
+    let room = first_room()
+    for floor in 1u32..=DEEP_CAVES_FLOORS {
+        let d = Dungeon { luck: floor.to_u64() * 777u64 }
+        for _ in 0u32..4000u32 {
+            let before = d.foes.len()
+            spawn_some(mut d, room, floor, 50u32)
+            if d.foes.len() > before {
+                let f = d.foes[before]
+                assert feet_fit(room, f.at.x, f.at.y) && distance(f.at, d.hero) > SPAWN_DISTANCE
+                assert f.hp == monster_of(floor, f.kind).max_hp
+            }
+            assert d.foes.len() <= 5u64
+            // kill one now and then so the next can come
+            if d.foes.len() > 2u64 {
+                let _ = d.foes.swap_remove(0u64)?
+                d.killed += 1u32
+            }
+        }
+        assert d.spawned == kills_needed(floor)
+    }
+}
+
+test "regular floors respawn after a cooldown once cleared, boss does not" {
+    let room = first_room()
+    let d = Dungeon { luck: 12345u64, wave_spawned: kills_needed(1u32), spawned: kills_needed(1u32), killed: kills_needed(1u32) }
+    // start cooldown
+    spawn_some(mut d, room, 1u32, 50u32)
+    assert d.foes.len() == 0u64 && d.respawn_ms == RESPAWN_COOLDOWN_MS
+    // tick just under cooldown: still empty
+    for _ in 0u32..150u32 { spawn_some(mut d, room, 1u32, 50u32) }
+    assert d.foes.len() == 0u64
+    // finish cooldown + one spawn tick: fresh monster arrives
+    for _ in 0u32..20u32 { spawn_some(mut d, room, 1u32, 50u32) }
+    assert d.foes.len() >= 1u64
+    // boss floor never respawns after being cleared
+    let boss = Dungeon { luck: 12345u64, wave_spawned: 1u32, spawned: 1u32, killed: 1u32 }
+    for _ in 0u32..300u32 { spawn_some(mut boss, room, DEEP_CAVES_FLOORS, 50u32) }
+    assert boss.foes.len() == 0u64
+}
+
+test "a monster sees the hero, chases and hits, but not through a wall" {
+    let room = first_room()
+    let d = Dungeon { hero: Walker { x: 480.0, y: 320.0 } }
+    d.foes.push(Foe { hp: 12u32, at: Walker { x: 640.0, y: 320.0 } })
+    let hit = 0u32
+    for _ in 0u32..100u32 {
+        if hit == 0u32 { hit = move_foes(mut d, room, 1u32, 50u32) }
+    }
+    assert hit == cave_slime().attack
+    // the block in the middle of the room is between these two
+    assert !sees(room, Walker { x: 480.0, y: 320.0 }, Walker { x: 480.0, y: 460.0 })
+    assert sees(room, Walker { x: 480.0, y: 320.0 }, Walker { x: 640.0, y: 320.0 })
+}
+
+test "a jump or a step back dodges the hit" {
+    let room = first_room()
+    let ready = Foe { hp: 12u32, state: FOE_WINDUP, state_ms: 440u32, at: Walker { x: 520.0, y: 320.0 } }
+    let still = Dungeon {}
+    still.foes.push(ready)
+    assert move_foes(mut still, room, 1u32, 20u32) > 0u32
+    let jumping = Dungeon { jump_ms: JUMP_WAIT_MS }
+    jumping.foes.push(ready)
+    assert move_foes(mut jumping, room, 1u32, 20u32) == 0u32
+    let away = Dungeon { hero: Walker { x: 440.0 } }
+    away.foes.push(ready)
+    assert move_foes(mut away, room, 1u32, 20u32) == 0u32
+}
+
+test "a swing hits only in front, a power swing all around" {
+    let room = first_room()
+    let d = Dungeon { hero: Walker { facing: FACE_RIGHT } }
+    d.foes.push(Foe { hp: 12u32, at: Walker { x: 530.0, y: 320.0 } })
+    d.foes.push(Foe { hp: 12u32, at: Walker { x: 430.0, y: 320.0 } })
+    assert swing(mut d, room, 1u32, 5u32, false).count == 0u32
+    assert d.foes[0].hp == 7u32 && d.foes[1].hp == 12u32
+    assert d.foes[0].at.x > 530.0
+    let won = swing(mut d, room, 1u32, 12u32, true)
+    assert won.count == 2u32 && won.xp == 2u32 * cave_slime().xp && d.killed == 2u32
+    // the dead are not hit again and disappear
+    assert swing(mut d, room, 1u32, 12u32, true).count == 0u32
+    let _ = move_foes(mut d, room, 1u32, DYING_MS)
+    let _ = move_foes(mut d, room, 1u32, 1u32)
+    assert d.foes.len() == 0u64
+}
+
+test "the dead drop a stone where they fell, and touching it picks it up once" {
+    let room = first_room()
+    for floor in 1u32..=DEEP_CAVES_FLOORS {
+        let d = Dungeon { hero: Walker { facing: FACE_RIGHT } }
+        d.foes.push(Foe { at: Walker { x: 530.0, y: 320.0 } })
+        assert swing(mut d, room, floor, 5u32, false).count == 1u32
+        assert d.stones.len() == 1u64 && d.stones[0].at.x == 530.0 && d.stones[0].at.y == 320.0
+        assert pick_up_stones(mut d) == 0u32
+        d.hero.x = 510.0
+        assert pick_up_stones(mut d) == if floor == DEEP_CAVES_FLOORS { 5u32 } else { 1u32 }
+        assert d.stones.len() == 0u64 && pick_up_stones(mut d) == 0u32
+    }
+}

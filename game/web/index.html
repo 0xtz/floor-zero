@@ -9,7 +9,12 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Silkscreen:wght@400;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap"
+    />
+    <!-- no digits on purpose: its 4 looks like a 9, so numbers fall back to JetBrains Mono -->
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&text=abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ%20%27%28%29%2B-%2C.%3A%3B%2F%C2%B7%25%26%21%3F&display=swap"
     />
     <link rel="stylesheet" href="./style.css" />
   </head>
@@ -65,7 +70,7 @@
 
       // 1. wait briefly for web fonts so canvas labels use Silkscreen on frame 1
       await Promise.race([
-        document.fonts?.ready,
+        document.fonts?.load('700 12px "JetBrains Mono"').then(() => document.fonts.ready),
         new Promise(resolve => setTimeout(resolve, 1200)),
       ])
 

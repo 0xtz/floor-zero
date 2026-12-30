@@ -18,4 +18,12 @@
 - [x] 16. Quick Feet. Check: unlocks after running a few times
 - [x] 17. Floor 5 boss. Check: beating it shows "You win"
 - [x] 18. Save game. Check: refresh the page, hero is still there
-- [ ] 19. Pixel art. Check: hero moves (built), monsters fight back (built), backgrounds (to do)
+- [ ] 19. Pixel art. Check: hero moves (built), monsters fight back (built), town background (built)
+- [ ] 20. Walk around one room, seen from above. Check: 4 directions, walls stop me
+- [ ] 21. Jump on the map. Check: Space jumps, the shadow stays on the ground
+- [ ] 22. Live monsters on the map. Check: they spawn, see me, chase and attack; I hit back with J
+- [ ] 23. Floors by kills. Check: enough kills opens the stairs, and I walk down to the boss
+- [ ] 24. Magic stones. Check: dead monsters drop one, I walk over it and the number goes up
+- [ ] 25. Hero moves. Check: the sword swings in 4 directions, I flinch when hit and fall when I die
+- [ ] 26. Guild and shop. Check: I sell stones, buy a potion and a sword, and feel stronger
+- [ ] 27. UI cleanup. Check: hotbar keys are readable, the Guild opens along its stall, and nothing covers the hero or the stairs

@@ -1,0 +1,123 @@
+/// Floor Zero content: who exists and where they live. Rules and screens are in floor_zero_ui.blood.
+///
+/// `art` is the image name: "cave_slime" is assets/monsters/cave_slime.jpg.
+namespace preview
+
+struct Hero {
+    art: str
+    max_hp: u32
+    attack: u32
+    defense: u32
+    speed: u32
+}
+
+struct Monster {
+    art: str
+    name: str
+    max_hp: u32
+    attack: u32
+    speed: u32
+    xp: u32
+}
+
+// heroes, with their level 0 stats
+
+fn explorer() -> Hero {
+    Hero { art: "explorer", max_hp: 20u32, attack: 5u32, defense: 2u32, speed: 3u32 }
+}
+
+// monsters, each written once. any dungeon may use any of them
+
+fn cave_slime() -> Monster {
+    Monster { art: "cave_slime", name: "Cave Slime", max_hp: 12u32, attack: 5u32, speed: 3u32, xp: 5u32 }
+}
+
+fn bone_rat() -> Monster {
+    Monster { art: "bone_rat", name: "Bone Rat", max_hp: 20u32, attack: 8u32, speed: 5u32, xp: 9u32 }
+}
+
+fn tunnel_goblin() -> Monster {
+    Monster { art: "tunnel_goblin", name: "Tunnel Goblin", max_hp: 32u32, attack: 11u32, speed: 7u32, xp: 15u32 }
+}
+
+fn stone_golem() -> Monster {
+    Monster { art: "stone_golem", name: "Stone Golem", max_hp: 50u32, attack: 15u32, speed: 9u32, xp: 25u32 }
+}
+
+fn deep_wraith() -> Monster {
+    Monster { art: "deep_wraith", name: "Deep Wraith", max_hp: 180u32, attack: 20u32, speed: 12u32, xp: 60u32 }
+}
+
+// dungeons: which monster waits on each floor, the last one is the boss.
+// a monster listed by only one dungeon is unique to it
+
+const DEEP_CAVES_FLOORS: u32 = 5u32
+
+fn deep_caves(floor: u32) -> Monster {
+    match floor {
+        1u32 => cave_slime()
+        2u32 => bone_rat()
+        3u32 => tunnel_goblin()
+        4u32 => stone_golem()
+        _ => deep_wraith()
+    }
+}
+
+// how many kills open the stairs
+fn deep_caves_kills(floor: u32) -> u32 {
+    match floor {
+        1u32 => 4u32
+        2u32 => 5u32
+        3u32 => 6u32
+        4u32 => 7u32
+        _ => 1u32
+    }
+}
+
+// what the Guild sells. gear of one kind does not add up: the strongest one owned is worn.
+// the place in this list is the picture number (shop.jpg, then shop_1.jpg) and the place in the save,
+// so put a new item at the end and raise ITEM_COUNT
+
+struct Item {
+    name: str
+    kind: u32
+    price: u32
+    // potions: percent of max hp. gear: how much it adds. power ring: percent less waiting
+    amount: u32
+    // how many the hero can have
+    most: u32
+}
+
+const POTIONS: u32 = 0u32
+const SWORDS: u32 = 1u32
+const ARMOR: u32 = 2u32
+const BOOTS: u32 = 3u32
+const LIFE_RINGS: u32 = 4u32
+const POWER_RINGS: u32 = 5u32
+
+const ITEM_COUNT: u64 = 12u64
+// the two that have a key in the dungeon
+const POTION: u64 = 0u64
+const BIG_POTION: u64 = 4u64
+
+const SHOP: [Item; 12] = [
+    Item { name: "Potion", kind: POTIONS, price: 5u32, amount: 50u32, most: 5u32 },
+    Item { name: "Iron Sword", kind: SWORDS, price: 30u32, amount: 3u32, most: 1u32 },
+    Item { name: "Steel Sword", kind: SWORDS, price: 80u32, amount: 7u32, most: 1u32 },
+    Item { name: "Magic Sword", kind: SWORDS, price: 200u32, amount: 12u32, most: 1u32 },
+    Item { name: "Big Potion", kind: POTIONS, price: 15u32, amount: 100u32, most: 3u32 },
+    Item { name: "Leather Armor", kind: ARMOR, price: 25u32, amount: 2u32, most: 1u32 },
+    Item { name: "Iron Armor", kind: ARMOR, price: 70u32, amount: 5u32, most: 1u32 },
+    Item { name: "Dragon Armor", kind: ARMOR, price: 180u32, amount: 9u32, most: 1u32 },
+    Item { name: "Light Boots", kind: BOOTS, price: 40u32, amount: 3u32, most: 1u32 },
+    Item { name: "Wind Boots", kind: BOOTS, price: 120u32, amount: 7u32, most: 1u32 },
+    Item { name: "Life Ring", kind: LIFE_RINGS, price: 100u32, amount: 20u32, most: 1u32 },
+    Item { name: "Power Ring", kind: POWER_RINGS, price: 150u32, amount: 50u32, most: 1u32 },
+]
+
+// gold for one stone dropped on this floor. the boss drops 5 of them
+fn stone_value(floor: u32) -> u32 { if floor == DEEP_CAVES_FLOORS { 10u32 } else { floor } }
+
+// towns
+
+fn first_town_background() -> str { "first_town" }

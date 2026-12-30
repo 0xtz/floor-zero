@@ -1,0 +1,197 @@
+/// Floor Zero map: the room, the walls and how anyone moves. web/map.js only draws it.
+namespace preview
+
+// '#' is a wall, '.' is floor. every row has the same width and ends in a newline,
+// which is the + 1 in tile_at
+const ROOM_COLS: u64 = 20u64
+const ROOM_ROWS: u64 = 14u64
+
+fn first_room() -> str {
+    r#"####################
+#..................#
+#..................#
+#...###......###...#
+#...#..........#...#
+#...#..........#...#
+#..................#
+#........##........#
+#........##........#
+#..................#
+#...#..........#...#
+#...###......###...#
+#..................#
+####################"#
+}
+
+const TOWN_COLS: u64 = 40u64
+const TOWN_ROWS: u64 = 28u64
+
+// '=' is cobble road/plaza, '.' is walkable grass/yard, '#' is castle wall/building
+fn town_room() -> str {
+    r#"########################################
+########################################
+########################################
+########################################
+########################################
+####...###..###.###==###.###..###...####
+####...###..###...====...###..###...####
+#####..==========================..#####
+####.##..###.###..====..###.###..##.####
+####.##..###.###..====..###.###..##.####
+####.##...==......====..=======..##.####
+####.##..####.====.==.######.=..###.####
+####.##..####.====.==.######.=..###.####
+####....======....====######.=......####
+####==========....====######.=======####
+####.##..###..====.==.=======..###..####
+####.##..###..====.==.=======..###..####
+####.##..###......====..###....###..####
+####.##.......####====####.....###..####
+####.##..####.####====####.####.....####
+####.##..####.####====####.####..##.####
+####.##..####.####====####.####..##.####
+#####..==========================..#####
+####.##....###....====....###....##.####
+####.##....###....====....###....##.####
+########################################
+########################################
+########################################"#
+}
+
+const TOWN_SPAWN_X: f32 = 960.0
+const TOWN_SPAWN_Y: f32 = 744.0
+const TOWN_GATE_X: f32 = 960.0
+const TOWN_GATE_Y: f32 = 264.0
+const TOWN_HEAL_X: f32 = 784.0
+const TOWN_HEAL_Y: f32 = 688.0
+const TOWN_GUILD_X: f32 = 1200.0
+const TOWN_GUILD_Y: f32 = 760.0
+
+const WALL: u8 = 0x23u8 // '#'
+const NEWLINE: u8 = 0x0au8
+
+// all sizes are screen pixels
+const TILE: f32 = 48.0
+// the feet are what bumps into walls: half their width, and their depth
+const FEET_HALF: f32 = 15.0
+const FEET_DEPTH: f32 = 14.0
+
+const FACE_DOWN: u32 = 0u32
+const FACE_UP: u32 = 1u32
+const FACE_RIGHT: u32 = 2u32
+const FACE_LEFT: u32 = 3u32
+
+// x and y are the point between the feet
+@derive(Copy)
+pub struct Walker {
+    x: f32 = 480.0
+    y: f32 = 320.0
+    facing: u32 = 0u32
+}
+
+fn room_cols(room: str) -> u64 {
+    let i = 0u64
+    while i < room.len() && room.byte(i) != NEWLINE { i += 1u64 }
+    i
+}
+
+fn room_rows(room: str, cols: u64) -> u64 {
+    (room.len() + 1u64) / (cols + 1u64)
+}
+
+fn tile_at(room: str, col: u64, row: u64) -> u8 {
+    let cols = room_cols(room)
+    room.byte(row * (cols + 1u64) + col)
+}
+
+// anything outside the room counts as wall
+fn is_wall(room: str, x: f32, y: f32) -> bool {
+    if x < 0.0 || y < 0.0 { return true }
+    let cols = room_cols(room)
+    let rows = room_rows(room, cols)
+    let col = (x / TILE).to_u64()
+    let row = (y / TILE).to_u64()
+    if col >= cols || row >= rows { return true }
+    room.byte(row * (cols + 1u64) + col) == WALL
+}
+
+fn feet_fit(room: str, x: f32, y: f32) -> bool {
+    let left = x - FEET_HALF
+    let right = x + FEET_HALF
+    let back = y - FEET_DEPTH
+    !is_wall(room, left, y) && !is_wall(room, right, y) && !is_wall(room, left, back) && !is_wall(room, right, back)
+}
+
+// x and y are tried apart, so whoever moves slides along walls
+fn slide(mut w: Walker, room: str, step_x: f32, step_y: f32) {
+    if feet_fit(room, w.x + step_x, w.y) { w.x += step_x }
+    if feet_fit(room, w.x, w.y + step_y) { w.y += step_y }
+}
+
+// moves toward dx, dy (-1, 0 or 1 each), `step` pixels far
+fn walk(mut w: Walker, room: str, dx: i32, dy: i32, step: f32) {
+    if dx == 0 && dy == 0 { return }
+    w.facing = if dx > 0 { FACE_RIGHT } else if dx < 0 { FACE_LEFT } else if dy < 0 { FACE_UP } else { FACE_DOWN }
+    let straight = if dx != 0 && dy != 0 { step * 0.7071 } else { step }
+    slide(mut w, room, dx.to_f32() * straight, dy.to_f32() * straight)
+}
+
+test "the room is a closed rectangle and the hero starts on floor" {
+    let room = first_room()
+    assert room.len() == (ROOM_COLS + 1u64) * ROOM_ROWS - 1u64
+    for col in 0u64..ROOM_COLS {
+        assert tile_at(room, col, 0u64) == WALL
+        assert tile_at(room, col, ROOM_ROWS - 1u64) == WALL
+    }
+    for row in 0u64..ROOM_ROWS {
+        assert tile_at(room, 0u64, row) == WALL
+        assert tile_at(room, ROOM_COLS - 1u64, row) == WALL
+    }
+    let w = Walker {}
+    assert feet_fit(room, w.x, w.y)
+}
+
+test "town room is a closed rectangle and spawn and landmarks are on floor" {
+    let town = town_room()
+    assert town.len() == (TOWN_COLS + 1u64) * TOWN_ROWS - 1u64
+    for col in 0u64..TOWN_COLS {
+        assert tile_at(town, col, 0u64) == WALL
+        assert tile_at(town, col, TOWN_ROWS - 1u64) == WALL
+    }
+    for row in 0u64..TOWN_ROWS {
+        assert tile_at(town, 0u64, row) == WALL
+        assert tile_at(town, TOWN_COLS - 1u64, row) == WALL
+    }
+    assert feet_fit(town, TOWN_SPAWN_X, TOWN_SPAWN_Y)
+    assert feet_fit(town, TOWN_GATE_X, TOWN_GATE_Y)
+    assert feet_fit(town, TOWN_HEAL_X, TOWN_HEAL_Y)
+    assert feet_fit(town, TOWN_GUILD_X, TOWN_GUILD_Y)
+}
+
+test "walking goes 4 ways and faces that way" {
+    let room = first_room()
+    let w = Walker {}
+    walk(mut w, room, 1, 0, 4.0)
+    assert w.x > 480.0 && w.y == 320.0 && w.facing == FACE_RIGHT
+    walk(mut w, room, -1, 0, 4.0)
+    walk(mut w, room, -1, 0, 4.0)
+    assert w.x < 480.0 && w.facing == FACE_LEFT
+    walk(mut w, room, 0, -1, 4.0)
+    assert w.y < 320.0 && w.facing == FACE_UP
+    walk(mut w, room, 0, 1, 4.0)
+    walk(mut w, room, 0, 1, 4.0)
+    assert w.y > 320.0 && w.facing == FACE_DOWN
+}
+
+test "walls stop the hero from every side" {
+    let room = first_room()
+    for way in 0u32..8u32 {
+        let w = Walker {}
+        let dx = if way == 0u32 || way == 4u32 || way == 5u32 { 1 } else if way == 1u32 || way == 6u32 || way == 7u32 { -1 } else { 0 }
+        let dy = if way == 2u32 || way == 4u32 || way == 6u32 { 1 } else if way == 3u32 || way == 5u32 || way == 7u32 { -1 } else { 0 }
+        for _ in 0u32..400u32 {
+            walk(mut w, room, dx, dy, 12.0)
+            assert feet_fit(room, w.x, w.y)
+        }
+    }
+}

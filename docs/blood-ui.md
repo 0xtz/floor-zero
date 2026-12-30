@@ -43,7 +43,7 @@ Output bundle in `game/web/`:
 - `View.rect` (`/home/tz/.local/blood/src/pkg/ui/view.blood:3000`): takes **3 args**, NOT 5:
   `v.rect("divider", ui.Box { style: divider_style, w: .Fill, h: .Fixed { pt: 2.0 } })`
 - `View.button_styled(key, label, style_id, move msg)` (`/home/tz/.local/blood/src/pkg/ui/view.blood:1525`): styled button with hover/press states and keyboard activation (Enter/Space).
-- **Text clipping gotcha (`ui.web`):** Wasm layout estimates text widths using proportional `system-ui` metrics, so wider pixel/mono fonts (`Silkscreen`, `JetBrains Mono`) clip on the right with `.Hug`. Always use `v.text_box(..., .Fill, .Fixed { pt: ... }, style)` and `v.button_box(..., .Fixed { pt: width }, .Fixed { pt: height }, style, move msg)`, and apply `font` + `color` directly on the text node's style (not only its parent container).
+- **Text clipping gotcha (`ui.web`):** Wasm layout estimates text widths using proportional `system-ui` metrics, so wider pixel/mono fonts (`Silkscreen`, `JetBrains Mono`) clip on the right with `.Hug`. Always use `v.text_box(..., .Fill, .Fixed { pt: ... }, style)` and `v.button_box(..., .Fixed { pt: width }, .Fixed { pt: height }, style, move msg)`, and apply `font` + `color` directly on the text node's style (not only its parent container). A `text_box` ignores `bg`: put it in a `v.col` with the background (see the keycap in `hotbar_slot`).
 - `ui.Color.from_rgb(0xRRGGBBu32, alpha)`.
 
 ## Wasm / FFI gotchas (`/home/tz/.local/blood/src/docs/guide/ffi.md`)
@@ -71,6 +71,7 @@ PREVIEW_HEIGHT=360 BLOOD=/home/tz/.local/blood/blood \
   && rm -rf game/blood-tmp
 ```
 - `game/web/render.js` (`FACES` table around line 8): map `FACE.bold`/`semibold`/`medium` to `Silkscreen` and `FACE.regular`/`mono` to `JetBrains Mono`.
+- Numbers are always JetBrains Mono: the Silkscreen link in `index.html` asks for letters and signs only (its 4 looks like a 9), so digits fall back to the next font in `FACES`. A new sign must be added to that link.
 - `game/web/index.html`: load Google Fonts, link `./style.css`, set `#surface` with `data-height="auto"`, and await `document.fonts.ready` (with timeout fallback) before `import('./host.js')`.
 - `game/web/style.css`: Core Keeper Cavern tokens, full-viewport `#surface`, matching loader screen, and error banner styles.
 
@@ -89,7 +90,39 @@ Steps 1–18 are built; see `tasks/progress.md` for what is confirmed.
 - The exports are named `read_surface_save` / `read_surface_load` because the preview package only allows `read_surface_*` symbols.
 - Tests: after `./run.sh build`, run `blood --db db test preview` inside `/home/tz/.local/blood/src/.blood/ui-preview`.
 
-## Sprites
-- `python3 assets/make_sprite.py SHEET OUT.png [CELL]` turns an AI sheet (4 columns, square cells, magenta background) into a clean png in `game/web/`. CELL is 50 by default, 64 for `stone_golem` and `deep_wraith`.
-- Hero rows: idle, walk (unused), step back, attack, hurt, fall. Monster rows: idle, attack, hurt, fall.
-- Blood picks the move (`ANIM_*` in `game/floor_zero_ui.blood`, exported with the monster's floor by `read_surface_anim`); `game/web/stage.js` (`MOVES`, same order) plays it in the `v.surface("stage", 1, ...)` slot.
+## Content and art
+- `game/content.blood` says who exists: heroes, monsters (each written once) and dungeons (which monster is on each floor). `game/floor_zero_ui.blood` holds the rules and screens. `current_hero` and `monster_on` there are where a choice between several heroes or dungeons goes.
+- `assets/heroes/` and `assets/monsters/` hold the original AI sheets. `./run.sh art` (`assets/build_art.py`) turns them into `game/web/art/` and `catalog.js`; never edit those by hand.
+- The file name is the link: `art: "cave_slime"` uses `assets/monsters/cave_slime.*`.
+- `run.sh` copies `content.blood`, `map.blood` and `dungeon.blood` next to the view in the preview package, because `build.sh` stages a single view file.
+- `read_surface_art` names the images. `game/web/stage.js` shows the idle hero in town (surface slot 1); `game/web/map.js` draws the dungeon (slot 2).
+- `assets/backgrounds/NAME.jpg` is one 8:3 picture for the town screen, picked by `first_town_background` in `content.blood`. `deep_caves_1` is not used now that fights happen on the map.
+
+### Real-time world (Town & Dungeon)
+- `game/map.blood` owns both maps:
+  - `town_room()`: a scrollable `40×28` (`1920×1344`) isekai starter town (`assets/maps/town.jpg` → `game/web/art/maps/town.webp`) with solid castle walls, cottages, campfire park (`HEAL`), Adventurer's Guild Hall (`GUILD`), and north Dungeon Gate archway (`DUNGEON`).
+  - `first_room()`: a `20×14` (`960×672`) dungeon floor shared by floors 1–5.
+- `game/dungeon.blood` owns the monsters: spawning, sight, chase, attack, swings, kills, north stairs down (`DEEPER`, unlocked by kill count), south exit door (`EXIT TO TOWN`, always open), and wave respawning after an 8s cooldown (`RESPAWN_COOLDOWN_MS`) once a regular floor is emptied (the boss floor stays cleared).
+- Full-screen viewport + floating RPG HUD (`game/floor_zero_ui.blood`): top-left hero unit frame (LV badge, HP & XP bars, Gold, Stones), top-center place name (in town only for the first 2 seconds, `TITLE_MS`), top-right buttons, centered toggleable Hero Sheet & Adventurer's Guild Sheet, and bottom-center event toast above the action hotbar. Borders are only for buttons, bars and real panels.
+- Below `NARROW_WIDTH` (980) the place name goes under the top bar; below `PHONE_WIDTH` (660) the buttons do too and the dungeon hotbar has two rows. `map.js` (`top`, `bottom`) and one media query in `style.css` use the same widths, so the dungeon room never lies under the title or the toast at its edges.
+- Heal and Enter Dungeon buttons exist only on a touch screen without a keyboard, which has no way to walk: `map.js` sends the `IS_TOUCH` bit with the held keys.
+- Every kill leaves a magic stone (the boss one worth 5). Touching it adds to `trip_stones`, which follows the same rule as `trip_xp`: kept in town, lost on death. The Guild buys them.
+- `deep_caves_kills` in `content.blood` is how many kills each floor needs.
+- `game/web/map.js` sends held keys through `read_surface_tick` every frame, uses a consistent camera zoom and hero size (64 px tall) across town and dungeon, sizes each monster next to him (`BODIES`), and draws the returned state.
+- A reload always wakes the hero in town.
+- `assets/heroes_map/NAME.jpg` is the hero from above: 4 columns, 3 rows (down, up, right). Left is the right row flipped.
+- `assets/heroes_map/NAME_1.jpg` is the same hero's action sheet: 4 columns, 4 rows (attack down, up, right, then hurt and 3 fall poses). Optional: without it the walk sheet is used.
+
+### Guild and shop
+- `SHOP` in `game/content.blood` is the whole list: name, kind, price, amount and how many the hero can have. Gear of one kind does not add up, `bonus` picks the best one owned.
+- The place in `SHOP` is also the picture number and the place in the save. Add new items at the end, raise `ITEM_COUNT`, and raise the `12` in the array types and the `30` in the save tests.
+- Pictures: `assets/items/shop.jpg` (1 row of 4), then `shop_1.jpg` and `shop_2.jpg` (2 rows of 4 each, the last one is for the next step and not used yet). `game/web/icons.js` draws them in surface slots 100 and up. An item without a picture shows text only.
+- Standing in front of the Guild stall (`is_near_guild`, around `TOWN_GUILD_X`, `TOWN_GUILD_Y` in `map.blood`) sets `is_at_guild`, which shows the panel.
+- Walking is not a `Msg`, so the ui does not draw again by itself: whatever changes the HUD inside `tick` must raise `ui_rev`.
+- The save has 18 base words, then 12 item counts, then 5 stat-point words (`stat_points`, `spent_hp`, `spent_attack`, `spent_defense`, `spent_speed`) = 35 words. Older saves (13, 15, or 30 words) still load.
+- Leveling follows a DanMachi-style steep curve (`50 * (level + 1)²`: 50 → 200 → 450 → 800 → 1250 XP). Each level up restores full HP and grants 2 spendable Stat Points (`+5 HP`, `+1 ATK`, `+1 DEF`, `+1 SPD`) in the Hero Sheet.
+
+### Add a monster
+1. Save the sheet as `assets/monsters/fire_bat.jpg` (4 columns, 4 rows: idle, attack, hurt, fall, on magenta).
+2. In `game/content.blood`, add a `fire_bat()` function like the others and use it on a dungeon floor.
+3. Run `./run.sh art`, then `./run.sh build`.

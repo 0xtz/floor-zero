@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Turn every AI sprite sheet in assets/ into game art. Run it with ./run.sh art
+
+assets/heroes/NAME.jpg    6 rows: idle, walk, step back, attack, hurt, fall
+assets/heroes_map/NAME.jpg  3 rows, seen from above: walk down, walk up, walk right
+assets/heroes_map/NAME_1.jpg  4 rows, the same hero: attack down, attack up, attack right, hurt + 3 fall
+assets/monsters/NAME.jpg  4 rows: idle, attack, hurt, fall
+assets/items/shop.jpg     1 row: potion, iron sword, steel sword, magic sword
+assets/items/shop_1.jpg   2 rows, more of the same: big potion, 3 armors / 2 boots, 2 rings
+assets/items/shop_2.jpg   2 rows: bomb, key, chest, book / blue potion, lantern, scroll, crystal. not used yet
+Sheets have 4 columns of square cells on a magenta background.
+assets/backgrounds/NAME.jpg  one 8:3 picture with the ground at the bottom
+assets/maps/NAME.jpg  one 3:2 dungeon map. town.webp is made by hand, this script leaves it alone
+Writes game/web/art/<kind>/NAME and game/web/art/catalog.js.
+"""
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parent
+OUT = ROOT.parent / "game/web/art"
+COLUMNS = 4
+ROWS = {"heroes": 6, "heroes_map": 3, "monsters": 4, "items": 1}
+MORE_ROWS = {"heroes_map": 4, "items": 2}  # NAME_1, NAME_2: more of the same sheet
+BACKGROUND = (1080, 405)  # twice the size it is shown at, for sharp screens
+MAPS = ["deep_caves", "deep_caves_boss"]  # not town: its webp is made by hand
+MAP_SIZE = (2016, 1344)
+
+
+def find_cell(img):
+    """Real pixels per pose: the pixel grid whose lines land on the most color edges."""
+    width = img.shape[1]
+    edges = np.abs(np.diff(img, axis=1)).sum(axis=(0, 2))
+    scores = {}
+    for cell in range(24, 110):
+        size = width / COLUMNS / cell
+        lines = np.round(np.arange(1, COLUMNS * cell) * size).astype(int) - 1
+        scores[cell] = edges[lines].mean() / edges.mean()
+    # half the real size scores the same, so take the largest of the good ones
+    return max(cell for cell, score in scores.items() if score > 0.9 * max(scores.values()))
+
+
+def build(src, out, rows, can_breathe):
+    img = np.asarray(Image.open(src).convert("RGB")).astype(int)
+    height, width, _ = img.shape
+    if abs(height / (width / COLUMNS) - rows) > 0.02:
+        sys.exit(f"{src}: expected {COLUMNS}x{rows} square cells, got {width}x{height}")
+    cell = find_cell(img)
+    size = width / (COLUMNS * cell)
+
+    # median of each block's middle, so jpeg blur at the edges is ignored
+    ys = ((np.arange(rows * cell) + 0.3) * size).astype(int)[:, None] + np.arange(4)
+    xs = ((np.arange(COLUMNS * cell) + 0.3) * size).astype(int)[:, None] + np.arange(4)
+    blocks = img[ys[:, None, :, None], xs[None, :, None, :]]
+    rgb = np.median(blocks.reshape(rows * cell, COLUMNS * cell, 16, 3), axis=2)
+    if out.parent.name == "items":  # purple glass and crystal stay, they have some green and magenta has none
+        solid = (rgb[..., 1] > 50) | (np.minimum(rgb[..., 0], rgb[..., 2]) < 110)
+    else:
+        solid = np.minimum(rgb[..., 0], rgb[..., 2]) - rgb[..., 1] < 30
+    sprite = np.zeros((rows * cell, COLUMNS * cell, 4), np.uint8)
+    sprite[solid] = np.dstack([rgb, np.full(solid.shape, 255)])[solid]
+
+    # nearly identical idle poses look frozen: lower the body 1px over the feet in poses 3 and 4
+    idle = sprite[:cell, :cell].copy()
+    feet = int(np.where(idle[..., 3].any(axis=1))[0].max()) + 1
+    poses = [sprite[:cell, c * cell : (c + 1) * cell].astype(int) for c in range(COLUMNS)]
+    is_frozen = can_breathe and all((np.abs(p - poses[0]).sum(axis=2) > 40).sum() < cell for p in poses)
+    if is_frozen:
+        breath = idle.copy()
+        breath[1 : feet - 5] = idle[: feet - 6]
+        breath[0] = 0
+        for col, pose in enumerate([idle, idle, breath, breath]):
+            sprite[:cell, col * cell : (col + 1) * cell] = pose
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(sprite).save(out, optimize=True)
+    print(f"ok: {out.relative_to(ROOT.parent)} cell {cell}px, feet {feet}{', added breathing' if is_frozen else ''}")
+    return {"file": f"{out.parent.name}/{out.name}", "cell": cell, "feet": feet, "rows": rows}
+
+
+def build_background(src, out):
+    img = Image.open(src).convert("RGB")
+    if abs(img.width / img.height - 8 / 3) > 0.05:
+        sys.exit(f"{src}: expected an 8:3 picture, got {img.width}x{img.height}")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    img.resize(BACKGROUND, Image.LANCZOS).save(out, quality=88)
+    print(f"ok: {out.relative_to(ROOT.parent)}")
+    return {"file": f"{out.parent.name}/{out.name}"}
+
+
+def build_map(src, out):
+    img = Image.open(src).convert("RGB")
+    if img.width * 2 != img.height * 3:
+        sys.exit(f"{src}: expected a 3:2 picture, got {img.width}x{img.height}")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    img.resize(MAP_SIZE, Image.LANCZOS).save(out, quality=92, method=6)
+    print(f"ok: {out.relative_to(ROOT.parent)}")
+
+
+catalog = {}
+for kind in [*ROWS, "backgrounds"]:
+    catalog[kind] = {}
+    for src in sorted((ROOT / kind).iterdir()):
+        if src.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}:
+            if src.stem in catalog[kind]:
+                sys.exit(f"{src}: two images are named {src.stem}")
+            if kind == "backgrounds":
+                catalog[kind][src.stem] = build_background(src, OUT / kind / f"{src.stem}.webp")
+            else:
+                is_more = kind in MORE_ROWS and src.stem[-2:-1] == "_"
+                rows = MORE_ROWS[kind] if is_more else ROWS[kind]
+                catalog[kind][src.stem] = build(src, OUT / kind / f"{src.stem}.png", rows, not is_more and kind != "items")
+(OUT / "catalog.js").write_text(
+    "// made by assets/build_art.py, do not edit\nexport default " + json.dumps(catalog, indent=2) + "\n"
+)
+for name in MAPS:
+    build_map(ROOT / "maps" / f"{name}.jpg", OUT / "maps" / f"{name}.webp")

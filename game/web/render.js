@@ -7,9 +7,9 @@ const decoder = new TextDecoder('utf-8', { ignoreBOM: true })
 
 const FACES = {
   [FACE.regular]: '400 {s}px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
-  [FACE.medium]: '500 {s}px "Silkscreen", ui-monospace, Menlo, monospace',
-  [FACE.semibold]: '700 {s}px "Silkscreen", ui-monospace, Menlo, monospace',
-  [FACE.bold]: '700 {s}px "Silkscreen", ui-monospace, Menlo, monospace',
+  [FACE.medium]: '500 {s}px "Silkscreen", "JetBrains Mono", ui-monospace, Menlo, monospace',
+  [FACE.semibold]: '700 {s}px "Silkscreen", "JetBrains Mono", ui-monospace, Menlo, monospace',
+  [FACE.bold]: '700 {s}px "Silkscreen", "JetBrains Mono", ui-monospace, Menlo, monospace',
   [FACE.mono]: '400 {s}px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
   [FACE.light]: '400 {s}px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
   [FACE.tabularMono]: '400 {s}px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',

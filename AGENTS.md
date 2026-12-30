@@ -10,18 +10,20 @@ deeper into a dungeon. Done = I can play from level 0, beat the
 boss on floor 5, and it feels like my choices shaped my skills.
 
 ## Core loop
-Town -> dungeon -> fight -> XP -> level up / new skill -> town
+Town -> dungeon -> fight -> XP and magic stones -> sell at the Guild
+-> buy gear -> level up / new skill -> town
 
 ## Rules
 - Hero starts at level 0 with no skills
 - Stats: HP, Attack, Defense, Speed
-- Turn-based fights: Attack, Skill, Run
+- Real-time fights on a top-down map: hit, Power Strike, jump
 - Deeper floor = stronger monsters, more XP
 - Skills unlock from how you play:
   - Take lots of damage -> Tough Skin
   - Win many fights by attacking -> Power Strike
   - Run away often -> Quick Feet
-- Death = back to town, keep level, lose this trip's XP
+- Death = back to town, keep level, keep gold and gear,
+  lose this trip's XP and magic stones
 
 ## Tech
 - Blood compiled to WebAssembly, minimal JS/HTML
@@ -29,10 +31,11 @@ Town -> dungeon -> fight -> XP -> level up / new skill -> town
 - Text and buttons, plus pixel art sprites (step 19)
 
 ## Not now
-Sound, multiplayer, inventory, shop, story
+Sound, multiplayer, full inventory (bag), story
 
 ## Working rules
 - Do only the current step, then stop so I can test it
 - Run blood check and test before saying it's done
 - Ask before adding anything not listed here
 - Tick the box when I confirm it works
+- What comes next: tasks/ideas.md, in order. Do not ask which one, take the next.

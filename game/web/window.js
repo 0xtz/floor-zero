@@ -6,6 +6,8 @@ import {
 import { readRuns } from './render.js'
 import { formatTrap } from './trap.js'
 import { update_stage } from './stage.js'
+import { update_map } from './map.js'
+import { update_icons } from './icons.js'
 
 export { ABI_VERSION, HEADER_WORDS, MAX_EDIT_BYTES }
 
@@ -38,7 +40,7 @@ function toBasisU64(basis, fallback) {
 // The control names, ordering, values and clipped positions all come from Blood.
 // Every plane buffer grows lazily on demand via `blood_alloc` / `blood_free` so no
 // fixed item cap exists and unused planes allocate nothing.
-export async function openWindow(bytes, width, height, reduced) {
+export async function openWindow(bytes, width, height, reduced, onSync = null) {
   const { module, instance: { exports: e } } = await WebAssembly.instantiate(bytes, {})
   if (WebAssembly.Module.imports(module).length) throw Error('Unexpected imports')
   let dead = false
@@ -120,7 +122,7 @@ export async function openWindow(bytes, width, height, reduced) {
   // floor zero: keep the hero in localStorage. blood validates the numbers on load,
   // and the game still runs unsaved when storage is blocked.
   const SAVE_KEY = 'floor_zero_save'
-  const SAVE_CAP = 32
+  const SAVE_CAP = 64
   let savePtr = 0
   let lastSave = ''
   function loadGame() {
@@ -138,6 +140,35 @@ export async function openWindow(bytes, width, height, reduced) {
     if (text === lastSave) return
     lastSave = text
     try { localStorage.setItem(SAVE_KEY, text) } catch {}
+  }
+  // image names: hero, town background, this floor's monster, the one from the floor above. borrows the save buffer, which is only used inside one call
+  function readArt() {
+    const n = e.read_surface_art(handle, savePtr, SAVE_CAP * 4) >>> 0
+    return decoder.decode(new Uint8Array(e.memory.buffer, savePtr, n)).split(' ')
+  }
+  // dungeon calls, see map.js
+  const TICK_CAP = 256
+  let tickPtr = 0
+  const map_game = {
+    room() {
+      const cap = 4096
+      const ptr = guard(() => alloc(cap))
+      const n = guard(() => e.read_surface_room(handle, ptr, cap)) >>> 0
+      const rows = decoder.decode(new Uint8Array(e.memory.buffer, ptr, n)).split('\n')
+      e.blood_free(ptr, cap)
+      return { cols: rows[0].length, tiles: rows.join('') }
+    },
+    hero: () => readArt()[0],
+    monsters: () => readArt().slice(2),
+    tick(dx, dy, held, ms) {
+      tickPtr ||= guard(() => alloc(TICK_CAP * 4))
+      const n = guard(() => e.read_surface_tick(handle, dx, dy, held, ms, tickPtr, TICK_CAP)) >>> 0
+      const state = [...new Float32Array(e.memory.buffer, tickPtr, n)]
+      // dying: save now, not at the next step, so a reload does not dodge it
+      if (state[13] > 0) saveGame()
+      return state
+    },
+    sync: () => onSync?.(),
   }
   loadGame()
 
@@ -238,6 +269,7 @@ export async function openWindow(bytes, width, height, reduced) {
       e.close_surface(handle)
       e.blood_free(headerPtr, HEADER_BYTES)
       e.blood_free(savePtr, SAVE_CAP * 4)
+      if (tickPtr) e.blood_free(tickPtr, TICK_CAP * 4)
       for (const plane of Object.values(planes)) {
         if (plane.ptr) {
           e.blood_free(plane.ptr, plane.cap * plane.stride)
@@ -309,7 +341,9 @@ export async function openWindow(bytes, width, height, reduced) {
             ? decoder.decode(new Uint8Array(buffer, planes.text.ptr + focusValueAt, focusValueLen))
             : ''
         }
-        update_stage(surfaces.find(s => s.slotId === 1), e.read_surface_anim(handle) >>> 0)
+        update_stage(surfaces.find(s => s.slotId === 1), ...readArt())
+        update_map(surfaces.find(s => s.slotId === 2), map_game)
+        update_icons(surfaces)
         lastFocus = focus
         lastFocusRev = focusRev
         return {
