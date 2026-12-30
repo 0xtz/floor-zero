@@ -29,6 +29,7 @@ const MAX_BODY_BYTES = 8 * 1024
 const MAX_SAVE_WORD = 1_000_000
 const MAX_LEVEL = 1000
 const MAX_FLOOR = 10
+const HISTORY_ROWS = 20
 
 // save lengths the game accepts
 function is_valid_save_length(length: number): boolean {
@@ -109,6 +110,62 @@ function json_response(data: unknown, status = 200): Response {
     status,
     headers: { 'content-type': 'application/json' },
   })
+}
+
+// a lost connection already fails the query. without a listener it would also stop the server
+function ignore_error(): void {}
+
+// saves the hero, and first puts the one he replaces into the history: all of it or nothing
+async function write_hero(user_id: string, save_words: number[], values: unknown[]): Promise<HeroStatsRow> {
+  const client = await get_db_pool().connect()
+  client.on('error', ignore_error)
+  let is_done = false
+  try {
+    await client.query('BEGIN')
+    // saves of one hero wait for each other, also when he has no row yet
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [user_id])
+    const kept = await client.query(
+      `INSERT INTO hero_save_history (user_id, replaced_hour, saved_at, save_words)
+       SELECT user_id, date_trunc('hour', NOW(), 'UTC'), updated_at, save_words
+       FROM hero_stats
+       WHERE user_id = $1 AND save_words IS NOT NULL AND save_words <> $2::int[]
+       ON CONFLICT DO NOTHING`,
+      [user_id, save_words],
+    )
+    if (kept.rowCount) {
+      await client.query(
+        `DELETE FROM hero_save_history
+         WHERE user_id = $1 AND replaced_hour NOT IN (
+           SELECT replaced_hour FROM hero_save_history
+           WHERE user_id = $1 ORDER BY replaced_hour DESC LIMIT $2
+         )`,
+        [user_id, HISTORY_ROWS],
+      )
+    }
+    const result = await client.query<HeroStatsRow>(
+      `INSERT INTO hero_stats (user_id, hero_name, avatar_id, level, deepest_floor, gold, xp, skills, save_words, updated_at)
+       VALUES ($1, $2, COALESCE($3, 'explorer'), $4, $5, $6, $7, $8, $9, NOW())
+       ON CONFLICT (user_id) DO UPDATE SET
+         hero_name = EXCLUDED.hero_name,
+         avatar_id = COALESCE($3, hero_stats.avatar_id),
+         level = EXCLUDED.level,
+         deepest_floor = GREATEST(hero_stats.deepest_floor, EXCLUDED.deepest_floor),
+         gold = EXCLUDED.gold,
+         xp = EXCLUDED.xp,
+         skills = EXCLUDED.skills,
+         save_words = EXCLUDED.save_words,
+         updated_at = NOW()
+       RETURNING user_id, hero_name, avatar_id, level, deepest_floor, gold, xp, skills, save_words, updated_at::text`,
+      values,
+    )
+    await client.query('COMMIT')
+    is_done = true
+    return result.rows[0]
+  } finally {
+    client.off('error', ignore_error)
+    // closing a failed connection also undoes the transaction
+    client.release(!is_done)
+  }
 }
 
 export const Route = createFileRoute('/api/stats')({
@@ -193,25 +250,11 @@ export const Route = createFileRoute('/api/stats')({
           const hero_name =
             (session.user.name?.trim() || 'Adventurer').slice(0, 48)
 
-          const pool = get_db_pool()
-          const result = await pool.query<HeroStatsRow>(
-            `INSERT INTO hero_stats (user_id, hero_name, avatar_id, level, deepest_floor, gold, xp, skills, save_words, updated_at)
-             VALUES ($1, $2, COALESCE($3, 'explorer'), $4, $5, $6, $7, $8, $9, NOW())
-             ON CONFLICT (user_id) DO UPDATE SET
-               hero_name = EXCLUDED.hero_name,
-               avatar_id = COALESCE($3, hero_stats.avatar_id),
-               level = EXCLUDED.level,
-               deepest_floor = GREATEST(hero_stats.deepest_floor, EXCLUDED.deepest_floor),
-               gold = EXCLUDED.gold,
-               xp = EXCLUDED.xp,
-               skills = EXCLUDED.skills,
-               save_words = EXCLUDED.save_words,
-               updated_at = NOW()
-             RETURNING user_id, hero_name, avatar_id, level, deepest_floor, gold, xp, skills, save_words, updated_at::text`,
-            [session.user.id, hero_name, avatar_id, level, deepest_floor, gold, xp, skills, save_words],
-          )
+          const row = await write_hero(session.user.id, save_words, [
+            session.user.id, hero_name, avatar_id, level, deepest_floor, gold, xp, skills, save_words,
+          ])
 
-          return json_response({ stats: result.rows[0] })
+          return json_response({ stats: row })
         } catch (error) {
           console.error('/api/stats POST', error)
           return json_response({ error: 'Could not save hero stats right now.' }, 500)

@@ -9,6 +9,7 @@ import { update_stage } from './stage.js'
 import { update_map } from './map.js'
 import { update_icons } from './icons.js'
 import { AVATARS, createCloudSync, toggle_fullscreen } from './account.js'
+import { open_save_slot } from './sync_choice.js'
 import { change_settings, get_settings, play, watch_settings } from './audio.js'
 
 export { ABI_VERSION, HEADER_WORDS, MAX_EDIT_BYTES }
@@ -123,8 +124,8 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
 
   // floor zero: keep the hero in localStorage. blood validates the numbers on load,
   // and the game still runs unsaved when storage is blocked.
-  const SAVE_KEY = 'floor_zero_save'
-  const SAVE_CAP = 64
+  // a refused save is kept, see open_save_slot
+  const SAVE_CAP = 128
   const FRESH_SAVE = [1, 0, 20, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0]
   let savePtr = 0
   let lastSave = ''
@@ -141,30 +142,26 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
     }
     return true
   }
+  function loadWords(words) {
+    if (dead || !isValidWords(words)) return false
+    new Uint32Array(e.memory.buffer, savePtr, words.length).set(words)
+    return !!guard(() => e.read_surface_load(handle, savePtr, words.length))
+  }
+  const saveSlot = open_save_slot({ load: loadWords })
   function loadGame() {
     savePtr = guard(() => alloc(SAVE_CAP * 4))
-    let words
-    try { words = JSON.parse(localStorage.getItem(SAVE_KEY)) } catch { words = null }
-    if (isValidWords(words)) {
-      new Uint32Array(e.memory.buffer, savePtr, words.length).set(words)
-      if (guard(() => e.read_surface_load(handle, savePtr, words.length))) {
-        loadedWords = words
-      }
-    }
+    loadedWords = saveSlot.start()
     const current = readCurrentWords()
     if (current) lastSave = JSON.stringify(current)
   }
   function applyWords(words) {
-    if (dead || !isValidWords(words)) return false
-    new Uint32Array(e.memory.buffer, savePtr, words.length).set(words)
-    const ok = !!guard(() => e.read_surface_load(handle, savePtr, words.length))
-    if (!ok) return false
+    if (!loadWords(words)) return false
     const saved = readCurrentWords()
     if (saved) {
       const text = JSON.stringify(saved)
       loadedWords = saved
       lastSave = text
-      try { localStorage.setItem(SAVE_KEY, text) } catch {}
+      saveSlot.write(text)
     }
     onSync?.()
     return true
@@ -176,7 +173,7 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
     if (text === lastSave) return
     loadedWords = words
     lastSave = text
-    try { localStorage.setItem(SAVE_KEY, text) } catch {}
+    saveSlot.write(text)
     cloudSync.onSave(words)
   }
   loadGame()
