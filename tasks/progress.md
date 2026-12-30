@@ -34,6 +34,19 @@ special items, X and C keys).
 - [ ] 38. (needs new paintings, and the audit decision was one town for now) Fire town and Ember Forge, then the other towns in docs/art_style.md
 - [ ] Later: login and saves online. Only then a web app framework (TanStack Start) and a database
 
+## Online, helpers and party (order and decisions in tasks/plan-007-025.md)
+- [~] `007-safe-updates` - No update can cost anybody their hero
+  - Owner: `Claude Opus 5.6, medium`
+  - Depends on: none
+  - Update: Started 2026-12-30 in its own checkout
+  - Validation: Not run
+- [~] `008-one-server` - One container for site, game and saves
+  - Owner: `Antigravity / Gemini Neon, medium`
+  - Depends on: none
+  - Update: Started 2026-12-30 in its own checkout
+  - Validation: Not run
+- [!] `009-go-online`, `010-backup-and-undo` - Wait: Railway and the domain come later
+
 ## Audit work, 2026-12-30 (task files in tasks/)
 User decisions: 10 floors, one town. Cleared floors can be skipped. Very rare drops. Crack time by monster.
 Free hero switching. Skills not decided, so not changed.
