@@ -1,5 +1,6 @@
 // self-checks for safe cloud saves (plain node, no DOM)
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import {
   SYNC_KEY,
   create_sync_runner,
@@ -543,6 +544,46 @@ const flush_microtasks = () => new Promise(resolve => setImmediate(resolve))
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('blocked') } })
   create_sync_runner({}).close()
   delete globalThis.localStorage
+}
+
+// 11. another hero counts only when the account took it
+{
+  const profiles = []
+  let patch_status = 500
+  const runner = create_sync_runner({
+    storage: make_storage(),
+    get_local_words: () => make_save(),
+    on_remote_save: () => true,
+    on_fresh_hero: () => true,
+    on_profile: profile => profiles.push(profile),
+    on_status: () => {},
+    fetch_fn: async (_, init) => init.method === 'PATCH'
+      ? json_res({}, patch_status)
+      : json_res({ signed_in: true, user: { name: 'Alice' }, stats: { user_id: 'alice', avatar_id: 'explorer', save_words: make_save(), updated_at: 'T1' } }),
+  })
+  assert.equal(await runner.save_avatar('moss_scout'), false)
+  await runner.boot()
+  const log = console.error
+  console.error = () => {}
+  assert.equal(await runner.save_avatar('moss_scout'), false)
+  console.error = log
+  assert.equal(runner.get_avatar_id(), 'explorer')
+  patch_status = 200
+  assert.equal(await runner.save_avatar('moss_scout'), true)
+  assert.deepEqual(profiles.at(-1), { signed_in: true, user_name: 'Alice', avatar_id: 'moss_scout' })
+  runner.close()
+}
+
+// 12. the game, the menu and the site know the same heroes in the same order
+{
+  const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
+  const ids = (text, pattern) => [...text.matchAll(pattern)].map(match => match[1])
+  const in_menu = ids(read('./account.js').split('const AVATARS = {')[1].split('\n}')[0], /^  (\w+): \[/gm)
+  const looks = read('../content.blood')
+  assert.ok(in_menu.length > 5)
+  assert.deepEqual(ids(looks, /Look \{ art: "(\w+)"/g), in_menu, 'LOOKS in content.blood')
+  assert.equal(Number(looks.match(/LOOK_COUNT: u32 = (\d+)/)[1]), in_menu.length)
+  assert.deepEqual(ids(read('../../site/src/lib/avatars.ts'), /^    id: '(\w+)'/gm), in_menu, 'site/src/lib/avatars.ts')
 }
 
 console.log('account.test.mjs: all checks passed')

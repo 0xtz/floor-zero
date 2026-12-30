@@ -8,6 +8,8 @@ How to make one: paste the outfit line into the **hero, walking** prompt in
 `docs/art_style.md`, attach `assets/heroes_map/explorer.jpg`, save as `assets/heroes_map/<id>.jpg`.
 Then attach that picture and make `<id>_1.jpg` with the **attack, hurt and fall** prompt.
 Add both to the game (`assets/build_art.py`, code).
+In code the hero goes, in the same order, into `LOOKS` and `LOOK_COUNT` (`game/content.blood`, then `./run.sh build`),
+`AVATARS` (`game/web/account.js`) and `site/src/lib/avatars.ts`. `node game/web/account.test.mjs` fails when they differ.
 
 Box ticked = both sheets exist and are in `game/web/art/catalog.js`.
 
@@ -27,12 +29,12 @@ Box ticked = both sheets exist and are in `game/web/art/catalog.js`.
 - [x] `wind_rapier` — **Selene Aurelle**: slender young woman, long straight pale-gold hair, amber eyes, stoic expression, silver and blue breastplate over a white tunic, blue arm guards, sleek silver rapier, swirling green wind currents around the blade
 - [x] `gold_captain` — **Cael Brightspear**: youthful petite man, neat blond hair, blue eyes, white and blue noble armor with a cape, long silver spear, golden heroic aura
 - [x] `green_archmage` — **Elowen Thistle**: tall graceful elf woman, very long emerald-green hair, green eyes, pointed ears, ornate green and gold mage robes, tall wooden staff with a glowing crystal orb, swirling elemental magic circles
+- [x] `axe_bulwark` — **Dorn Stonebeard**: short stocky muscular dwarf man, thick braided orange-brown beard, heavy full-plate silver and brown armor, dual-wielding massive battleaxes, rugged tank stance
 
-## To make (11)
+## To make (10)
 Role in brackets is a first idea for play, not built.
 
 ### Heroes of the guild
-- [ ] `axe_bulwark` — **Dorn Stonebeard** (tank): short stocky muscular dwarf man, thick braided orange-brown beard, heavy full-plate silver and brown armor, dual-wielding massive battleaxes, rugged tank stance
 - [ ] `twin_blades` — **Vesh Ravenhart** (fast, two blades): tall tanned athletic woman, long dark brown hair in a ponytail, dark eyes, blue and gold warrior outfit, twin curved machete-like blades, fierce aggressive combat stance
 - [ ] `giant_sword` — **Vey Ravenhart** (sister, huge sword): tall tanned athletic woman, short dark brown hair, bright expressive eyes, yellow and brown warrior outfit, massive double-headed broadsword, energetic leaping pose
 - [ ] `ember_wolf` — **Garr Moonfang** (kicks, fire boots): tall lean wolf-man, spiky silver-grey hair, sharp yellow eyes, wolf ears and tail, dark leather jacket and metal greaves, flaming boots, ferocious kicking pose with fire trails

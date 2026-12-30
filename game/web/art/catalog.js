@@ -9,6 +9,18 @@ export default {
     }
   },
   "heroes_map": {
+    "axe_bulwark": {
+      "file": "heroes_map/axe_bulwark.png",
+      "cell": 64,
+      "feet": 58,
+      "rows": 3
+    },
+    "axe_bulwark_1": {
+      "file": "heroes_map/axe_bulwark_1.png",
+      "cell": 64,
+      "feet": 58,
+      "rows": 4
+    },
     "dawn_patron": {
       "file": "heroes_map/dawn_patron.png",
       "cell": 64,

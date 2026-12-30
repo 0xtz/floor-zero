@@ -8,7 +8,8 @@ import { formatTrap } from './trap.js'
 import { update_stage } from './stage.js'
 import { update_map } from './map.js'
 import { update_icons } from './icons.js'
-import { createCloudSync } from './account.js'
+import { AVATARS, createCloudSync } from './account.js'
+import { change_settings, get_settings, play, watch_settings } from './audio.js'
 
 export { ABI_VERSION, HEADER_WORDS, MAX_EDIT_BYTES }
 
@@ -179,11 +180,55 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
     cloudSync.onSave(words)
   }
   loadGame()
+
+  // the settings window is drawn by blood, the volumes live in audio.js and the hero in the account
+  const LOOK_IDS = Object.keys(AVATARS)
+  const LOOK_IDLE = 0, LOOK_SAVING = 1, LOOK_SAVED = 2, LOOK_FAILED = 3
+  let lookId = LOOK_IDS[0]
+  let lookState = LOOK_IDLE
+  let hasAccount = false
+  // host.js cannot draw again before its first step
+  let hasStepped = false
+  const percent = volume => Math.round(volume * 100)
+  // same order as read_settings in floor_zero_ui.blood
+  function showSettings() {
+    if (dead) return
+    const { sound, music, is_muted } = get_settings()
+    const words = [LOOK_IDS.indexOf(lookId), lookState, hasAccount ? 1 : 0, percent(sound), percent(music), is_muted ? 1 : 0]
+    new Uint32Array(e.memory.buffer, savePtr, words.length).set(words)
+    if (!guard(() => e.read_surface_settings_load(handle, savePtr, words.length))) console.error('settings: refused', words)
+    if (hasStepped) onSync?.()
+  }
+  function readSettings() {
+    if (!(e.read_surface_settings(handle, savePtr, SAVE_CAP) >>> 0)) return
+    const [wanted, sound, music, muted] = new Uint32Array(e.memory.buffer, savePtr, 4)
+    const now = get_settings()
+    const is_sound_new = sound !== percent(now.sound)
+    if (is_sound_new || music !== percent(now.music) || !!muted !== now.is_muted) {
+      change_settings({ sound: sound / 100, music: music / 100, is_muted: !!muted })
+      if (is_sound_new) play('hit')
+    }
+    if (wanted && lookState !== LOOK_SAVING) void saveLook(LOOK_IDS[wanted - 1])
+  }
+  async function saveLook(id) {
+    lookState = LOOK_SAVING
+    const is_saved = await cloudSync.saveAvatar(id)
+    lookState = is_saved ? LOOK_SAVED : LOOK_FAILED
+    showSettings()
+  }
+  watch_settings(showSettings)
+
   const cloudSync = createCloudSync({
+    onProfile: ({ signed_in, avatar_id }) => {
+      hasAccount = signed_in
+      lookId = avatar_id
+      showSettings()
+    },
     onRemoteSave: applyWords,
     onFreshHero: () => applyWords(FRESH_SAVE),
     getLocalWords: () => loadedWords ?? readCurrentWords(),
   })
+  showSettings()
   // image names: hero, town background, this floor's monster, the one from the floor above, this floor's map. borrows the save buffer, which is only used inside one call
   function readArt() {
     const n = e.read_surface_art(handle, savePtr, SAVE_CAP * 4) >>> 0
@@ -344,6 +389,8 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
         )
         if (!ok) throw Error('Surface rejected frame')
         if (!wait) saveGame()
+        readSettings()
+        hasStepped = true
         const hv = new DataView(e.memory.buffer, headerPtr, HEADER_BYTES)
         const abi = hv.getUint32(HEADER.abi, true)
         if (abi !== ABI_VERSION) throw Error(`Unsupported ui_web ABI version ${abi}`)

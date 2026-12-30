@@ -178,6 +178,17 @@ export const AVATAR_OPTIONS: readonly AvatarOption[] = [
     glyph: 'E',
     sprite_src: '/game/art/heroes_map/green_archmage.png',
   },
+  {
+    id: 'axe_bulwark',
+    label: 'Dorn Stonebeard',
+    description: 'A braided orange-brown beard, heavy silver and brown plate armor, and two massive battleaxes. Built like a dungeon wall.',
+    gender: 'male',
+    bg: '#242126',
+    border: '#9898a8',
+    accent: '#d47438',
+    glyph: 'D',
+    sprite_src: '/game/art/heroes_map/axe_bulwark.png',
+  },
 ] as const
 
 export const VALID_AVATAR_IDS = new Set(AVATAR_OPTIONS.map((item) => item.id))

@@ -13,6 +13,12 @@ pub enum Msg {
     OpenGuild,
     CloseGuild,
     ToggleStats,
+    ToggleSettings,
+    TurnLook { by: u32 },
+    SaveLook,
+    SetSound { percent: u32 },
+    SetMusic { percent: u32 },
+    ToggleMute,
     CloseVictory,
     Refresh,
 }
@@ -72,6 +78,17 @@ pub struct Model {
     is_tabbed: bool = false
     is_paused: bool = false
     show_stats: bool = false
+    show_settings: bool = false
+    // numbers of LOOKS: the one of the account, and the one shown in the settings
+    look: u32 = 0u32
+    picked_look: u32 = 0u32
+    look_state: u32 = 0u32
+    // only an account can keep another look
+    has_account: bool = false
+    // percent. web/audio.js keeps and plays them
+    sound: u32 = 60u32
+    music: u32 = 40u32
+    is_muted: bool = false
     show_victory: bool = false
     // the hero as he left town, and whether the sheet shows what grew since then
     before: Status = Status {}
@@ -208,6 +225,7 @@ priv fn open_guild(mut s: Model, dx: i32, dy: i32) {
     if !s.in_town || s.is_at_guild { return }
     s.is_at_guild = true
     s.show_stats = false
+    s.show_settings = false
     s.choice = first_choice(s)
     s.shown_choice = CHOOSE_CLOSE
     s.menu_dx = dx
@@ -285,6 +303,7 @@ priv fn fall(mut s: Model, ms: u32) {
     reset_town_spawn(mut s)
     s.is_status_update = has_grown(s.before, status_of(s))
     s.show_stats = s.is_status_update
+    s.show_settings = false
     s.ui_rev += 1u32
 }
 
@@ -327,9 +346,64 @@ priv fn level_up(mut s: Model) {
     if s.hero_level > old_level { s.hero_hp = s.hero_max_hp }
 }
 
+// how saving another look goes
+priv const LOOK_IDLE: u32 = 0u32
+priv const LOOK_SAVING: u32 = 1u32
+priv const LOOK_SAVED: u32 = 2u32
+priv const LOOK_FAILED: u32 = 3u32
+
+priv fn toggle_settings(mut s: Model) {
+    if s.show_victory { return }
+    let was_open = s.show_settings
+    s.show_stats = false
+    s.is_at_guild = false
+    s.is_status_update = false
+    s.show_settings = !was_open
+    s.picked_look = s.look
+    if s.look_state != LOOK_SAVING { s.look_state = LOOK_IDLE }
+}
+
+// `by` LOOK_COUNT - 1 is one back
+priv fn turn_look(mut s: Model, by: u32) {
+    if !s.has_account || s.look_state == LOOK_SAVING { return }
+    s.picked_look = (s.picked_look + by) % LOOK_COUNT
+    s.look_state = LOOK_IDLE
+}
+
+priv fn save_look(mut s: Model) {
+    if s.has_account && s.picked_look != s.look && s.look_state != LOOK_SAVING { s.look_state = LOOK_SAVING }
+}
+
+// what web/window.js reads after each step: the look to save + 1 or 0, sound, music, muted
+priv fn write_settings(s: Model, mut out: [u32]) -> u32 {
+    if out.len() < 4u64 { return 0u32 }
+    out[0] = if s.look_state == LOOK_SAVING { s.picked_look + 1u32 } else { 0u32 }
+    out[1] = s.sound
+    out[2] = s.music
+    out[3] = if s.is_muted { 1u32 } else { 0u32 }
+    4u32
+}
+
+// from the web side: the look of the account, LOOK_ state, has an account, sound, music, muted
+priv fn read_settings(mut s: Model, data: [u32]) -> bool {
+    if data.len() != 6u64 || data[0] >= LOOK_COUNT || data[1] > LOOK_FAILED || data[3] > 100u32 || data[4] > 100u32 { return false }
+    if data[0] != s.look || data[2] == 0u32 {
+        s.look = data[0]
+        s.picked_look = data[0]
+    }
+    s.look_state = data[1]
+    s.has_account = data[2] != 0u32
+    s.sound = data[3]
+    s.music = data[4]
+    s.is_muted = data[5] != 0u32
+    s.ui_rev += 1u32
+    true
+}
+
 // the button opens the plain sheet, a status update is shown once
 priv fn toggle_stats(mut s: Model) {
     if s.show_victory { return }
+    s.show_settings = false
     s.show_stats = !s.show_stats
     s.is_at_guild = false
     s.is_status_update = false
@@ -466,6 +540,7 @@ priv fn power_wait(s: Model) -> u32 { POWER_MS * (100u32 - bonus(s, POWER_RINGS)
 priv fn enter_floor_now(mut s: Model) {
     s.in_town = false
     s.show_stats = false
+    s.show_settings = false
     s.show_victory = false
     s.is_at_guild = false
     enter_floor(mut s.dungeon)
@@ -521,6 +596,7 @@ priv fn go_town(mut s: Model) {
     s.town_hero = Walker { x: TOWN_GATE_X, y: TOWN_GATE_Y, facing: FACE_DOWN }
     s.is_status_update = has_grown(s.before, status_of(s))
     s.show_stats = s.is_status_update
+    s.show_settings = false
     s.show_victory = false
 }
 
@@ -556,6 +632,7 @@ priv fn reward(mut s: Model, won: Kills) {
         if is_first {
             s.show_victory = true
             s.show_stats = false
+            s.show_settings = false
         }
         s.message = "Victory! ${won.name} is defeated"
         s.note = "Take the south door to keep your ${s.trip_xp} XP"
@@ -643,13 +720,15 @@ priv const TAPS_USE: u32 = 2048u32
 priv const TAPS_ESCAPE: u32 = 4096u32
 // the I key or the profile menu
 priv const TAPS_SHEET: u32 = 8192u32
+// the O key or the profile menu
+priv const TAPS_SETTINGS: u32 = 16384u32
 
 // one moment of the world (town or dungeon)
 priv fn tick(mut s: Model, dx: i32, dy: i32, held: u32, real_ms: u32) {
     // a slow frame must not carry anyone through a wall
     let ms = if real_ms > 50u32 { 50u32 } else { real_ms }
     if held & TAPS_ESCAPE != 0u32 {
-        if s.show_victory { s.show_victory = false } else if s.is_at_guild { s.is_at_guild = false } else if s.show_stats { s.show_stats = false } else { s.is_paused = !s.is_paused }
+        if s.show_victory { s.show_victory = false } else if s.is_at_guild { s.is_at_guild = false } else if s.show_settings { s.show_settings = false } else if s.show_stats { s.show_stats = false } else { s.is_paused = !s.is_paused }
         s.ui_rev += 1u32
         return
     }
@@ -675,6 +754,12 @@ priv fn tick(mut s: Model, dx: i32, dy: i32, held: u32, real_ms: u32) {
         toggle_stats(mut s)
         s.ui_rev += 1u32
     }
+    if held & TAPS_SETTINGS != 0u32 {
+        toggle_settings(mut s)
+        s.ui_rev += 1u32
+    }
+    // the game waits, in town too
+    if s.show_settings { return }
     if !s.in_town && s.show_stats { return }
     s.dungeon.luck += ms.to_u64()
     if s.toast_ms > 0u32 {
@@ -876,6 +961,7 @@ priv fn read_save(mut s: Model, data: [u32]) -> bool {
     s.boss_beaten = if is_new_save { data[12] == 1u32 } else { false }
     s.is_paused = false
     s.show_stats = false
+    s.show_settings = false
     s.show_victory = false
     s.is_status_update = false
     if data[5] == 0u32 {
@@ -904,6 +990,23 @@ pub fn read_surface_load(handle: u64, data: [u32]) -> bool {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
     defer { std.hot.box_put<State>(handle, move s) }
     read_save(mut s.model, data)
+}
+
+@export("read_surface_settings")
+pub fn read_surface_settings(handle: u64, mut out: [u32]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let len = out.len()
+    write_settings(s.model, mut out[0u64..len])
+}
+
+@export("read_surface_settings_load")
+pub fn read_surface_settings_load(handle: u64, data: [u32]) -> bool {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let is_ok = read_settings(mut s.model, data)
+    s.surface.win.invalidate()
+    is_ok
 }
 
 // art names to draw: hero, town background, this floor's main monster, its other monster, this floor's map
@@ -938,7 +1041,7 @@ pub fn read_surface_room(handle: u64, mut out: [u8]) -> u32 {
 
 // SCENE_ states in web/map.js. victory uses 3 (shop) so Enter/X close it and the hero stands still
 priv fn scene_state(s: Model) -> f32 {
-    if s.is_paused { 1.0 } else if s.is_at_guild || s.show_victory { 3.0 } else if is_near_guild(s) && !s.show_stats { 2.0 } else { 0.0 }
+    if s.is_paused { 1.0 } else if s.is_at_guild || s.show_victory { 3.0 } else if is_near_guild(s) && !s.show_stats && !s.show_settings { 2.0 } else { 0.0 }
 }
 
 // moves the shop list just far enough to show the chosen row
@@ -1549,6 +1652,63 @@ priv fn skill_line(mut v: ui.View<Msg>, key: str, name: str, value: str, has_it:
     })
 }
 
+// the hotbar key that uses this item, or nothing
+priv fn item_key(item: u64) -> str {
+    match item {
+        POTION => "H"
+        BIG_POTION => "G"
+        BOMB => "B"
+        SPELL_BOOK => "F"
+        BLUE_POTION => "E"
+        SCROLL => "R"
+        _ => ""
+    }
+}
+
+// everything the hero has that is not worn
+priv fn carried_items(s: Model) -> Vec<u64> {
+    let found: Vec<u64> = []
+    for i in 0u64..ITEM_COUNT {
+        if !is_gear(SHOP[i].kind) && s.items[i] > 0u32 { found.push(i) }
+    }
+    found
+}
+
+priv fn items_box(s: Model, mut v: ui.View<Msg>) {
+    let is_phone = v.width() < PHONE_WIDTH
+    let items = carried_items(s)
+    let title_style = shop_text(mut v, col_rivet(), 12.0, ui.FACE_BOLD, ui.TextAlign.Left)
+    let empty_style = shop_text(mut v, col_muted(), 11.0, ui.FACE_MONO, ui.TextAlign.Left)
+    let name_style = shop_text(mut v, col_text(), 11.0, ui.FACE_BOLD, ui.TextAlign.Left)
+    let count_style = shop_text(mut v, col_gold_light(), 11.0, ui.FACE_MONO, ui.TextAlign.Left)
+    // a phone has room for the pictures and numbers only
+    let per_row = if is_phone { 4u64 } else { 3u64 }
+    v.col("items", ui.Box { w: .Fill, gap: 6.0 }, |mut v| {
+        v.text_box("items_title", "Items", .Fill, .Fixed { pt: 16.0 }, title_style)
+        if items.len() == 0u64 {
+            v.text_box("items_empty", "None yet. The Guild sells some.", .Fill, .Fixed { pt: 16.0 }, empty_style)
+        }
+        for row in 0u64..(items.len() + per_row - 1u64) / per_row {
+            v.row("items_${row}", ui.Box { w: .Fill, gap: 8.0 }, |mut v| {
+                for i in row * per_row..(row + 1u64) * per_row {
+                    v.row("item_${i}", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, gap: 6.0, align: ui.Align.Center }, |mut v| {
+                        // an empty place keeps the columns straight
+                        if i < items.len() {
+                            let item = items[i]
+                            let key = item_key(item)
+                            v.surface("icon", ICON_SLOTS + item.to_u32(), .Fixed { pt: 34.0 }, .Fixed { pt: 34.0 })
+                            v.col("about", ui.Box { w: .Fill, gap: 2.0 }, |mut v| {
+                                if !is_phone { v.text_box("name", SHOP[item].name, .Fill, .Fixed { pt: 16.0 }, name_style) }
+                                v.text_box("count", if key.len() > 0u64 && !is_phone { "x${s.items[item]} · key ${key}" } else { "x${s.items[item]}" }, .Fill, .Fixed { pt: 15.0 }, count_style)
+                            })
+                        }
+                    })
+                }
+            })
+        }
+    })
+}
+
 // the worn item of this kind with its picture, or `empty`
 priv fn gear_cell(s: Model, mut v: ui.View<Msg>, kind: u32, empty: str) {
     let item = ITEM_COUNT
@@ -2042,6 +2202,7 @@ priv fn hero_sheet(s: Model, mut v: ui.View<Msg>, inset_style: ui.StyleId, panel
                         // both rings can be worn together
                         if bonus(s, LIFE_RINGS) > 0u32 && bonus(s, POWER_RINGS) > 0u32 { gear_cell(s, mut v, POWER_RINGS, "") }
                     })
+                    items_box(s, mut v)
                     v.col("skills", ui.Box { w: .Fill }, |mut v| {
                         skill_line(mut v, "tough_skin", "Tough Skin",
                             if has_tough_skin(s) { "-2 dmg" } else { "${s.damage_taken}/${TOUGH_SKIN_AT}" }, has_tough_skin(s), before.has_tough_skin)
@@ -2053,6 +2214,72 @@ priv fn hero_sheet(s: Model, mut v: ui.View<Msg>, inset_style: ui.StyleId, panel
                 })
             })
             v.col("rivet_overlay", ui.Box { w: .Fill, h: .Fill, justify: ui.Justify.SpaceBetween }, |mut v| {
+                rivet_row(mut v, "rivets_top", rivet_style)
+                rivet_row(mut v, "rivets_bottom", rivet_style)
+            })
+        })
+    })
+}
+
+// slots from here on are the walking heroes in the order of LOOKS, drawn by web/icons.js
+priv const LOOK_SLOTS: u32 = 200u32
+
+priv const VOLUME_STEP: u32 = 10u32
+
+priv fn volume_row(mut v: ui.View<Msg>, key: str, label: str, percent: u32, is_muted: bool, move less_msg: Msg, move more_msg: Msg) {
+    let label_style = shop_text(mut v, col_text(), 13.0, ui.FACE_BOLD, ui.TextAlign.Left)
+    let value_style = shop_text(mut v, col_gold_light(), 12.0, ui.FACE_MONO, ui.TextAlign.Right)
+    let bar_w = if v.width() < PHONE_WIDTH { 70.0 } else { 150.0 }
+    v.row(key, ui.Box { w: .Fill, gap: 8.0, align: ui.Align.Center }, |mut v| {
+        v.text_box("label", label, .Fill, .Fixed { pt: 18.0 }, label_style)
+        pixel_button(mut v, "less", "-", 42.0, false, move less_msg)
+        hud_bar(mut v, "bar", bar_w, 14.0, if is_muted { 0u32 } else { percent }, 100u32, col_inset(), col_copper(), col_gold())
+        pixel_button(mut v, "more", "+", 42.0, false, move more_msg)
+        v.text_box("value", if is_muted { "Off" } else { "${percent}%" }, .Fixed { pt: 40.0 }, .Fixed { pt: 18.0 }, value_style)
+    })
+}
+
+priv fn settings_panel(s: Model, mut v: ui.View<Msg>, inset_style: ui.StyleId, panel_style: ui.StyleId, rivet_style: ui.StyleId) {
+    let title_style = shop_text(mut v, col_gold(), 20.0, ui.FACE_BOLD, ui.TextAlign.Left)
+    let name_style = shop_text(mut v, col_gold_light(), 14.0, ui.FACE_BOLD, ui.TextAlign.Center)
+    let hint_style = shop_text(mut v, col_muted(), 11.0, ui.FACE_MONO, ui.TextAlign.Center)
+    let divider_style = v.style(ui.Style { bg: .Some(col_stone_line()) })
+    let picture_style = v.style(ui.Style { bg: .Some(col_inset()) })
+    let is_changed = s.picked_look != s.look
+    let hint = if !s.has_account { "Sign in to choose another hero" } else if s.look_state == LOOK_SAVING { "Saving..." } else if s.look_state == LOOK_FAILED { "Could not save. Try again" } else if is_changed { "Not saved yet" } else if s.look_state == LOOK_SAVED { "Saved" } else { "${s.picked_look + 1u32} of ${LOOK_COUNT}" }
+    let room = v.width() - 28.0
+    v.row("settings_wrap", ui.Box { w: .Fill, justify: ui.Justify.Center }, |mut v| {
+        v.stack("settings_frame", ui.Box { w: .Fixed { pt: if room < 460.0 { room } else { 460.0 } }, h: .Hug }, |mut v| {
+            v.col("settings_inset", ui.Box { style: inset_style, w: .Fill }, |mut v| {
+                v.col("settings_panel", ui.Box { style: panel_style, w: .Fill, gap: 10.0 }, |mut v| {
+                    v.row("settings_header", ui.Box { w: .Fill, align: ui.Align.Center }, |mut v| {
+                        v.text_box("settings_title", "Settings", .Fill, .Fixed { pt: 28.0 }, title_style)
+                        pixel_button(mut v, "close_settings_btn", "Close", 92.0, false, Msg.ToggleSettings)
+                    })
+                    v.rect("settings_div", ui.Box { style: divider_style, w: .Fill, h: .Fixed { pt: 2.0 } })
+                    v.row("look_row", ui.Box { w: .Fill, align: ui.Align.Center, justify: ui.Justify.Center, gap: 12.0 }, |mut v| {
+                        if s.has_account { pixel_button(mut v, "look_back", "Back", 72.0, false, Msg.TurnLook { by: LOOK_COUNT - 1u32 }) }
+                        v.col("look_box", ui.Box { style: picture_style, w: .Fixed { pt: 128.0 }, h: .Fixed { pt: 128.0 } }, |mut v| {
+                            v.surface("look", LOOK_SLOTS + s.picked_look, .Fixed { pt: 128.0 }, .Fixed { pt: 128.0 })
+                        })
+                        if s.has_account { pixel_button(mut v, "look_next", "Next", 72.0, false, Msg.TurnLook { by: 1u32 }) }
+                    })
+                    v.text_box("look_name", LOOKS[s.picked_look.to_u64()].name, .Fill, .Fixed { pt: 20.0 }, name_style)
+                    v.text_box("look_hint", hint, .Fill, .Fixed { pt: 16.0 }, hint_style)
+                    if s.has_account {
+                        v.row("look_save_row", ui.Box { w: .Fill, justify: ui.Justify.Center }, |mut v| {
+                            pixel_button(mut v, "look_save", "Save hero", 140.0, is_changed && s.look_state != LOOK_SAVING, Msg.SaveLook)
+                        })
+                    }
+                    v.rect("settings_div2", ui.Box { style: divider_style, w: .Fill, h: .Fixed { pt: 2.0 } })
+                    volume_row(mut v, "sound_row", "Sound", s.sound, s.is_muted, Msg.SetSound { percent: less(s.sound, VOLUME_STEP) }, Msg.SetSound { percent: s.sound + VOLUME_STEP })
+                    volume_row(mut v, "music_row", "Music", s.music, s.is_muted, Msg.SetMusic { percent: less(s.music, VOLUME_STEP) }, Msg.SetMusic { percent: s.music + VOLUME_STEP })
+                    v.row("mute_row", ui.Box { w: .Fill, justify: ui.Justify.Center }, |mut v| {
+                        pixel_button(mut v, "mute_btn", if s.is_muted { "Unmute" } else { "Mute all" }, 140.0, false, Msg.ToggleMute)
+                    })
+                })
+            })
+            v.col("settings_rivets", ui.Box { w: .Fill, h: .Fill, justify: ui.Justify.SpaceBetween }, |mut v| {
                 rivet_row(mut v, "rivets_top", rivet_style)
                 rivet_row(mut v, "rivets_bottom", rivet_style)
             })
@@ -2273,6 +2500,8 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
             // middle: Victory panel, toggleable Hero Sheet (stats & skills), or Guild Shop
             if s.show_victory {
                 victory_panel(s, mut v, panel_inset_style, panel_style, rivet_style)
+            } else if s.show_settings {
+                settings_panel(s, mut v, panel_inset_style, panel_style, rivet_style)
             } else if s.show_stats {
                 hero_sheet(s, mut v, panel_inset_style, panel_style, rivet_style)
             } else if s.is_at_guild {
@@ -2813,6 +3042,53 @@ test "hero sheet in the dungeon pauses the fight, buttons still work, and closin
     assert s.hero_hp < 20u32
 }
 
+test "the settings stop the game in town and dungeon, and a look is only saved on Save" {
+    let s = in_dungeon()
+    s.dungeon.foes.push(Foe { hp: 12u32, state: FOE_WINDUP, state_ms: 440u32, at: Walker { x: ROOM_SPAWN_X + 30.0 } })
+    tick(mut s, 0, 0, TAPS_SETTINGS, 16u32)
+    for _ in 0u32..50u32 { tick(mut s, 1, 0, HOLDS_SWING, 50u32) }
+    assert s.show_settings && s.hero_hp == 20u32 && s.dungeon.foes[0].state_ms == 440u32
+    tick(mut s, 0, 0, TAPS_ESCAPE, 16u32)
+    assert !s.show_settings && !s.is_paused
+    s = Model {}
+    let words: [u32; 4] = [0u32; 4]
+    // a guest keeps the first look
+    tick(mut s, 0, 0, TAPS_SETTINGS, 16u32)
+    let x = s.town_hero.x
+    tick(mut s, 1, 0, 0u32, 50u32)
+    turn_look(mut s, 1u32)
+    save_look(mut s)
+    assert s.town_hero.x == x && s.picked_look == 0u32 && s.look_state == LOOK_IDLE
+    let account: [u32; 6] = [2u32, LOOK_IDLE, 1u32, 25u32, 40u32, 0u32]
+    assert read_settings(mut s, account[0u64..6u64]) && s.picked_look == 2u32
+    turn_look(mut s, LOOK_COUNT - 1u32)
+    turn_look(mut s, LOOK_COUNT - 1u32)
+    turn_look(mut s, LOOK_COUNT - 1u32)
+    assert s.picked_look == LOOK_COUNT - 1u32 && s.look == 2u32
+    assert write_settings(s, mut words[0u64..4u64]) == 4u32 && words[0] == 0u32 && words[1] == 25u32
+    save_look(mut s)
+    let _ = write_settings(s, mut words[0u64..4u64])
+    assert words[0] == LOOK_COUNT
+    // it failed: still picked, so Save can be tried again
+    account[1] = LOOK_FAILED
+    assert read_settings(mut s, account[0u64..6u64]) && s.picked_look == LOOK_COUNT - 1u32 && s.look == 2u32
+    // closing without saving forgets it
+    tick(mut s, 0, 0, TAPS_SETTINGS, 16u32)
+    assert !s.show_settings && s.picked_look == 2u32
+    account[0] = LOOK_COUNT
+    assert !read_settings(mut s, account[0u64..6u64])
+}
+
+test "the hero sheet lists what is carried, not what is worn" {
+    let s = Model {}
+    assert carried_items(s).len() == 0u64
+    s.items[POTION] = 3u32
+    s.items[1] = 1u32
+    s.items[LANTERN] = 1u32
+    let items = carried_items(s)
+    assert items.len() == 2u64 && items[0] == POTION && items[1] == LANTERN
+}
+
 test "death in the dungeon after unlocking a skill opens the status update in town" {
     let s = Model { damage_taken: TOUGH_SKIN_AT - 1u32 }
     enter_middle(mut s)
@@ -2884,6 +3160,13 @@ pub fn on(mut s: Model, move change: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Ms
         Msg.OpenGuild => open_guild(mut s, 0, 0)
         Msg.CloseGuild => { s.is_at_guild = false }
         Msg.ToggleStats => toggle_stats(mut s)
+        Msg.ToggleSettings => toggle_settings(mut s)
+        Msg.TurnLook { by } => turn_look(mut s, by)
+        Msg.SaveLook => save_look(mut s)
+        // turning a volume while muted means the player wants to hear it
+        Msg.SetSound { percent } => { s.sound = if percent > 100u32 { 100u32 } else { percent }; s.is_muted = false }
+        Msg.SetMusic { percent } => { s.music = if percent > 100u32 { 100u32 } else { percent }; s.is_muted = false }
+        Msg.ToggleMute => { s.is_muted = !s.is_muted }
         Msg.CloseVictory => { s.show_victory = false }
         Msg.Refresh => { s.is_refreshing = false }
     }

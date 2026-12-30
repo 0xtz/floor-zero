@@ -41,6 +41,7 @@ CELLS = {
     "heroes_map/rose_blade_1": 64,  # same as its walk sheet
     "heroes_map/dawn_patron": 64,  # same as its attack sheet
     "heroes_map/spark_runner": 64,  # same as its attack sheet
+    "heroes_map/axe_bulwark": 64,  # same as its attack sheet
 }
 WEAK_GRID = 2  # a real grid scores 2.5 or more, no grid about 1
 

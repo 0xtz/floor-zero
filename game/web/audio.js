@@ -85,29 +85,19 @@ export function play_music(name) {
 }
 
 export const get_settings = () => ({ ...settings })
+// window.js shows the volumes in the settings window
+let on_change = () => {}
+export const watch_settings = fn => { on_change = fn }
 export function change_settings(change) {
   Object.assign(settings, change)
   apply()
   try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)) } catch (error) { console.error('audio:save', error) }
 }
 
-// the mute button, the two sliders and the M key
-export function connect_controls() {
-  const mute = document.getElementById('sound_mute')
-  const sliders = { sound: document.getElementById('sound_volume'), music: document.getElementById('music_volume') }
-  const show = () => {
-    mute.firstChild.textContent = settings.is_muted ? 'Unmute ' : 'Mute '
-    for (const name in sliders) sliders[name].value = settings[name]
-  }
-  const toggle_mute = () => { change_settings({ is_muted: !settings.is_muted }); show() }
-  mute.onclick = toggle_mute
-  for (const name in sliders) {
-    // moving a slider while muted means the player wants to hear it
-    sliders[name].oninput = () => { change_settings({ [name]: sliders[name].valueAsNumber, is_muted: false }); show() }
-  }
-  sliders.sound.onchange = () => play('hit')
+export function connect_mute_key() {
   addEventListener('keydown', e => {
-    if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) toggle_mute()
+    if (e.code !== 'KeyM' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
+    change_settings({ is_muted: !settings.is_muted })
+    on_change()
   }, { capture: true })
-  show()
 }

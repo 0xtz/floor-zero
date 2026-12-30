@@ -131,6 +131,7 @@ export function create_sync_runner({
   let user_id = null
   let last_updated_at = null
   let avatar_id = 'explorer'
+  let user_name = 'Guest'
   let ready = false
   let waiting = false
   let closed = false
@@ -383,11 +384,8 @@ export function create_sync_runner({
       if (valid_avatars ? Object.hasOwn(valid_avatars, next_avatar) : Boolean(next_avatar)) {
         avatar_id = next_avatar
       }
-      on_profile({
-        signed_in: true,
-        user_name: data.user?.name || 'Adventurer',
-        avatar_id,
-      })
+      user_name = data.user?.name || 'Adventurer'
+      on_profile({ signed_in: true, user_name, avatar_id })
 
       const local_words = get_local_words()
       const marker = read_marker(storage)
@@ -473,6 +471,31 @@ export function create_sync_runner({
     }
   }
 
+  // true once the account has it
+  async function save_avatar(next_id) {
+    if (closed || !signed_in) return false
+    try {
+      const response = await fetch_fn(stats_url, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ avatar_id: next_id }),
+      })
+      if (closed) return false
+      if (response.status === 401) {
+        show_guest()
+        return false
+      }
+      if (!response.ok) throw new Error(`status ${response.status}`)
+      avatar_id = next_id
+      on_profile({ signed_in: true, user_name, avatar_id })
+      return true
+    } catch (error) {
+      console.error('account:save_avatar', error)
+      return false
+    }
+  }
+
   function close() {
     closed = true
     waiting = false
@@ -488,6 +511,7 @@ export function create_sync_runner({
     retry_now,
     close,
     get_avatar_id: () => avatar_id,
+    save_avatar,
     is_waiting: () => waiting,
     has_pending: () => pending_words !== null || in_flight,
   }

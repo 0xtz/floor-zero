@@ -1,7 +1,7 @@
 // draws the town or the dungeon inside the slot blood reserves, and sends it the held keys.
 // blood runs everything (map.blood, dungeon.blood), this file only shows it.
 import catalog from './art/catalog.js'
-import { connect_controls, play, play_music } from './audio.js'
+import { connect_mute_key, play, play_music } from './audio.js'
 import { find_sounds } from './sound.js'
 
 // tile sizes in map.blood
@@ -30,7 +30,7 @@ const BODIES = {
 const OTHER_BODY = { scale: 1.36, wide: 40, tall: 45 }
 // body of each hero in art pixels, so all of them stand 64 px tall on screen
 const HERO_PX = 64
-const HERO_TALL = { explorer: 47, moss_scout: 47, iron_delver: 50, ember_blade: 53, lantern_sage: 56, rose_blade: 50, dawn_patron: 44, pack_scout: 55, spark_runner: 46, forge_smith: 47, dusk_blade: 46, gold_fox: 45, wind_rapier: 45, gold_captain: 50, green_archmage: 43 }
+const HERO_TALL = { explorer: 47, moss_scout: 47, iron_delver: 50, ember_blade: 53, lantern_sage: 56, rose_blade: 50, dawn_patron: 44, pack_scout: 55, spark_runner: 46, forge_smith: 47, dusk_blade: 46, gold_fox: 45, wind_rapier: 45, gold_captain: 50, green_archmage: 43, axe_bulwark: 53 }
 const SHADOW_WIDE = 44 // same as .map_shadow in style.css
 const WALK_POSE_PX = 15 // ground covered by each of the 4 leg poses, so the feet do not slide
 const STEP_PX = 60 // ground covered between two step sounds
@@ -54,7 +54,8 @@ const ACTIONS = { KeyJ: SWING, KeyX: SWING, KeyK: 2, KeyC: 2, Space: 4, KeyF: 12
 const USE = 2048
 const ESCAPE = 4096
 const SHEET = 8192
-const TAPS = { KeyH: 8, KeyG: 16, KeyB: 64, KeyE: 256, KeyR: 512, KeyX: USE, Enter: USE, Escape: ESCAPE, KeyI: SHEET }
+const SETTINGS = 16384
+const TAPS = { KeyH: 8, KeyG: 16, KeyB: 64, KeyE: 256, KeyR: 512, KeyX: USE, Enter: USE, Escape: ESCAPE, KeyI: SHEET, KeyO: SETTINGS }
 // the player went to a button with Tab, so its focus ring is shown instead of the gold frame
 const IS_TABBED = 1024
 // what scene_state in floor_zero_ui.blood returns
@@ -89,7 +90,7 @@ const CHEST_OPEN_MS = 1500
 const reduced_motion = matchMedia('(prefers-reduced-motion: reduce)')
 
 // before the key listeners below, which stop every key while the game is paused
-connect_controls()
+connect_mute_key()
 
 // kept, or the browser drops them and the first swing or step shows nothing for a moment
 const loaded = []
@@ -433,6 +434,7 @@ function tick(now) {
 // the profile menu, see account.js
 const is_menu_open = () => document.querySelector(':popover-open') !== null
 export const toggle_sheet = () => { tapped |= SHEET }
+export const toggle_settings = () => { tapped |= SETTINGS }
 
 // the button reached with Tab, if any
 const focused_button = () => is_tabbed ? document.activeElement.closest('#access button, #access-overlay button, #profile_button') : null

@@ -195,6 +195,7 @@ Keep `explorer` as the built-in default. For each new starter character, generat
 | `wind_rapier` | Female | slender young woman, long straight pale-gold hair, amber eyes, silver and blue breastplate over a white tunic, blue arm guards, sleek silver rapier | #1b2533 #8fa8c8 #c8ced8 #f0d490 #7fd89a |
 | `gold_captain` | Male | youthful petite man, neat blond hair, blue eyes, white and blue noble armor with a short cape, long silver spear | #192438 #4888c8 #e8eef4 #f2c665 #c8c8d8 |
 | `green_archmage` | Female | tall graceful elf woman, very long emerald-green hair, green eyes, pointed ears, ornate green and gold mage robes, tall wooden staff with a glowing crystal orb | #14261e #48a878 #386858 #e8c45a #b8e8d0 |
+| `axe_bulwark` | Male | short stocky muscular dwarf man, thick braided orange-brown beard, heavy full-plate silver and brown armor, dual-wielding massive battleaxes | #242126 #9898a8 #686878 #885848 #d47438 |
 
 Paste into the **hero, walking** prompt (`assets/heroes_map/<id>.jpg`) and replace the first line's outfit description with the row above; then attach the generated `<id>.jpg` when generating `<id>_1.jpg` with the **hero, attack, hurt and fall** prompt.
 

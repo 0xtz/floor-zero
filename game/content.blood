@@ -30,6 +30,33 @@ fn explorer() -> Hero {
     Hero { art: "explorer", max_hp: 20u32, attack: 5u32, defense: 2u32, speed: 3u32 }
 }
 
+// what the hero can look like, all play the same.
+// same ids and order as AVATARS in web/account.js and site/src/lib/avatars.ts, web/account.test.mjs checks it
+struct Look {
+    art: str
+    name: str
+}
+
+const LOOK_COUNT: u32 = 16u32
+const LOOKS: [Look; 16] = [
+    Look { art: "explorer", name: "Explorer" },
+    Look { art: "moss_scout", name: "Moss Scout" },
+    Look { art: "ember_blade", name: "Ember Blade" },
+    Look { art: "iron_delver", name: "Iron Delver" },
+    Look { art: "lantern_sage", name: "Lantern Sage" },
+    Look { art: "rose_blade", name: "Rose Blade" },
+    Look { art: "dawn_patron", name: "Linnet Vale" },
+    Look { art: "pack_scout", name: "Tuck Pebblewick" },
+    Look { art: "spark_runner", name: "Kit Larkin" },
+    Look { art: "forge_smith", name: "Brann Emberforge" },
+    Look { art: "dusk_blade", name: "Hana Kurogane" },
+    Look { art: "gold_fox", name: "Suzu Hanabi" },
+    Look { art: "wind_rapier", name: "Selene Aurelle" },
+    Look { art: "gold_captain", name: "Cael Brightspear" },
+    Look { art: "green_archmage", name: "Elowen Thistle" },
+    Look { art: "axe_bulwark", name: "Dorn Stonebeard" },
+]
+
 // monsters, each written once. any dungeon may use any of them
 
 fn cave_slime() -> Monster {
