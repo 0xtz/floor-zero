@@ -18,14 +18,14 @@ special items, X and C keys).
 - [ ] 33d. Hero descriptions on the settings page. Check: picking a hero shows its name and a short description. Skills of each hero come later
 - [ ] 33e. Save hero button and a wider settings page. Check: picking a hero only shows it, Save hero keeps it after a reload
 - [ ] 33f. Items on the hero sheet. Check: I opens the sheet, and under my gear I see each potion, bomb, key and tool with its number and key
-- [ ] 33g. Settings window in the game. Check: O or the corner menu opens it, full screen stays, all heroes are shown, a click shows one big, Save hero keeps it, and sound, music and mute work
+- [x] 33g. Settings window in the game. Check: O or the corner menu opens it, full screen stays, all heroes are shown, a click shows one big, Save hero keeps it, and sound, music and mute work
 
 ## Next, details in tasks/ideas.md
 - [ ] 34. Rare drops. Built, check: about 1 kill in 60 drops a glowing gold fang worth 20 of that monster's stones
 - [ ] 35. Mini boss, now on floor 5. Built, check: the Horn Brute waits there alone, and the Deep Wraith on floor 10
-- [ ] 36. Safe floor
-- [ ] 37. A different room for each floor
-- [ ] 38. Fire town and Ember Forge, then the other towns in docs/art_style.md
+- [ ] 36. Safe floor, now floor 6. Built, check: no monsters, the stairs are open, and the camp fire heals me to full
+- [ ] 37. A different room for each floor. Built, check: each floor has its own stones and light, and monsters still find me around them
+- [ ] 38. (needs new paintings, and the audit decision was one town for now) Fire town and Ember Forge, then the other towns in docs/art_style.md
 - [ ] Later: login and saves online. Only then a web app framework (TanStack Start) and a database
 
 ## Audit work, 2026-12-30 (task files in tasks/)

@@ -120,17 +120,19 @@ fn deep_wraith() -> Monster {
     Monster { art: "deep_wraith", name: "Deep Wraith", max_hp: 700u32, attack: 36u32, speed: 12u32, xp: 300u32, stone_value: 200u32, crack_ms: 1800u32 }
 }
 
-// dungeons: which monsters wait on each floor. floor 5 is the mini boss, floor 10 the boss.
+// dungeons: which monsters wait on each floor. floor 5 is the mini boss, 6 the safe floor, 10 the boss.
 // a monster listed by only one dungeon is unique to it
 
 const DEEP_CAVES_FLOORS: u32 = 10u32
 const DEEP_CAVES_MINI_BOSS: u32 = 5u32
+// no monsters, a camp fire to rest at
+const DEEP_CAVES_SAFE: u32 = 6u32
 
 fn is_boss_floor(floor: u32) -> bool {
     floor == DEEP_CAVES_MINI_BOSS || floor == DEEP_CAVES_FLOORS
 }
 
-// main monster (2 of 3)
+// main monster (2 of 3). none come on the safe floor, but map.js still looks up the art
 fn deep_caves(floor: u32) -> Monster {
     match floor {
         1u32 => cave_slime()
@@ -155,8 +157,8 @@ fn deep_caves_other(floor: u32) -> Monster {
         4u32 => cave_bat()
         5u32 => horn_brute()
         6u32 => killer_ant()
-        7u32 => killer_ant()
-        8u32 => war_shadow()
+        7u32 => frog_shooter()
+        8u32 => killer_ant()
         9u32 => stone_golem()
         _ => deep_wraith()
     }
@@ -175,7 +177,7 @@ fn deep_caves_kills(floor: u32) -> u32 {
         3u32 => 6u32
         4u32 => 6u32
         5u32 => 1u32
-        6u32 => 7u32
+        6u32 => 0u32
         7u32 => 8u32
         8u32 => 8u32
         9u32 => 8u32
@@ -209,7 +211,7 @@ struct Pace {
     wave_ms: u32
 }
 
-// deeper is faster
+// deeper is faster. the safe floor needs no pace
 fn deep_caves_pace(floor: u32) -> Pace {
     match floor {
         1u32 => Pace { spawn_ms: 1500u32, most: 3u32, wave_ms: 8000u32 }
@@ -217,7 +219,6 @@ fn deep_caves_pace(floor: u32) -> Pace {
         3u32 => Pace { spawn_ms: 1200u32, most: 4u32, wave_ms: 7000u32 }
         4u32 => Pace { spawn_ms: 1050u32, most: 4u32, wave_ms: 6500u32 }
         5u32 => Pace { spawn_ms: 1500u32, most: 1u32, wave_ms: 0u32 }
-        6u32 => Pace { spawn_ms: 950u32, most: 5u32, wave_ms: 6000u32 }
         7u32 => Pace { spawn_ms: 850u32, most: 5u32, wave_ms: 5500u32 }
         8u32 => Pace { spawn_ms: 750u32, most: 5u32, wave_ms: 5000u32 }
         9u32 => Pace { spawn_ms: 650u32, most: 5u32, wave_ms: 4500u32 }

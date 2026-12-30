@@ -50,7 +50,7 @@ pub struct Model {
     items: [u32; 20] = [0u32; 20]
     in_town: bool = true
     floor: u32 = 1u32
-    // deepest floor ever cleared (0..10), kept across death and reloads
+    // deepest floor ever cleared (0..10), the safe floor counts on entering. kept across death and reloads
     best_floor: u32 = 0u32
     // play counters that unlock skills
     damage_taken: u32 = 0u32
@@ -461,12 +461,21 @@ priv fn return_home(mut s: Model, how: str) {
 }
 
 priv fn heal(mut s: Model) {
-    if !s.in_town { return }
+    if !s.in_town && s.floor != DEEP_CAVES_SAFE { return }
     s.hero_hp = s.hero_max_hp
-    s.message = "You rest by the fire. HP is full"
+    s.message = if s.in_town { "You rest by the fire. HP is full" } else { "You rest at the camp fire. HP is full" }
     s.note = ""
     s.toast_ms = TOAST_MS
     s.ui_rev += 1u32
+}
+
+// heals once each time the hero comes this close to a fire
+priv fn rest_at_fire(mut s: Model, far: f32, reach: f32) {
+    if far > reach + 12.0 { s.is_off_heal = true }
+    if s.is_off_heal && far < reach {
+        s.is_off_heal = false
+        if s.hero_hp < s.hero_max_hp { heal(mut s) }
+    }
 }
 
 // a loaded save must stay below the limit in read_save
@@ -545,6 +554,12 @@ priv fn enter_floor_now(mut s: Model) {
     s.is_at_guild = false
     enter_floor(mut s.dungeon)
     s.dungeon.sight = if s.items[LANTERN] > 0u32 { LANTERN_SIGHT } else { SIGHT }
+    let is_safe = s.floor == DEEP_CAVES_SAFE
+    if is_safe {
+        // no chest, and nothing to clear: being here is enough
+        s.dungeon.props.clear()
+        if s.floor > s.best_floor { s.best_floor = s.floor }
+    }
     let needed = kills_needed(s.floor)
     let hint = deep_caves_level(s.floor)
     let is_open = s.floor <= s.best_floor && s.floor < LAST_FLOOR
@@ -552,6 +567,8 @@ priv fn enter_floor_now(mut s: Model) {
         "Boss: ${monster_of(s.floor, 0u32).name} · level ${hint}+"
     } else if is_boss_floor(s.floor) {
         "Mini boss: ${monster_of(s.floor, 0u32).name} · level ${hint}+"
+    } else if is_safe {
+        "Floor ${s.floor} · safe floor"
     } else if is_open {
         "Floor ${s.floor} · stairs open · level ${hint}+"
     } else {
@@ -559,6 +576,8 @@ priv fn enter_floor_now(mut s: Model) {
     }
     s.note = if s.floor == LAST_FLOOR {
         "Defeat the boss!"
+    } else if is_safe {
+        "Rest at the camp fire"
     } else if is_open {
         "North stairs are open"
     } else if is_boss_floor(s.floor) {
@@ -787,12 +806,8 @@ priv fn tick(mut s: Model, dx: i32, dy: i32, held: u32, real_ms: u32) {
             enter_dungeon(mut s)
             return
         }
-        let heal_far = distance(s.town_hero, Walker { x: TOWN_HEAL_X, y: TOWN_HEAL_Y })
-        if heal_far > 70.0 { s.is_off_heal = true }
-        if s.is_off_heal && heal_far < 58.0 {
-            s.is_off_heal = false
-            if s.hero_hp < s.hero_max_hp { heal(mut s) }
-        }
+        let far = distance(s.town_hero, Walker { x: TOWN_HEAL_X, y: TOWN_HEAL_Y })
+        rest_at_fire(mut s, far, 58.0)
         return
     }
     if s.hero_hp == 0u32 {
@@ -837,6 +852,7 @@ priv fn tick(mut s: Model, dx: i32, dy: i32, held: u32, real_ms: u32) {
         s.dungeon.props.push(Prop { kind: PROP_BOLT, at: hero })
         s.ui_rev += 1u32
     }
+    if s.floor == DEEP_CAVES_SAFE { rest_at_fire(mut s, distance(hero, Walker { x: CAMP_X, y: CAMP_Y }), 90.0) }
     let won = move_props(mut s.dungeon, room, s.floor, s.hero_attack, ms)
     reward(mut s, won)
     if s.show_victory { return }
@@ -989,6 +1005,8 @@ pub fn read_surface_save(handle: u64, mut out: [u32]) -> u32 {
 pub fn read_surface_load(handle: u64, data: [u32]) -> bool {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
     defer { std.hot.box_put<State>(handle, move s) }
+    // a hero from the account comes after the first drawing
+    s.surface.win.invalidate()
     read_save(mut s.model, data)
 }
 
@@ -1305,8 +1323,8 @@ test "heal works only in town" {
 
 test "deeper floors are stronger" {
     for floor in 2u32..LAST_FLOOR {
-        if is_boss_floor(floor) { continue }
-        let prev = if is_boss_floor(floor - 1u32) { floor - 2u32 } else { floor - 1u32 }
+        if is_boss_floor(floor) || floor == DEEP_CAVES_SAFE { continue }
+        let prev = fight_floor_above(floor)
         let above = monster_of(prev, 0u32)
         let here = monster_of(floor, 0u32)
         assert here.max_hp > above.max_hp
@@ -1357,6 +1375,28 @@ test "the kill count opens the stairs, cleared floors stay open, and trips resta
     s.dungeon.hero = Walker { x: STAIRS_X, y: STAIRS_Y + 80.0 }
     for _ in 0u32..60u32 { if s.floor == 1u32 { tick(mut s, 0, -1, 0u32, 16u32) } }
     assert s.floor == 2u32 && s.dungeon.killed == 0u32
+}
+
+test "the safe floor stays empty, its camp fire heals, and the stairs are open" {
+    let s = Model { hero_hp: 5u32, best_floor: 5u32, floor: 5u32, in_town: false }
+    go_deeper(mut s)
+    assert s.floor == DEEP_CAVES_SAFE && s.best_floor == DEEP_CAVES_SAFE && is_floor_open(s)
+    assert s.message == "Floor 6 · safe floor" && s.note == "Rest at the camp fire"
+    for _ in 0u32..1200u32 {
+        tick(mut s, 0, 0, 0u32, 50u32)
+        assert s.dungeon.foes.len() == 0u64 && s.dungeon.props.len() == 0u64
+    }
+    assert s.hero_hp == 5u32 && !s.in_town
+    // north from the door to the fire
+    for _ in 0u32..300u32 { if s.hero_hp < s.hero_max_hp { tick(mut s, 0, -1, 0u32, 16u32) } }
+    assert s.hero_hp == s.hero_max_hp && s.message == "You rest at the camp fire. HP is full"
+    // only once until he steps away
+    s.hero_hp = 5u32
+    for _ in 0u32..30u32 { tick(mut s, 0, 0, 0u32, 16u32) }
+    assert s.hero_hp == 5u32
+    s.dungeon.hero = Walker { x: STAIRS_X, y: STAIRS_Y + 80.0 }
+    for _ in 0u32..60u32 { if s.floor == DEEP_CAVES_SAFE { tick(mut s, 0, -1, 0u32, 16u32) } }
+    assert s.floor == 7u32 && s.best_floor == DEEP_CAVES_SAFE && !is_floor_open(s)
 }
 
 test "tough skin unlocks from damage and blocks 2" {
@@ -2469,6 +2509,8 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
 
     let place_label = if s.in_town {
         "TOWN PLAZA"
+    } else if s.floor == DEEP_CAVES_SAFE {
+        "FLOOR ${s.floor} · SAFE"
     } else {
         "FLOOR ${s.floor} · ${s.dungeon.killed}/${kills_needed(s.floor)} KILLS"
     }

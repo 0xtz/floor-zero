@@ -215,7 +215,7 @@ fn monster_of(floor: u32, kind: u32) -> Monster {
 fn kills_needed(floor: u32) -> u32 { deep_caves_kills(floor) }
 fn pace_of(floor: u32) -> Pace { deep_caves_pace(floor) }
 fn is_cleared(d: Dungeon, floor: u32) -> bool { d.killed >= kills_needed(floor) }
-fn dungeon_room(floor: u32) -> str { if is_boss_floor(floor) { deep_caves_boss_room() } else { deep_caves_room() } }
+fn dungeon_room(floor: u32) -> str { cave_room(floor) }
 // web/map.js draws FOE_EMERGE with 1000 ms for the crack and LEAP_MS for the leap
 fn shown_state_ms(f: Foe, floor: u32) -> f32 {
     if f.state != FOE_EMERGE { return f.state_ms.to_f32() }
@@ -735,10 +735,17 @@ fn time_to_spawn(floor: u32, count: u64) -> u32 {
     ms
 }
 
+// the next floor up with normal monsters
+fn fight_floor_above(floor: u32) -> u32 {
+    let above = floor - 1u32
+    while is_boss_floor(above) || above == DEEP_CAVES_SAFE { above -= 1u32 }
+    above
+}
+
 test "deeper floors spawn faster, and an empty floor never waits long" {
     for floor in 2u32..DEEP_CAVES_FLOORS {
-        if is_boss_floor(floor) { continue }
-        let prev = if is_boss_floor(floor - 1u32) { floor - 2u32 } else { floor - 1u32 }
+        if is_boss_floor(floor) || floor == DEEP_CAVES_SAFE { continue }
+        let prev = fight_floor_above(floor)
         assert time_to_spawn(floor, 3u64) < time_to_spawn(prev, 3u64)
         assert pace_of(floor).wave_ms < pace_of(prev).wave_ms
         assert pace_of(floor).most >= pace_of(prev).most

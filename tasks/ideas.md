@@ -12,10 +12,10 @@ Take the ideas, but use our own names, heroes and art.
 2. Status update in town: XP turns into levels only back in town.
 3. Rare drops: built as a fang that sells for 20 stones, 1 kill in 60. A special weapon from it is still an idea.
 4. Built: a mini boss with our own name, the Horn Brute on floor 5.
-5. A safe floor to rest on.
+5. Built: a safe floor to rest on, floor 6 with a camp fire.
 
 ## Also wanted
-- A different room for each floor
+- Built: a different room for each floor
 - More towns, each with one theme and its own dungeon, monsters and boss:
   Fire, Water, Ice, Poison forest, Clockwork, Dark magic, Mirror.
   What each town changes in play, and the picture prompts, are in `docs/art_style.md`.

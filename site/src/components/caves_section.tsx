@@ -23,7 +23,7 @@ export function CavesSection() {
             The Deep Caves
           </h2>
           <p className="section_intro">
-            Ten floors down, each with stronger monsters and more gold per magic stone. A mini boss waits on floor 5, the boss on floor 10.
+            Ten floors down, with stronger monsters and more gold per magic stone the deeper you go. A mini boss waits on floor 5, a safe camp fire on floor 6, the boss on floor 10.
           </p>
         </div>
 

@@ -125,6 +125,9 @@ const FRONTS = {
   deep_caves: [ARCH],
   deep_caves_boss: [ARCH, [384, 'M295 252H377V384H295ZM1639 252H1721V384H1639Z'], [1056, 'M295 924H377V1056H295ZM1639 924H1721V1056H1639Z']],
 }
+// the light of each floor, by number: it only colours the painting and the stones. the town has none
+const LIGHTS = [, '#3f7f86', '#5f8a3c', '#3f62a8', '#8a6a35', '#8f3f35', '#b5742e', '#6b4a9c', '#5c7078', '#2f8f78', '#9c2f55']
+const STONE_RISE = 13 // how far a stone stands above its tile: .map_block in style.css is 61 tall
 const box = make(null, 'map')
 const world = make(box, 'map_world')
 const stairs = make(world, 'map_stairs')
@@ -183,14 +186,36 @@ const paint = (el, { file, cell }, scale = SCALE) => Object.assign(el.style, {
 
 function build_room({ cols, tiles }, name) {
   const tile = floor === 0 ? TOWN_TILE : TILE
+  const image = floor === 0 ? map_url(name) : `linear-gradient(var(--tint), var(--tint)), ${map_url(name)}`
   size = { width: cols * tile, height: tiles.length / cols * tile }
-  Object.assign(world.style, { width: `${size.width}px`, height: `${size.height}px`, backgroundImage: map_url(name) })
+  Object.assign(world.style, { width: `${size.width}px`, height: `${size.height}px`, backgroundImage: image })
+  world.style.setProperty('--light', LIGHTS[floor] ?? 'transparent')
   for (const el of fronts) el.remove()
   fronts = (FRONTS[name] ?? []).map(([foot, outline]) => {
     const el = make(world, 'map_front')
-    Object.assign(el.style, { zIndex: foot, clipPath: `path('${outline}')`, backgroundImage: map_url(name) })
+    Object.assign(el.style, { zIndex: foot, clipPath: `path('${outline}')`, backgroundImage: image })
     return el
   })
+  // what the painting does not show: 'o' is a stone, 'f' the camp fire, one picture for all its tiles
+  const add = (kind, i, rise) => {
+    const el = make(world, kind)
+    const x = i % cols * tile
+    const y = Math.floor(i / cols) * tile
+    Object.assign(el.style, { left: `${x}px`, top: `${y - rise}px` })
+    fronts.push(el)
+    return [el, y + tile]
+  }
+  for (let i = 0; i < tiles.length; i++) {
+    if (tiles[i] !== 'o') continue
+    const [el, foot] = add(`map_block${i * 7 % 5 < 2 ? ' is_mossy' : ''}`, i, STONE_RISE)
+    Object.assign(el.style, { zIndex: foot, backgroundImage: image })
+  }
+  const fire = tiles.indexOf('f')
+  if (fire < 0) return
+  // the glow has no z-index, so it lies on the floor under everyone
+  add('map_fire_glow', fire, 0)
+  const [el, foot] = add('map_fire', fire, 0)
+  el.style.zIndex = foot + tile * (tiles.lastIndexOf('f') - fire >= cols)
 }
 
 function build(name) {

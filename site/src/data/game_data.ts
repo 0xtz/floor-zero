@@ -247,6 +247,7 @@ export const TOWN_LANDMARKS: readonly TownLandmark[] = [
 ] as const
 
 // stats from tasks/003-ten-floors.md, sheet sizes from /game/web/art/catalog.js (cell * 4, feet / cell)
+// floor 6 is the safe floor, it has no monsters
 export const CAVE_FLOORS: readonly FloorEntry[] = [
   {
     floor: 1,
@@ -359,28 +360,6 @@ export const CAVE_FLOORS: readonly FloorEntry[] = [
     },
   },
   {
-    floor: 6,
-    monster: 'frog_shooter',
-    name: 'Bog Frog',
-    hp: 88,
-    attack: 22,
-    speed: 6,
-    xp: 41,
-    kills_to_open: 7,
-    stone_gold: 8,
-    level_hint: 3,
-    other_name: 'Crimson Ant',
-    is_boss: false,
-    sheet: {
-      src: '/game/art/monsters/frog_shooter.png',
-      width: 64 * 4,
-      height: 64 * 4,
-      cols: 4,
-      rows: 4,
-      feet_ratio: 59 / 64,
-    },
-  },
-  {
     floor: 7,
     monster: 'war_shadow',
     name: 'Claw Shade',
@@ -391,7 +370,7 @@ export const CAVE_FLOORS: readonly FloorEntry[] = [
     kills_to_open: 8,
     stone_gold: 10,
     level_hint: 4,
-    other_name: 'Crimson Ant',
+    other_name: 'Bog Frog',
     is_boss: false,
     sheet: {
       src: '/game/art/monsters/war_shadow.png',
@@ -413,7 +392,7 @@ export const CAVE_FLOORS: readonly FloorEntry[] = [
     kills_to_open: 8,
     stone_gold: 12,
     level_hint: 4,
-    other_name: 'Claw Shade',
+    other_name: 'Crimson Ant',
     is_boss: false,
     sheet: {
       src: '/game/art/monsters/stone_golem.png',

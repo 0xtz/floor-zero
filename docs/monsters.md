@@ -11,9 +11,9 @@ This file tracks which monster sprites are done (`[x]`) vs still to make (`[ ]`)
 | 3 | Kobold | `kobold.png` | Cave Lizard | `dungeon_lizard.png` |
 | 4 | Crystal Beetle | `crystal_beetle.png` | Echo Bat | `cave_bat.png` |
 | 5 | Horn Brute (mini boss) | `horn_brute.png` | none | |
-| 6 | Bog Frog | `frog_shooter.png` | Crimson Ant | `killer_ant.png` |
-| 7 | Claw Shade | `war_shadow.png` | Crimson Ant | `killer_ant.png` |
-| 8 | Stone Golem | `stone_golem.png` | Claw Shade | `war_shadow.png` |
+| 6 | none, safe floor with a camp fire | | | |
+| 7 | Claw Shade | `war_shadow.png` | Bog Frog | `frog_shooter.png` |
+| 8 | Stone Golem | `stone_golem.png` | Crimson Ant | `killer_ant.png` |
 | 9 | Silver Ape | `silver_ape.png` | Stone Golem | `stone_golem.png` |
 | 10 | Deep Wraith (boss) | `deep_wraith.png` | none | |
 
