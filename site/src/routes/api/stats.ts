@@ -32,7 +32,7 @@ const MAX_FLOOR = 10
 
 // save lengths the game accepts
 function is_valid_save_length(length: number): boolean {
-  return length === 13 || length === 15 || (length >= 18 && length <= 35) || length === 43 || length === 44
+  return length === 13 || length === 15 || (length >= 18 && length <= 35) || length === 43 || length === 44 || length === 50
 }
 
 function parse_save_words(value: unknown): number[] | null {
@@ -58,7 +58,7 @@ function parse_save_words(value: unknown): number[] | null {
   if (cleaned[6] < 1 || cleaned[6] > MAX_FLOOR) {
     return null
   }
-  if (cleaned.length === 44 && cleaned[43] > MAX_FLOOR) {
+  if (cleaned.length >= 44 && cleaned[43] > MAX_FLOOR) {
     return null
   }
   return cleaned
@@ -85,7 +85,7 @@ function read_save_stats(words: readonly number[]): {
 
   // deepest floor cleared: word 43, or worked out for older saves
   const deepest_floor =
-    words.length === 44 ? words[43] : words[12] === 1 ? 5 : words[6] - 1
+    words.length >= 44 ? words[43] : words[12] === 1 ? 5 : words[6] - 1
 
   return {
     level: words[1],

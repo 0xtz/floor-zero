@@ -229,7 +229,8 @@ fn deep_caves_pace(floor: u32) -> Pace {
 
 // what the Guild sells. gear of one kind does not add up: the strongest one owned is worn.
 // the place in this list is the picture number (shop.jpg, shop_1.jpg, shop_2.jpg) and the place in the save,
-// so put a new item at the end and raise ITEM_COUNT
+// so put a new item at the end and raise ITEM_COUNT. from the fang blade on, web/icons.js names the picture
+// and write_save has a word of its own for it
 
 struct Item {
     name: str
@@ -251,7 +252,7 @@ const TOOLS: u32 = 6u32
 // only pictures and numbers: `most` is 0, so nobody can buy or own them
 const NOT_SOLD: u32 = 7u32
 
-const ITEM_COUNT: u64 = 20u64
+const ITEM_COUNT: u64 = 21u64
 const POTION: u64 = 0u64
 const BIG_POTION: u64 = 4u64
 const BOMB: u64 = 12u64
@@ -261,8 +262,10 @@ const BLUE_POTION: u64 = 16u64
 const LANTERN: u64 = 17u64
 const SCROLL: u64 = 18u64
 const CRYSTAL: u64 = 19u64
+// costs one rare fang on top of its price, and is never in a chest
+const FANG_BLADE: u64 = 20u64
 
-const SHOP: [Item; 20] = [
+const SHOP: [Item; 21] = [
     Item { name: "Potion", kind: POTIONS, price: 5u32, amount: 50u32, most: 5u32 },
     Item { name: "Iron Sword", kind: SWORDS, price: 30u32, amount: 3u32, most: 1u32 },
     Item { name: "Steel Sword", kind: SWORDS, price: 80u32, amount: 7u32, most: 1u32 },
@@ -283,6 +286,7 @@ const SHOP: [Item; 20] = [
     Item { name: "Lantern", kind: TOOLS, price: 60u32, amount: 0u32, most: 1u32 },
     Item { name: "Scroll", kind: TOOLS, price: 15u32, amount: 0u32, most: 2u32 },
     Item { name: "Purple Crystal", kind: NOT_SOLD, price: 0u32, amount: 25u32, most: 0u32 },
+    Item { name: "Fang Blade", kind: SWORDS, price: 150u32, amount: 14u32, most: 1u32 },
 ]
 
 // towns

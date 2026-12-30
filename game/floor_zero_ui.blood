@@ -8,6 +8,7 @@ pub enum Msg {
     GoTown,
     Heal,
     SellStones,
+    SellFang,
     Buy { item: u64 },
     SpendStat { stat: u32 },
     OpenGuild,
@@ -48,9 +49,15 @@ pub struct Model {
     // what those stones sell for, see stone_value in content.blood
     stones_value: u32 = 0u32
     trip_stones_value: u32 = 0u32
+    // rare fangs, apart from the stones: the Guild buys them one by one or makes one into the Fang Blade
+    fangs: u32 = 0u32
+    trip_fangs: u32 = 0u32
+    // what all of them together sell for
+    fangs_value: u32 = 0u32
+    trip_fangs_value: u32 = 0u32
     gold: u32 = 0u32
     // how many of each SHOP item the hero has
-    items: [u32; 20] = [0u32; 20]
+    items: [u32; 21] = [0u32; 21]
     in_town: bool = true
     floor: u32 = 1u32
     // deepest floor ever cleared (0..10), the safe floor counts on entering. kept across death and reloads
@@ -68,7 +75,7 @@ pub struct Model {
     is_off_heal: bool = false
     // the shop is open. the hero stands still meanwhile
     is_at_guild: bool = false
-    // what the gold frame is on: a place in SHOP, CHOOSE_SELL or CHOOSE_CLOSE
+    // what the gold frame is on: a place in SHOP, CHOOSE_SELL, CHOOSE_FANG or CHOOSE_CLOSE
     choice: u64 = CHOOSE_CLOSE
     // the choice the list was last scrolled to
     shown_choice: u64 = CHOOSE_CLOSE
@@ -177,6 +184,13 @@ priv fn stones_text(count: u32) -> str {
     if count == 1u32 { "1 magic stone" } else { "${count} magic stones" }
 }
 
+// what a trip brought or lost
+priv fn trip_text(s: Model) -> str {
+    let stones = stones_text(s.trip_stones)
+    if s.trip_fangs == 0u32 { return "${s.trip_xp} XP and $stones" }
+    "${s.trip_xp} XP, $stones and ${s.trip_fangs} ${if s.trip_fangs == 1u32 { "fang" } else { "fangs" }}"
+}
+
 priv fn reset_town_spawn(mut s: Model) {
     s.town_hero = Walker { x: TOWN_SPAWN_X, y: TOWN_SPAWN_Y, facing: FACE_DOWN }
     s.town_jump_ms = 0u32
@@ -195,6 +209,7 @@ priv fn is_near_guild(s: Model) -> bool {
 
 priv const CHOOSE_SELL: u64 = 100u64
 priv const CHOOSE_CLOSE: u64 = 101u64
+priv const CHOOSE_FANG: u64 = 102u64
 
 // the items as the shop shows them, one list for each row
 priv fn shop_rows(columns: u64) -> Vec<Vec<u64>> {
@@ -216,6 +231,7 @@ priv fn shop_rows(columns: u64) -> Vec<Vec<u64>> {
     rows
 }
 
+// never the fang: X pressed once too often must not sell it
 priv fn first_choice(s: Model) -> u64 {
     if s.magic_stones > 0u32 { return CHOOSE_SELL }
     for row in shop_rows(s.shop_columns) {
@@ -242,10 +258,11 @@ priv fn open_guild(mut s: Model, dx: i32, dy: i32) {
     s.ui_rev += 1u32
 }
 
-// Close is on top, then Sell when there are stones, then the items
+// Close is on top, then Sell when there are stones, then the fang when there is one, then the items
 priv fn move_choice(mut s: Model, dx: i32, dy: i32) {
     let rows: Vec<Vec<u64>> = [[CHOOSE_CLOSE]]
     if s.magic_stones > 0u32 { rows.push([CHOOSE_SELL]) }
+    if s.fangs > 0u32 { rows.push([CHOOSE_FANG]) }
     for row in move shop_rows(s.shop_columns) { rows.push(row) }
     let at = 0u64
     let col = 0u64
@@ -268,6 +285,7 @@ priv fn use_shop(mut s: Model, dx: i32, dy: i32, held: u32, ms: u32) {
         match s.choice {
             CHOOSE_CLOSE => { s.is_at_guild = false }
             CHOOSE_SELL => sell_stones(mut s)
+            CHOOSE_FANG => sell_fang(mut s)
             _ => buy(mut s, s.choice)
         }
         s.ui_rev += 1u32
@@ -292,10 +310,12 @@ priv fn take_hit(mut s: Model, strength: u32) {
     s.hero_hp = hp_after_hit(s.hero_hp, damage)
     s.ui_rev += 1u32
     if s.hero_hp == 0u32 {
-        s.message = "You died. Lost ${s.trip_xp} XP and ${stones_text(s.trip_stones)}"
+        s.message = "You died. Lost ${trip_text(s)}"
         s.trip_xp = 0u32
         s.trip_stones = 0u32
         s.trip_stones_value = 0u32
+        s.trip_fangs = 0u32
+        s.trip_fangs_value = 0u32
         s.dungeon.fall_ms = 1u32
     }
 }
@@ -466,16 +486,20 @@ priv fn spend_stat(mut s: Model, stat: u32) {
     s.ui_rev += 1u32
 }
 
-// back in town alive: trip xp and stones are kept and may level the hero up
+// back in town alive: trip xp, stones and fangs are kept and may level the hero up
 priv fn return_home(mut s: Model, how: str) {
     let old_level = s.hero_level
-    s.message = "${how} with ${s.trip_xp} XP and ${stones_text(s.trip_stones)}"
+    s.message = "${how} with ${trip_text(s)}"
     s.hero_xp += s.trip_xp
     s.trip_xp = 0u32
     s.magic_stones += s.trip_stones
     s.trip_stones = 0u32
     s.stones_value += s.trip_stones_value
     s.trip_stones_value = 0u32
+    s.fangs += s.trip_fangs
+    s.trip_fangs = 0u32
+    s.fangs_value += s.trip_fangs_value
+    s.trip_fangs_value = 0u32
     s.in_town = true
     reset_town_spawn(mut s)
     level_up(mut s)
@@ -530,6 +554,27 @@ priv fn sell_stones(mut s: Model) {
     s.ui_rev += 1u32
 }
 
+// one fang, at the average when they came from different monsters
+priv fn fang_price(s: Model) -> u32 { if s.fangs == 0u32 { 0u32 } else { s.fangs_value / s.fangs } }
+
+priv fn take_fang(mut s: Model) {
+    s.fangs_value -= fang_price(s)
+    s.fangs -= 1u32
+}
+
+// one at a time, so one can be kept for the Fang Blade
+priv fn sell_fang(mut s: Model) {
+    if !s.is_at_guild || s.fangs == 0u32 { return }
+    let price = fang_price(s)
+    take_fang(mut s)
+    add_gold(mut s, price)
+    s.message = "Sold 1 fang for +$price gold"
+    s.note = ""
+    if s.choice == CHOOSE_FANG && s.fangs == 0u32 { s.choice = first_choice(s) }
+    s.toast_ms = TOAST_MS
+    s.ui_rev += 1u32
+}
+
 // everything but potions and tools is worn, and only the best of its kind
 priv fn is_gear(kind: u32) -> bool { kind != POTIONS && kind < TOOLS }
 
@@ -537,11 +582,13 @@ priv const CAN_BUY: u32 = 0u32
 priv const TOO_POOR: u32 = 1u32
 priv const HAS_MOST: u32 = 2u32
 priv const HAS_BETTER: u32 = 3u32
+priv const NO_FANG: u32 = 4u32
 
 priv fn offer(s: Model, item: u64) -> u32 {
     let it = SHOP[item]
     if s.items[item] >= it.most { return HAS_MOST }
     if is_gear(it.kind) && it.amount <= bonus(s, it.kind) { return HAS_BETTER }
+    if item == FANG_BLADE && s.fangs == 0u32 { return NO_FANG }
     if s.gold < it.price { TOO_POOR } else { CAN_BUY }
 }
 
@@ -556,8 +603,9 @@ priv fn gain_item(mut s: Model, item: u64) {
 priv fn buy(mut s: Model, item: u64) {
     if !s.is_at_guild || item >= ITEM_COUNT || offer(s, item) != CAN_BUY { return }
     s.gold -= SHOP[item].price
+    if item == FANG_BLADE { take_fang(mut s) }
     gain_item(mut s, item)
-    s.message = "Bought ${SHOP[item].name}"
+    s.message = "${if item == FANG_BLADE { "Forged" } else { "Bought" }} ${SHOP[item].name}"
     s.note = ""
     s.toast_ms = TOAST_MS
     s.ui_rev += 1u32
@@ -696,14 +744,17 @@ priv fn reward(mut s: Model, won: Kills) {
 priv fn pick_up(mut s: Model) {
     let found = pick_up_stones(mut s.dungeon, s.floor)
     if found.count == 0u32 { return }
-    s.trip_stones += found.count
+    s.trip_stones += found.count - found.fangs
     s.trip_stones_value += found.value
+    s.trip_fangs += found.fangs
+    s.trip_fangs_value += found.fang_value
     // a cleared floor keeps saying so
     let is_done = if s.floor == LAST_FLOOR { is_cleared(s.dungeon, s.floor) } else { is_floor_open(s) }
     let news = if !is_done { "" } else if s.floor == LAST_FLOOR { " · Victory!" } else { " · Stairs open" }
     if found.fang_value > 0u32 {
         s.message = "Rare drop: ${found.fang_name} Fang, worth ${found.fang_value} gold"
         s.note = if !is_done { "" } else if s.floor == LAST_FLOOR { "Victory!" } else { "North stairs are open" }
+        if !is_done && s.items[FANG_BLADE] == 0u32 { s.note = "The Guild can forge a blade from it" }
     } else {
         s.message = if found.crystals > 0u32 { "+${SHOP[CRYSTAL].name}, worth ${SHOP[CRYSTAL].amount} gold${news}" } else { "+${stones_text(found.count)}, worth ${found.value} gold${news}" }
         s.note = ""
@@ -744,7 +795,7 @@ priv fn find_gear(mut s: Model) {
     let found: Vec<u64> = []
     for i in 0u64..ITEM_COUNT {
         let it = SHOP[i]
-        if is_gear(it.kind) && it.amount > bonus(s, it.kind) && it.price <= CHEST_GEAR_PRICE * s.floor { found.push(i) }
+        if i != FANG_BLADE && is_gear(it.kind) && it.amount > bonus(s, it.kind) && it.price <= CHEST_GEAR_PRICE * s.floor { found.push(i) }
     }
     if found.len() == 0u64 { return }
     let item = found[roll(mut s.dungeon, found.len())]
@@ -904,18 +955,26 @@ priv fn tick(mut s: Model, dx: i32, dy: i32, held: u32, real_ms: u32) {
 // save slot layout, bump SAVE_VERSION when it changes.
 // words 5 to 8 were the old turn-based fight, kept so older saves still load.
 // words 13 and 14 are the magic stones, 15 to 17 their value and the gold,
-// 18..38 are SHOP item counts, 38..43 are stat_points and spent HP/ATK/DEF/SPD,
-// 43 is best_floor (deepest floor ever cleared, 0..10).
-// older saves stop after 13, 15, 18..35, or 43 words: missing words count as zero
+// 18..38 are the first 20 SHOP item counts, 38..43 are stat_points and spent HP/ATK/DEF/SPD,
+// 43 is best_floor (deepest floor ever cleared, 0..10), 44 is the fang blade,
+// 45 and 46 are the fangs at home and of this trip, 47 and 48 their value,
+// 49 the skills known when the trip began, so a reload does not hide a new one from the status update.
+// older saves stop after 13, 15, 18..35, 43 or 44 words: missing words count as zero
 priv const SAVE_VERSION: u32 = 1u32
 priv const ITEMS_AT: u64 = 18u64
-priv const STATS_AT: u64 = ITEMS_AT + ITEM_COUNT
+priv const ITEM_WORDS: u64 = 20u64
+priv const STATS_AT: u64 = ITEMS_AT + ITEM_WORDS
 priv const OLD_43_SAVE_WORDS: u64 = STATS_AT + 5u64
-priv const SAVE_WORDS: u64 = OLD_43_SAVE_WORDS + 1u64
+priv const OLD_44_SAVE_WORDS: u64 = OLD_43_SAVE_WORDS + 1u64
+priv const SAVE_WORDS: u64 = OLD_44_SAVE_WORDS + 6u64
 priv const OLD_SAVE_WORDS: u64 = 13u64
 priv const OLD_ITEM_COUNT: u64 = 12u64
 priv const OLD_ITEMS_SAVE_WORDS: u64 = ITEMS_AT + OLD_ITEM_COUNT + 5u64
 priv const STONES_SAVE_WORDS: u64 = 15u64
+
+priv fn skill_bits(known: Status) -> u32 {
+    (if known.has_tough_skin { 1u32 } else { 0u32 }) + (if known.has_power_strike { 2u32 } else { 0u32 }) + (if known.has_quick_feet { 4u32 } else { 0u32 })
+}
 
 priv fn write_save(s: Model, mut out: [u32]) -> u32 {
     if out.len() < SAVE_WORDS { return 0u32 }
@@ -938,21 +997,28 @@ priv fn write_save(s: Model, mut out: [u32]) -> u32 {
     out[15] = s.stones_value
     out[16] = s.trip_stones_value
     out[17] = s.gold
-    for i in 0u64..ITEM_COUNT { out[ITEMS_AT + i] = s.items[i] }
+    for i in 0u64..ITEM_WORDS { out[ITEMS_AT + i] = s.items[i] }
     out[STATS_AT] = s.stat_points
     out[STATS_AT + 1u64] = s.spent_hp
     out[STATS_AT + 2u64] = s.spent_attack
     out[STATS_AT + 3u64] = s.spent_defense
     out[STATS_AT + 4u64] = s.spent_speed
     out[OLD_43_SAVE_WORDS] = s.best_floor
+    out[OLD_44_SAVE_WORDS] = s.items[FANG_BLADE]
+    out[OLD_44_SAVE_WORDS + 1u64] = s.fangs
+    out[OLD_44_SAVE_WORDS + 2u64] = s.trip_fangs
+    out[OLD_44_SAVE_WORDS + 3u64] = s.fangs_value
+    out[OLD_44_SAVE_WORDS + 4u64] = s.trip_fangs_value
+    out[OLD_44_SAVE_WORDS + 5u64] = skill_bits(if s.in_town { status_of(s) } else { s.before })
     SAVE_WORDS.to_u32()
 }
 
 // browser storage can be stale or edited: refuse anything the game could not have written.
 // word 5 = 0 resumes at the south door of the saved floor with saved hp, trip xp and stones
 priv fn read_save(mut s: Model, data: [u32]) -> bool {
-    let is_new_save = data.len() == SAVE_WORDS
-    let has_all_items = data.len() == OLD_43_SAVE_WORDS || is_new_save
+    let has_fangs = data.len() == SAVE_WORDS
+    let has_best_floor = data.len() == OLD_44_SAVE_WORDS || has_fangs
+    let has_all_items = data.len() == OLD_43_SAVE_WORDS || has_best_floor
     let has_shop = data.len() >= ITEMS_AT && data.len() <= OLD_ITEMS_SAVE_WORDS || has_all_items
     let has_stones = has_shop || data.len() == STONES_SAVE_WORDS
     if !has_stones && data.len() != OLD_SAVE_WORDS || data[0] != SAVE_VERSION { return false }
@@ -961,11 +1027,11 @@ priv fn read_save(mut s: Model, data: [u32]) -> bool {
     }
     let level = data[1]
     if level > 1000u32 || data[6] < 1u32 || data[6] > LAST_FLOOR { return false }
-    if is_new_save && data[OLD_43_SAVE_WORDS] > LAST_FLOOR { return false }
+    if has_best_floor && data[OLD_43_SAVE_WORDS] > LAST_FLOOR { return false }
     if data[2] < 1u32 || data[3] >= xp_needed(level) { return false }
-    let item_count = if has_all_items { ITEM_COUNT } else { OLD_ITEM_COUNT }
+    let item_count = if has_all_items { ITEM_WORDS } else { OLD_ITEM_COUNT }
     for i in 0u64..ITEM_COUNT {
-        let count = if i < item_count && ITEMS_AT + i < data.len() { data[ITEMS_AT + i] } else { 0u32 }
+        let count = if i == FANG_BLADE && has_fangs { data[OLD_44_SAVE_WORDS] } else if i < item_count && ITEMS_AT + i < data.len() { data[ITEMS_AT + i] } else { 0u32 }
         s.items[i] = if count > SHOP[i].most { SHOP[i].most } else { count }
     }
     let has_stat_pts = has_all_items || data.len() == OLD_ITEMS_SAVE_WORDS
@@ -1001,19 +1067,22 @@ priv fn read_save(mut s: Model, data: [u32]) -> bool {
     s.stones_value = if has_shop { data[15] } else { s.magic_stones }
     s.trip_stones_value = if has_shop { data[16] } else { s.trip_stones }
     s.gold = if has_shop { data[17] } else { 0u32 }
+    s.fangs = if has_fangs { data[OLD_44_SAVE_WORDS + 1u64] } else { 0u32 }
+    s.trip_fangs = if has_fangs { data[OLD_44_SAVE_WORDS + 2u64] } else { 0u32 }
+    s.fangs_value = if has_fangs { data[OLD_44_SAVE_WORDS + 3u64] } else { 0u32 }
+    s.trip_fangs_value = if has_fangs { data[OLD_44_SAVE_WORDS + 4u64] } else { 0u32 }
     s.damage_taken = data[9]
     s.fights_won = data[10]
     s.times_run = data[11]
     // older saves (<= 43 words) came from the 5-floor game: boss moved to floor 10
-    s.best_floor = if is_new_save { data[OLD_43_SAVE_WORDS] } else if data[12] == 1u32 { DEEP_CAVES_MINI_BOSS } else { data[6] - 1u32 }
-    s.boss_beaten = if is_new_save { data[12] == 1u32 } else { false }
+    s.best_floor = if has_best_floor { data[OLD_43_SAVE_WORDS] } else if data[12] == 1u32 { DEEP_CAVES_MINI_BOSS } else { data[6] - 1u32 }
+    s.boss_beaten = if has_best_floor { data[12] == 1u32 } else { false }
     s.is_paused = false
     s.show_stats = false
     s.show_settings = false
     s.show_victory = false
     s.is_status_update = false
     if data[5] == 0u32 {
-        s.before = status_of(s)
         enter_floor_now(mut s)
     } else {
         s.note = ""
@@ -1021,6 +1090,17 @@ priv fn read_save(mut s: Model, data: [u32]) -> bool {
         s.message = "Welcome back"
         s.toast_ms = 0u32
     }
+    // levels only change in town, so the skills are all a trip can have added
+    s.before = status_of(s)
+    if has_fangs {
+        let known = data[OLD_44_SAVE_WORDS + 5u64]
+        s.before.has_tough_skin = known & 1u32 != 0u32
+        s.before.has_power_strike = known & 2u32 != 0u32
+        s.before.has_quick_feet = known & 4u32 != 0u32
+    }
+    // only a hero who was falling wakes in town with something new
+    s.is_status_update = s.in_town && has_grown(s.before, status_of(s))
+    s.show_stats = s.is_status_update
     true
 }
 
@@ -1109,7 +1189,7 @@ priv fn scene_state(s: Model) -> f32 {
 priv fn show_choice(mut s: State) {
     let decl = s.surface.win.slab.v.decl
     for i in 0u64..decl.len() {
-        // the shop has the only scrolling list
+        // only one scrolling list is ever open, and here it is the shop
         if !(decl.kind[i] is ui.engine.Kind.Scroll) { continue }
         let id = decl.id[i]
         let view = s.surface.win.slab.laid.target[i].h
@@ -1130,6 +1210,20 @@ priv fn show_choice(mut s: State) {
     }
 }
 
+// up and down move the hero sheet when it is too long for the window
+priv const SHEET_SCROLL: f32 = 0.5
+
+priv fn scroll_sheet(mut s: State, dy: i32, ms: u32) {
+    let decl = s.surface.win.slab.v.decl
+    for i in 0u64..decl.len() {
+        if !(decl.kind[i] is ui.engine.Kind.Scroll) { continue }
+        let id = decl.id[i]
+        let .Some(range) = s.surface.win.scroll_range_of(id) else { return }
+        if s.surface.win.eph.scroll_by(id, dy.to_f32() * ms.to_f32() * SHEET_SCROLL, range.most, s.surface.win.now_ns) { s.model.ui_rev += 1u32 }
+        return
+    }
+}
+
 // runs one moment, then writes what to draw: 22 numbers for the hero, landmarks and floor,
 // 7 for each monster (kind, x, y, facing, state, its time, hp part),
 // 3 for each stone (x, y, kind of the monster that dropped it or 2 for a crystal), 4 for each prop.
@@ -1140,8 +1234,12 @@ pub fn read_surface_tick(handle: u64, dx: i32, dy: i32, held: u32, ms: u32, mut 
     defer { std.hot.box_put<State>(handle, move s) }
     let old_rev = s.model.ui_rev
     s.model.shop_columns = columns_for(s.surface.win.vp().w)
+    // what opens in this moment is not drawn yet, so its list cannot move
+    let was_at_guild = s.model.is_at_guild
+    let was_on_sheet = s.model.show_stats
     tick(mut s.model, dx, dy, held, ms)
-    if s.model.is_at_guild && s.model.choice != s.model.shown_choice { show_choice(mut s) }
+    if was_on_sheet && s.model.show_stats && dy != 0 { scroll_sheet(mut s, dy, ms) }
+    if was_at_guild && s.model.is_at_guild && s.model.choice != s.model.shown_choice { show_choice(mut s) }
     // the ui only draws again after a Msg, and walking is not one
     if s.model.ui_rev != old_rev { s.surface.win.invalidate() }
     let count = if s.model.in_town { 0u64 } else { s.model.dungeon.foes.len() }
@@ -1264,11 +1362,11 @@ test "a falling hero cannot act, be hit or leave, and is saved as dead at once" 
     s.dungeon.foes.push(Foe { hp: 12u32, state: FOE_WINDUP, state_ms: 440u32, at: Walker { x: ROOM_SPAWN_X + 30.0 } })
     tick(mut s, 0, 0, 0u32, 16u32)
     assert s.hero_hp == 0u32 && !s.in_town
-    let words: [u32; 44] = [0u32; 44]
-    assert write_save(s, mut words[0u64..44u64]) == 44u32
+    let words: [u32; 50] = [0u32; 50]
+    assert write_save(s, mut words[0u64..50u64]) == 50u32
     assert words[5] == 1u32
     let loaded = Model {}
-    assert read_save(mut loaded, words[0u64..44u64])
+    assert read_save(mut loaded, words[0u64..50u64])
     assert loaded.in_town && loaded.hero_xp == 7u32 && loaded.magic_stones == 2u32 && loaded.hero_hp == 20u32
     let taken = s.damage_taken
     // longer than a monster needs to hit again
@@ -1343,6 +1441,43 @@ test "coming home with a new level or skill opens the status update, and only th
     s.fights_won = POWER_STRIKE_AT
     go_town(mut s)
     assert s.show_stats && s.is_status_update && s.hero_level == 1u32
+}
+
+test "a skill won before a reload is still new in town, and no save shows an old one as new" {
+    let s = Model { fights_won: POWER_STRIKE_AT - 1u32, damage_taken: TOUGH_SKIN_AT }
+    let words: [u32; 50] = [0u32; 50]
+    enter_middle(mut s)
+    s.fights_won += 1u32
+    // twice, a second reload must not forget it
+    for _ in 0u32..2u32 {
+        assert write_save(s, mut words[0u64..50u64]) == 50u32
+        s = Model {}
+        assert read_save(mut s, words[0u64..50u64]) && !s.in_town && !s.show_stats
+    }
+    let falling = Model {}
+    assert read_save(mut falling, words[0u64..50u64])
+    go_town(mut s)
+    assert s.show_stats && s.is_status_update && !s.before.has_power_strike && s.before.has_tough_skin && s.before.level == s.hero_level
+    // shown once: a reload in town and the next trip are quiet
+    assert write_save(s, mut words[0u64..50u64]) == 50u32
+    assert read_save(mut s, words[0u64..50u64]) && s.in_town && !s.show_stats && !s.is_status_update
+    enter_middle(mut s)
+    go_town(mut s)
+    assert !s.show_stats
+    // a reload while he falls wakes him in town with the news
+    take_hit(mut falling, 999u32)
+    assert write_save(falling, mut words[0u64..50u64]) == 50u32
+    assert read_save(mut falling, words[0u64..50u64]) && falling.in_town && falling.is_status_update && !falling.before.has_power_strike
+    // older saves do not know, in town and in the dungeon
+    for len in [13u64, 15u64, 20u64, 35u64, 43u64, 44u64] {
+        for in_town in 0u32..=1u32 {
+            words[5] = in_town
+            let old = Model {}
+            assert read_save(mut old, words[0u64..len]) && has_power_strike(old) && !old.show_stats
+            go_town(mut old)
+            assert !old.show_stats && !old.is_status_update
+        }
+    }
 }
 
 test "a new game starts with the hero's level 0 stats" {
@@ -1491,13 +1626,13 @@ test "quick feet unlocks from running away, not from walking out" {
 }
 
 test "a save round trips in town and in the dungeon, and a bad one is refused" {
-    let words: [u32; 44] = [0u32; 44]
+    let words: [u32; 50] = [0u32; 50]
     let s = Model { hero_hp: 11u32, hero_xp: 2u32, trip_xp: 5u32, magic_stones: 4u32, trip_stones: 3u32, stones_value: 9u32, trip_stones_value: 12u32, floor: 3u32, best_floor: 4u32, in_town: false, times_run: 3u32 }
     s.dungeon.killed = 2u32
-    assert write_save(s, mut words[0u64..44u64]) == 44u32
+    assert write_save(s, mut words[0u64..50u64]) == 50u32
     // word 5 = 0 resumes at the south door of the saved floor with saved hp, trip xp and stones
     let loaded = Model {}
-    assert read_save(mut loaded, words[0u64..44u64])
+    assert read_save(mut loaded, words[0u64..50u64])
     assert !loaded.in_town && loaded.floor == 3u32 && loaded.best_floor == 4u32
     assert loaded.dungeon.hero.x == EXIT_X && loaded.dungeon.hero.y == EXIT_Y && loaded.dungeon.killed == 0u32
     assert loaded.hero_hp == 11u32 && loaded.hero_xp == 2u32 && loaded.trip_xp == 5u32
@@ -1509,7 +1644,7 @@ test "a save round trips in town and in the dungeon, and a bad one is refused" {
     // word 5 = 1 wakes in town
     words[5] = 1u32
     let in_town = Model {}
-    assert read_save(mut in_town, words[0u64..44u64])
+    assert read_save(mut in_town, words[0u64..50u64])
     assert in_town.in_town && in_town.magic_stones == 7u32 && in_town.trip_stones == 0u32
     assert in_town.hero_xp == 7u32 && in_town.trip_xp == 0u32 && in_town.best_floor == 4u32
     // a save from before magic stones still loads, with none
@@ -1525,17 +1660,17 @@ test "a save round trips in town and in the dungeon, and a bad one is refused" {
     // floor > 10 or best_floor > 10 is refused
     words[6] = 11u32
     let fresh = Model {}
-    assert !read_save(mut fresh, words[0u64..44u64])
+    assert !read_save(mut fresh, words[0u64..50u64])
     assert fresh.hero_xp == 0u32
     words[6] = 3u32
     words[43] = 11u32
-    assert !read_save(mut fresh, words[0u64..44u64])
+    assert !read_save(mut fresh, words[0u64..50u64])
 }
 
 // a simple player: spends stat points (attack, defense, hp in turn), starts on `floor`,
 // walks at the nearest monster and swings, jumps when `can_jump` and an attack is coming.
 // after bumping into a wall it goes some other way for a moment
-priv fn beats_boss(floor: u32, level: u32, has_skills: bool, can_jump: bool, gear: [u32; 20], seed: u64) -> bool {
+priv fn beats_boss(floor: u32, level: u32, has_skills: bool, can_jump: bool, gear: [u32; 21], seed: u64) -> bool {
     let s = Model { hero_level: level, items: gear }
     set_stats(mut s)
     s.stat_points = level * POINTS_PER_LEVEL
@@ -1598,7 +1733,7 @@ priv fn beats_boss(floor: u32, level: u32, has_skills: bool, can_jump: bool, gea
     false
 }
 
-priv fn boss_wins(floor: u32, level: u32, has_skills: bool, can_jump: bool, gear: [u32; 20] = [0u32; 20]) -> u32 {
+priv fn boss_wins(floor: u32, level: u32, has_skills: bool, can_jump: bool, gear: [u32; 21] = [0u32; 21]) -> u32 {
     let wins = 0u32
     for seed in 1u64..=20u64 {
         if beats_boss(floor, level, has_skills, can_jump, gear, seed * 7919u64) { wins += 1u32 }
@@ -1607,8 +1742,11 @@ priv fn boss_wins(floor: u32, level: u32, has_skills: bool, can_jump: bool, gear
 }
 
 // one 1 for each SHOP item that is worn
-priv const MID_GEAR: [u32; 20] = [0u32, 0u32, 1u32, 0u32, 0u32, 0u32, 1u32, 0u32, 1u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32]
-priv const BEST_GEAR: [u32; 20] = [0u32, 0u32, 0u32, 1u32, 0u32, 0u32, 0u32, 1u32, 0u32, 1u32, 1u32, 1u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32]
+priv const MID_GEAR: [u32; 21] = [0u32, 0u32, 1u32, 0u32, 0u32, 0u32, 1u32, 0u32, 1u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32]
+priv const BEST_GEAR: [u32; 21] = [0u32, 0u32, 0u32, 1u32, 0u32, 0u32, 0u32, 1u32, 0u32, 1u32, 1u32, 1u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32]
+// the same with the fang blade
+priv const MID_FANG_GEAR: [u32; 21] = [0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 1u32, 0u32, 1u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 1u32]
+priv const BEST_FANG_GEAR: [u32; 21] = [0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 1u32, 0u32, 1u32, 1u32, 1u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 1u32]
 
 test "floor 5 mini boss fits level 4 with mid gear" {
     assert boss_wins(DEEP_CAVES_MINI_BOSS, 2u32, false, false) == 0u32
@@ -1624,6 +1762,13 @@ test "floor 10 boss fits level 8 with best gear, and level 3 without gear cannot
     assert boss_wins(LAST_FLOOR, 8u32, false, false, BEST_GEAR) >= 15u32
     assert boss_wins(LAST_FLOOR, 8u32, true, false, BEST_GEAR) >= 15u32
     assert boss_wins(LAST_FLOOR, 6u32, true, true, MID_GEAR) >= 15u32
+}
+
+test "the fang blade helps with the boss but does not replace levels" {
+    assert SHOP[FANG_BLADE].amount == 2u32 * SHOP[2].amount && SHOP[FANG_BLADE].amount > SHOP[3].amount
+    assert boss_wins(LAST_FLOOR, 5u32, true, false, MID_FANG_GEAR) == 0u32
+    assert boss_wins(LAST_FLOOR, 6u32, true, false, BEST_FANG_GEAR) == 0u32
+    assert boss_wins(LAST_FLOOR, 8u32, true, false, MID_FANG_GEAR) > boss_wins(LAST_FLOOR, 8u32, true, false, MID_GEAR)
 }
 
 // core keeper cavern color palette
@@ -1887,6 +2032,7 @@ priv const ICON_SLOTS: u32 = 100u32
 
 priv const CELL_HEIGHT: f32 = 50.0
 priv const ROW_GAP: f32 = 8.0
+priv const FANG_ROW: f32 = 52.0
 
 priv fn columns_for(width: f32) -> u64 { if width >= 880.0 { 3u64 } else if width >= 600.0 { 2u64 } else { 1u64 } }
 
@@ -1926,11 +2072,13 @@ priv fn shop_cell(s: Model, mut v: ui.View<Msg>, item: u64, width: f32) {
     let effect_color = if is_useless { col_muted() } else if worn > 0u32 && it.amount > worn { col_hp() } else { col_gold_light() }
     let effect_style = shop_text(mut v, effect_color, 11.0, ui.FACE_MONO, ui.TextAlign.Left)
     let count_style = shop_text(mut v, if s.items[item] > 0u32 { col_gold() } else { col_muted() }, 11.0, ui.FACE_MONO, ui.TextAlign.Right)
+    let fang_style = shop_text(mut v, if s.fangs > 0u32 { col_gold() } else { col_muted() }, 11.0, ui.FACE_MONO, ui.TextAlign.Right)
     v.row("item_${item}", ui.Box { style: cell_style, w: .Fixed { pt: width }, h: .Fixed { pt: CELL_HEIGHT }, gap: 8.0, align: ui.Align.Center }, |mut v| {
         v.surface("icon", ICON_SLOTS + item.to_u32(), .Fixed { pt: 34.0 }, .Fixed { pt: 34.0 })
         v.col("about", ui.Box { w: .Fill, gap: 2.0 }, |mut v| {
             v.row("title", ui.Box { w: .Fill }, |mut v| {
                 v.text_box("name", it.name, .Fill, .Fixed { pt: 16.0 }, name_style)
+                if item == FANG_BLADE && s.items[item] == 0u32 { v.text_box("fang", "+fang", .Fixed { pt: 34.0 }, .Fixed { pt: 16.0 }, fang_style) }
                 if it.most > 1u32 { v.text_box("count", "${s.items[item]}/${it.most}", .Fixed { pt: 24.0 }, .Fixed { pt: 16.0 }, count_style) }
             })
             v.text_box("effect", change_text(s, item), .Fill, .Fixed { pt: 15.0 }, effect_style)
@@ -1953,13 +2101,14 @@ priv fn shop_cell(s: Model, mut v: ui.View<Msg>, item: u64, width: f32) {
                 animate: true
             })
             v.button_box("buy", "${it.price}g", .Fixed { pt: 64.0 }, .Fixed { pt: 32.0 }, buy_style, Msg.Buy { item })
-            v.describe_label("Buy ${it.name}, ${it.price} gold")
-        } else if state == TOO_POOR {
-            let price_style = shop_text(mut v, ui.Color.from_rgb(0xe86b5eu32, 1.0), 12.0, ui.FACE_MONO, ui.TextAlign.Center)
-            let short_style = shop_text(mut v, col_muted(), 11.0, ui.FACE_MONO, ui.TextAlign.Center)
+            v.describe_label("Buy ${it.name}, ${it.price} gold${if item == FANG_BLADE { " and 1 fang" } else { "" }}")
+        } else if state == TOO_POOR || state == NO_FANG {
+            // red is what is missing
+            let price_style = shop_text(mut v, if s.gold < it.price { ui.Color.from_rgb(0xe86b5eu32, 1.0) } else { col_gold() }, 12.0, ui.FACE_MONO, ui.TextAlign.Center)
+            let short_style = shop_text(mut v, if state == NO_FANG { ui.Color.from_rgb(0xe86b5eu32, 1.0) } else { col_muted() }, 11.0, ui.FACE_MONO, ui.TextAlign.Center)
             v.col("price", ui.Box { w: .Fixed { pt: 64.0 }, gap: 1.0 }, |mut v| {
                 v.text_box("cost", "${it.price}g", .Fill, .Fixed { pt: 16.0 }, price_style)
-                v.text_box("short", "${it.price - s.gold} short", .Fill, .Fixed { pt: 15.0 }, short_style)
+                v.text_box("short", if state == NO_FANG { "no fang" } else { "${it.price - s.gold} short" }, .Fill, .Fixed { pt: 15.0 }, short_style)
             })
         } else {
             let why = if state == HAS_BETTER { "Weaker" } else if it.most > 1u32 { "Full" } else if is_gear(it.kind) && !is_useless { "Worn" } else { "Owned" }
@@ -1998,10 +2147,11 @@ priv fn shop_panel(s: Model, mut v: ui.View<Msg>, inset_style: ui.StyleId, panel
     let cell_width = if columns == 1u64 && room < 276.0 { room } else if is_wide || columns == 1u64 { 264.0 } else { 250.0 }
     let grid_width = cell_width * columns.to_f32() + 10.0 * (columns - 1u64).to_f32()
     let content_width = if is_wide { grid_width + 80.0 } else { grid_width }
-    let list_room = v.height() - if screen_width < PHONE_WIDTH { 460.0 } else if screen_width < NARROW_WIDTH { 438.0 } else { 382.0 }
+    let list_room = v.height() - if screen_width < PHONE_WIDTH { 460.0 } else if screen_width < NARROW_WIDTH { 438.0 } else { 382.0 } - if s.fangs > 0u32 { FANG_ROW + 12.0 } else { 0.0 }
     let title_style = shop_text(mut v, col_gold(), 22.0, ui.FACE_BOLD, ui.TextAlign.Left)
     let gold_style = shop_text(mut v, col_gold(), 15.0, ui.FACE_MONO, ui.TextAlign.Right)
     let stones_style = shop_text(mut v, ui.Color.from_rgb(0x6de8d2u32, 1.0), 13.0, ui.FACE_MONO, ui.TextAlign.Left)
+    let gold_left_style = shop_text(mut v, col_gold_light(), 13.0, ui.FACE_MONO, ui.TextAlign.Left)
     let group_style = shop_text(mut v, col_rivet(), 11.0, ui.FACE_BOLD, ui.TextAlign.Left)
     let muted_style = shop_text(mut v, col_muted(), 12.0, ui.FACE_MONO, ui.TextAlign.Right)
     let keys_style = shop_text(mut v, col_muted(), 11.0, ui.FACE_MONO, ui.TextAlign.Center)
@@ -2009,6 +2159,8 @@ priv fn shop_panel(s: Model, mut v: ui.View<Msg>, inset_style: ui.StyleId, panel
     let is_selling = is_chosen(s, CHOOSE_SELL)
     let is_closing = is_chosen(s, CHOOSE_CLOSE)
     let exchange_style = choice_style(mut v, is_selling, col_inset(), ui.Insets.xy(12.0, 6.0))
+    let is_selling_fang = is_chosen(s, CHOOSE_FANG)
+    let fang_row_style = choice_style(mut v, is_selling_fang, col_inset(), ui.Insets.xy(12.0, 6.0))
     let close_style = choice_style(mut v, is_closing, ui.Color.from_rgb(0x1a2727u32, 0.0), ui.Insets.all(2.0))
     v.row("guild_wrap", ui.Box { w: .Fill, justify: ui.Justify.Center }, |mut v| {
         v.stack("shop_frame", ui.Box { w: .Fixed { pt: content_width + 48.0 }, h: .Hug }, |mut v| {
@@ -2033,6 +2185,16 @@ priv fn shop_panel(s: Model, mut v: ui.View<Msg>, inset_style: ui.StyleId, panel
                             v.text_box("no_stones", "Bring stones from the dungeon to sell", .Fixed { pt: 290.0 }, .Fixed { pt: 20.0 }, muted_style)
                         }
                     })
+                    // apart from the stones, so selling those never takes the fang
+                    if s.fangs > 0u32 {
+                        v.row("fang_exchange", ui.Box { style: fang_row_style, w: .Fill, h: .Fixed { pt: FANG_ROW }, align: ui.Align.Center, justify: ui.Justify.Center, gap: 12.0 }, |mut v| {
+                            if columns > 1u64 {
+                                let hint = if s.items[FANG_BLADE] == 0u32 { " · Fang Blade needs 1" } else { "" }
+                                v.text_box("fangs_have", "Fangs: ${s.fangs}$hint", .Fill, .Fixed { pt: 22.0 }, gold_left_style)
+                            }
+                            pixel_button(mut v, "sell_fang_btn", "Sell 1 Fang (+${fang_price(s)}g)", 200.0, is_selling_fang || s.is_touch, Msg.SellFang)
+                        })
+                    }
                     v.scroll("shop_list", ui.Box { w: .Fill, max_h: if list_room > 120.0 { list_room } else { 120.0 }, gap: ROW_GAP }, |mut v| {
                         let rows = shop_rows(columns)
                         for at in 0u64..rows.len() {
@@ -2238,6 +2400,7 @@ priv fn hero_sheet(s: Model, mut v: ui.View<Msg>, inset_style: ui.StyleId, panel
     let level_style = shop_text(mut v, col_gold_light(), 18.0, ui.FACE_MONO, ui.TextAlign.Center)
     let divider_style = v.style(ui.Style { bg: .Some(col_stone_line()) })
     let room = v.width() - 28.0
+    let list_room = v.height() - if v.width() < PHONE_WIDTH { 354.0 } else if v.width() < NARROW_WIDTH { 350.0 } else { 295.0 }
     // outside of a status update nothing counts as grown
     let before = if s.is_status_update { s.before } else { status_of(s) }
     v.row("stats_wrap", ui.Box { w: .Fill, justify: ui.Justify.Center }, |mut v| {
@@ -2249,50 +2412,53 @@ priv fn hero_sheet(s: Model, mut v: ui.View<Msg>, inset_style: ui.StyleId, panel
                         pixel_button(mut v, "close_stats_btn", "Close", 92.0, false, Msg.ToggleStats)
                     })
                     v.rect("divider", ui.Box { style: divider_style, w: .Fill, h: .Fixed { pt: 2.0 } })
-                    if s.hero_level > before.level {
-                        v.text_box("level_up", "Level ${before.level} → ${s.hero_level}", .Fill, .Fixed { pt: 24.0 }, level_style)
-                    }
-                    v.row("stats_row", ui.Box { gap: 8.0, w: .Fill }, |mut v| {
-                        stat_tile(mut v, "hp_tile", "Max HP", s.hero_max_hp, before.max_hp)
-                        stat_tile(mut v, "attack_tile", "Attack", s.hero_attack, before.attack)
-                        stat_tile(mut v, "defense_tile", "Defense", s.hero_defense, before.defense)
-                        stat_tile(mut v, "speed_tile", "Speed", s.hero_speed, before.speed)
-                    })
-                    if s.stat_points > 0u32 {
-                        v.col("spend_box", ui.Box { w: .Fill, gap: 6.0 }, |mut v| {
-                            v.text_box("pts_lbl", "${s.stat_points} Stat Points — choose a stat:", .Fill, .Fixed { pt: 18.0 }, pts_style)
-                            // four in a row, two on a phone
-                            let per_row = if v.width() < PHONE_WIDTH { 2u32 } else { 4u32 }
-                            for row in 0u32..4u32 / per_row {
-                                v.row("spend_row_${row}", ui.Box { w: .Fill, gap: 8.0 }, |mut v| {
-                                    for stat in row * per_row..(row + 1u32) * per_row {
-                                        let label = if stat == STAT_HP { "+5 HP" } else if stat == STAT_ATTACK { "+1 ATK" } else if stat == STAT_DEFENSE { "+1 DEF" } else { "+1 SPD" }
-                                        pixel_button(mut v, "add_${stat}", label, 112.0, true, Msg.SpendStat { stat })
-                                    }
-                                })
-                            }
+                    // the rest scrolls when the window is too short, so Close is always there
+                    v.scroll("sheet_list", ui.Box { w: .Fill, max_h: if list_room > 120.0 { list_room } else { 120.0 }, gap: 10.0 }, |mut v| {
+                        if s.hero_level > before.level {
+                            v.text_box("level_up", "Level ${before.level} → ${s.hero_level}", .Fill, .Fixed { pt: 24.0 }, level_style)
+                        }
+                        v.row("stats_row", ui.Box { gap: 8.0, w: .Fill }, |mut v| {
+                            stat_tile(mut v, "hp_tile", "Max HP", s.hero_max_hp, before.max_hp)
+                            stat_tile(mut v, "attack_tile", "Attack", s.hero_attack, before.attack)
+                            stat_tile(mut v, "defense_tile", "Defense", s.hero_defense, before.defense)
+                            stat_tile(mut v, "speed_tile", "Speed", s.hero_speed, before.speed)
                         })
-                    }
-                    v.col("gear", ui.Box { w: .Fill, gap: 6.0 }, |mut v| {
-                        v.row("gear_top", ui.Box { w: .Fill, gap: 8.0 }, |mut v| {
-                            gear_cell(s, mut v, SWORDS, "No weapon")
-                            gear_cell(s, mut v, ARMOR, "No armor")
+                        if s.stat_points > 0u32 {
+                            v.col("spend_box", ui.Box { w: .Fill, gap: 6.0 }, |mut v| {
+                                v.text_box("pts_lbl", "${s.stat_points} Stat Points — choose a stat:", .Fill, .Fixed { pt: 18.0 }, pts_style)
+                                // four in a row, two on a phone
+                                let per_row = if v.width() < PHONE_WIDTH { 2u32 } else { 4u32 }
+                                for row in 0u32..4u32 / per_row {
+                                    v.row("spend_row_${row}", ui.Box { w: .Fill, gap: 8.0 }, |mut v| {
+                                        for stat in row * per_row..(row + 1u32) * per_row {
+                                            let label = if stat == STAT_HP { "+5 HP" } else if stat == STAT_ATTACK { "+1 ATK" } else if stat == STAT_DEFENSE { "+1 DEF" } else { "+1 SPD" }
+                                            pixel_button(mut v, "add_${stat}", label, 112.0, true, Msg.SpendStat { stat })
+                                        }
+                                    })
+                                }
+                            })
+                        }
+                        v.col("gear", ui.Box { w: .Fill, gap: 6.0 }, |mut v| {
+                            v.row("gear_top", ui.Box { w: .Fill, gap: 8.0 }, |mut v| {
+                                gear_cell(s, mut v, SWORDS, "No weapon")
+                                gear_cell(s, mut v, ARMOR, "No armor")
+                            })
+                            v.row("gear_mid", ui.Box { w: .Fill, gap: 8.0 }, |mut v| {
+                                gear_cell(s, mut v, BOOTS, "No boots")
+                                gear_cell(s, mut v, if bonus(s, LIFE_RINGS) > 0u32 { LIFE_RINGS } else { POWER_RINGS }, "No ring")
+                            })
+                            // both rings can be worn together
+                            if bonus(s, LIFE_RINGS) > 0u32 && bonus(s, POWER_RINGS) > 0u32 { gear_cell(s, mut v, POWER_RINGS, "") }
                         })
-                        v.row("gear_mid", ui.Box { w: .Fill, gap: 8.0 }, |mut v| {
-                            gear_cell(s, mut v, BOOTS, "No boots")
-                            gear_cell(s, mut v, if bonus(s, LIFE_RINGS) > 0u32 { LIFE_RINGS } else { POWER_RINGS }, "No ring")
+                        items_box(s, mut v)
+                        v.col("skills", ui.Box { w: .Fill }, |mut v| {
+                            skill_line(mut v, "tough_skin", "Tough Skin",
+                                if has_tough_skin(s) { "-2 dmg" } else { "${s.damage_taken}/${TOUGH_SKIN_AT}" }, has_tough_skin(s), before.has_tough_skin)
+                            skill_line(mut v, "power_strike", "Power Strike",
+                                if has_power_strike(s) { "C, x2 hit" } else { "${s.fights_won}/${POWER_STRIKE_AT}" }, has_power_strike(s), before.has_power_strike)
+                            skill_line(mut v, "quick_feet", "Quick Feet",
+                                if has_quick_feet(s) { "+20%" } else { "${s.times_run}/${QUICK_FEET_AT}" }, has_quick_feet(s), before.has_quick_feet)
                         })
-                        // both rings can be worn together
-                        if bonus(s, LIFE_RINGS) > 0u32 && bonus(s, POWER_RINGS) > 0u32 { gear_cell(s, mut v, POWER_RINGS, "") }
-                    })
-                    items_box(s, mut v)
-                    v.col("skills", ui.Box { w: .Fill }, |mut v| {
-                        skill_line(mut v, "tough_skin", "Tough Skin",
-                            if has_tough_skin(s) { "-2 dmg" } else { "${s.damage_taken}/${TOUGH_SKIN_AT}" }, has_tough_skin(s), before.has_tough_skin)
-                        skill_line(mut v, "power_strike", "Power Strike",
-                            if has_power_strike(s) { "C, x2 hit" } else { "${s.fights_won}/${POWER_STRIKE_AT}" }, has_power_strike(s), before.has_power_strike)
-                        skill_line(mut v, "quick_feet", "Quick Feet",
-                            if has_quick_feet(s) { "+20%" } else { "${s.times_run}/${QUICK_FEET_AT}" }, has_quick_feet(s), before.has_quick_feet)
                     })
                 })
             })
@@ -2734,6 +2900,7 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
                         })
                         v.row("hud_wallet", ui.Box { w: .Fill, gap: 8.0, align: ui.Align.Center }, |mut v| {
                             v.text_box("gold", "Gold ${s.gold}", .Fill, .Fixed { pt: 16.0 }, hud_gold_style)
+                            if s.fangs + s.trip_fangs > 0u32 { v.text_box("fangs", "Fangs ${s.fangs + s.trip_fangs}", .Fixed { pt: 62.0 }, .Fixed { pt: 16.0 }, hud_gold_style) }
                             v.text_box("stones", "Stones ${s.magic_stones + s.trip_stones}", .Fixed { pt: 112.0 }, .Fixed { pt: 16.0 }, hud_stones_style)
                         })
                     })
@@ -2868,8 +3035,11 @@ test "the arrows choose at a calm speed, X buys, sells and closes" {
     tick(mut s, 1, 0, 0u32, 16u32)
     assert s.choice == BIG_POTION
     tick(mut s, 0, 0, 0u32, 16u32)
-    // held for one second: down one row, then four more
-    for _ in 0u32..58u32 { tick(mut s, 0, 1, 0u32, 16u32) }
+    // held for a bit more than a second: down one row, then five more
+    for _ in 0u32..67u32 { tick(mut s, 0, 1, 0u32, 16u32) }
+    // the fang blade is alone in its row, so the frame went on in the first column
+    assert s.choice == BOMB
+    tick(mut s, 1, 0, 0u32, 16u32)
     assert s.choice == GOLDEN_KEY
     tick(mut s, 0, 0, TAPS_USE, 16u32)
     assert s.items[GOLDEN_KEY] == 1u32 && s.gold == 87u32
@@ -2887,7 +3057,7 @@ test "the arrows choose at a calm speed, X buys, sells and closes" {
             }
             for _ in row { move_choice(mut s, -1, 0) }
         }
-        assert seen == 18u32
+        assert seen == 19u32
     }
     for _ in 0u32..30u32 { move_choice(mut s, 0, -1) }
     assert s.choice == CHOOSE_CLOSE
@@ -2995,19 +3165,19 @@ test "death and a reload keep gold, gear, potions and best floor" {
     take_hit(mut s, 999u32)
     for _ in 0u32..19u32 { tick(mut s, 0, 0, 0u32, 50u32) }
     assert s.in_town && s.stones_value == 0u32 && s.trip_stones_value == 0u32 && s.best_floor == 4u32
-    let words: [u32; 44] = [0u32; 44]
-    assert write_save(s, mut words[0u64..44u64]) == 44u32
+    let words: [u32; 50] = [0u32; 50]
+    assert write_save(s, mut words[0u64..50u64]) == 50u32
     let loaded = Model {}
-    assert read_save(mut loaded, words[0u64..44u64])
+    assert read_save(mut loaded, words[0u64..50u64])
     assert loaded.gold == 115u32 && loaded.hero_attack == 12u32 && loaded.hero_hp == 40u32 && loaded.items[POTION] == 1u32 && loaded.best_floor == 4u32
     // an edited save cannot carry more than allowed
     words[18] = 99u32
-    assert read_save(mut loaded, words[0u64..44u64]) && loaded.items[POTION] == 5u32
+    assert read_save(mut loaded, words[0u64..50u64]) && loaded.items[POTION] == 5u32
 }
 
 // an 18 word base: level 3 with 77 gold
-priv fn old_words() -> [u32; 44] {
-    let words: [u32; 44] = [0u32; 44]
+priv fn old_words() -> [u32; 50] {
+    let words: [u32; 50] = [0u32; 50]
     words[0] = 1u32
     words[1] = 3u32
     words[2] = 28u32
@@ -3034,10 +3204,10 @@ test "saves from before the special items and 10 floors keep their gear, gold an
     assert s.stat_points == 1u32 && s.spent_hp == 2u32 && s.spent_attack == 3u32 && s.hero_attack == 18u32 && s.hero_max_hp == 45u32
     for i in 12u64..ITEM_COUNT { assert s.items[i] == 0u32 }
     // written again in the new length, nothing moves
-    let again: [u32; 44] = [0u32; 44]
-    assert write_save(s, mut again[0u64..44u64]) == 44u32
+    let again: [u32; 50] = [0u32; 50]
+    assert write_save(s, mut again[0u64..50u64]) == 50u32
     let loaded = Model {}
-    assert read_save(mut loaded, again[0u64..44u64])
+    assert read_save(mut loaded, again[0u64..50u64])
     assert loaded.gold == 77u32 && loaded.stat_points == 1u32 && loaded.hero_attack == 18u32 && loaded.items[11] == 1u32 && loaded.items[BOMB] == 0u32
     // old 43-word saves migrate best_floor and reset boss_beaten (boss moved to floor 10)
     let old43 = old_words()
@@ -3051,10 +3221,10 @@ test "saves from before the special items and 10 floors keep their gear, gold an
     let migrated_boss = Model {}
     assert read_save(mut migrated_boss, old43[0u64..43u64])
     assert migrated_boss.best_floor == 5u32 && !migrated_boss.boss_beaten
-    // every length that loaded before plus 44, and no other
-    for len in 1u64..=44u64 {
+    // every length that loaded before plus 49, and no other
+    for len in 1u64..=50u64 {
         let any = Model {}
-        let is_known = len == 13u64 || len == 15u64 || len >= 18u64 && len <= 35u64 || len == 43u64 || len == 44u64
+        let is_known = len == 13u64 || len == 15u64 || len >= 18u64 && len <= 35u64 || len == 43u64 || len == 44u64 || len == 50u64
         assert read_save(mut any, words[0u64..len]) == is_known
         if len >= 21u64 && is_known { assert any.gold == 77u32 && any.items[2] == 1u32 }
     }
@@ -3067,11 +3237,11 @@ test "the new items are saved, and what is not sold cannot be bought or owned" {
     assert s.items[BLUE_POTION] == 3u32 && s.items[LANTERN] == 1u32 && s.items[SCROLL] == 2u32
     assert s.items[14] == 0u32 && s.items[CRYSTAL] == 0u32 && s.gold == 1000u32 - 50u32 - 60u32 - 150u32 - 30u32 - 60u32 - 30u32
     s.stat_points = 0u32
-    let words: [u32; 44] = [0u32; 44]
-    assert write_save(s, mut words[0u64..44u64]) == 44u32
+    let words: [u32; 50] = [0u32; 50]
+    assert write_save(s, mut words[0u64..50u64]) == 50u32
     words[32] = 1u32
     let loaded = Model {}
-    assert read_save(mut loaded, words[0u64..44u64])
+    assert read_save(mut loaded, words[0u64..50u64])
     for i in 0u64..ITEM_COUNT { assert loaded.items[i] == s.items[i] }
 }
 
@@ -3084,7 +3254,7 @@ priv fn enter_middle(mut s: Model) {
 
 priv fn in_dungeon() -> Model {
     let s = Model { hero_hp: 20u32 }
-    s.items = [0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 5u32, 2u32, 0u32, 1u32, 2u32, 0u32, 2u32, 0u32]
+    s.items = [0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 5u32, 2u32, 0u32, 1u32, 2u32, 0u32, 2u32, 0u32, 0u32]
     enter_middle(mut s)
     s.dungeon.props.clear()
     s.dungeon.wave_spawned = kills_needed(1u32)
@@ -3219,6 +3389,10 @@ test "a chest needs a key, says so once, and gives gold and only new gear" {
         }
     }
     assert gear >= 5u32 && s.items[3] == 1u32 && s.items[7] == 1u32
+    // the fang blade is only forged
+    s.floor = 9u32
+    for _ in 0u32..100u32 { find_gear(mut s) }
+    assert s.items[FANG_BLADE] == 0u32
 }
 
 test "crystals (1 in 40) and rare fangs (1 in 60, never from bosses) drop and are lost on death" {
@@ -3255,13 +3429,19 @@ test "crystals (1 in 40) and rare fangs (1 in 60, never from bosses) drop and ar
     s.floor = 3u32
     s.dungeon.stones.push(Stone { kind: 0u32, is_fang: true })
     tick(mut s, 0, 0, 0u32, 16u32)
-    assert s.trip_stones == 1u32 && s.trip_stones_value == 80u32
+    assert s.trip_fangs == 1u32 && s.trip_fangs_value == 80u32 && s.trip_stones == 0u32 && s.trip_stones_value == 0u32
     assert s.message == "Rare drop: Kobold Fang, worth 80 gold"
     s.dungeon.stones.push(Stone { is_crystal: true })
     tick(mut s, 0, 0, 0u32, 16u32)
-    assert s.trip_stones == 2u32 && s.trip_stones_value == 105u32
+    assert s.trip_stones == 1u32 && s.trip_stones_value == 25u32
+    // a fang from an earlier trip is safe at home
+    s.fangs = 1u32
+    s.fangs_value = 60u32
     take_hit(mut s, 999u32)
-    assert s.trip_stones == 0u32 && s.trip_stones_value == 0u32
+    assert s.message == "You died. Lost 0 XP, 1 magic stone and 1 fang"
+    assert s.trip_stones == 0u32 && s.trip_stones_value == 0u32 && s.trip_fangs == 0u32 && s.trip_fangs_value == 0u32
+    for _ in 0u32..20u32 { tick(mut s, 0, 0, 0u32, 50u32) }
+    assert s.in_town && s.fangs == 1u32 && s.fangs_value == 60u32
     // stops dropping new stones once 60 lie on the floor
     let full = Dungeon { hero: Walker { facing: FACE_RIGHT } }
     for _ in 0u32..70u32 {
@@ -3270,6 +3450,89 @@ test "crystals (1 in 40) and rare fangs (1 in 60, never from bosses) drop and ar
         let _ = swing(mut full, deep_caves_room(), 1u32, 5u32, false)
     }
     assert full.stones.len() == MAX_FLOOR_STONES
+}
+
+test "a fang brought home is not sold with the stones, and sells on its own" {
+    let s = in_dungeon()
+    s.floor = 3u32
+    s.dungeon.stones.push(Stone {})
+    s.dungeon.stones.push(Stone { is_fang: true })
+    tick(mut s, 0, 0, 0u32, 16u32)
+    go_town(mut s)
+    assert s.message == "Back in town with 0 XP, 1 magic stone and 1 fang"
+    assert s.magic_stones == 1u32 && s.stones_value == 4u32 && s.fangs == 1u32 && s.fangs_value == 80u32 && s.trip_fangs == 0u32
+    // only at the Guild
+    sell_fang(mut s)
+    assert s.fangs == 1u32 && s.gold == 0u32
+    open_guild(mut s, 0, 0)
+    assert s.choice == CHOOSE_SELL
+    // X once too often: the stones go, the fang stays
+    for _ in 0u32..5u32 { tick(mut s, 0, 0, TAPS_USE, 16u32) }
+    assert s.gold == 4u32 && s.magic_stones == 0u32 && s.fangs == 1u32
+    // with the keys: Close, then the fang below it
+    open_guild(mut s, 0, 0)
+    s.choice = CHOOSE_CLOSE
+    move_choice(mut s, 0, 1)
+    assert s.choice == CHOOSE_FANG
+    tick(mut s, 0, 0, TAPS_USE, 16u32)
+    assert s.gold == 84u32 && s.fangs == 0u32 && s.fangs_value == 0u32 && s.choice == POTION
+    sell_fang(mut s)
+    assert s.gold == 84u32
+    // different fangs sell at their average, and no gold is lost
+    s.fangs = 3u32
+    s.fangs_value = 200u32
+    s.choice = CHOOSE_FANG
+    sell_fang(mut s)
+    assert s.gold == 150u32 && s.fangs == 2u32 && s.choice == CHOOSE_FANG
+    sell_fang(mut s)
+    sell_fang(mut s)
+    assert s.gold == 284u32 && s.fangs == 0u32 && s.fangs_value == 0u32
+}
+
+test "the fang blade needs a fang and gold, takes one of each, and is forged once" {
+    let s = at_guild(1000u32)
+    assert offer(s, FANG_BLADE) == NO_FANG
+    buy(mut s, FANG_BLADE)
+    assert s.gold == 1000u32 && s.items[FANG_BLADE] == 0u32 && s.hero_attack == 5u32
+    s.fangs = 2u32
+    s.fangs_value = 160u32
+    s.gold = 149u32
+    assert offer(s, FANG_BLADE) == TOO_POOR
+    buy(mut s, FANG_BLADE)
+    assert s.gold == 149u32 && s.fangs == 2u32 && s.items[FANG_BLADE] == 0u32
+    // it is better than the Magic Sword
+    s.items[3] = 1u32
+    s.gold = 151u32
+    s.choice = FANG_BLADE
+    tick(mut s, 0, 0, TAPS_USE, 16u32)
+    assert s.message == "Forged Fang Blade" && s.gold == 1u32 && s.fangs == 1u32 && s.fangs_value == 80u32 && s.items[FANG_BLADE] == 1u32 && s.hero_attack == 19u32
+    s.gold = 1000u32
+    buy(mut s, FANG_BLADE)
+    assert s.gold == 1000u32 && s.fangs == 1u32 && offer(s, FANG_BLADE) == HAS_MOST && offer(s, 2u64) == HAS_BETTER
+}
+
+test "fangs and the fang blade are saved, and a 44 word save loads unchanged without them" {
+    let s = Model { hero_hp: 11u32, trip_xp: 5u32, gold: 7u32, best_floor: 10u32, boss_beaten: true, floor: 3u32, in_town: false, fangs: 2u32, fangs_value: 140u32, trip_fangs: 1u32, trip_fangs_value: 80u32 }
+    s.items[FANG_BLADE] = 1u32
+    s.items[POTION] = 3u32
+    let words: [u32; 50] = [0u32; 50]
+    assert write_save(s, mut words[0u64..50u64]) == 50u32
+    let loaded = Model {}
+    assert read_save(mut loaded, words[0u64..50u64])
+    assert loaded.fangs == 2u32 && loaded.fangs_value == 140u32 && loaded.trip_fangs == 1u32 && loaded.trip_fangs_value == 80u32
+    assert loaded.items[FANG_BLADE] == 1u32 && loaded.hero_attack == 19u32
+    // the first 44 words are the save of before
+    let old = Model {}
+    assert read_save(mut old, words[0u64..44u64])
+    assert old.fangs == 0u32 && old.trip_fangs == 0u32 && old.fangs_value == 0u32 && old.items[FANG_BLADE] == 0u32 && old.hero_attack == 5u32
+    assert old.gold == 7u32 && old.items[POTION] == 3u32 && old.best_floor == 10u32 && old.boss_beaten && old.floor == 3u32 && old.trip_xp == 5u32 && !old.in_town
+    let again: [u32; 50] = [0u32; 50]
+    assert write_save(old, mut again[0u64..50u64]) == 50u32
+    for i in 0u64..44u64 { assert again[i] == words[i] }
+    // a falling hero is saved without the fang of this trip
+    take_hit(mut s, 999u32)
+    assert write_save(s, mut words[0u64..50u64]) == 50u32 && read_save(mut loaded, words[0u64..50u64])
+    assert loaded.in_town && loaded.fangs == 2u32 && loaded.fangs_value == 140u32
 }
 
 test "hero sheet in the dungeon pauses the fight, buttons still work, and closing goes on" {
@@ -3394,7 +3657,7 @@ test "the hotbar shows only owned items and fits a phone" {
 }
 
 // all the bombs one can carry, and the spell book
-priv const TOOL_SET: [u32; 20] = [0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 5u32, 0u32, 0u32, 1u32, 0u32, 0u32, 0u32, 0u32]
+priv const TOOL_SET: [u32; 21] = [0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 5u32, 0u32, 0u32, 1u32, 0u32, 0u32, 0u32, 0u32, 0u32]
 
 test "bombs and the fire bolt help with the boss but do not replace levels" {
     assert boss_wins(LAST_FLOOR, 3u32, false, false, TOOL_SET) == 0u32
@@ -3409,6 +3672,7 @@ pub fn on(mut s: Model, move change: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Ms
         Msg.GoTown => go_town(mut s)
         Msg.Heal => heal(mut s)
         Msg.SellStones => sell_stones(mut s)
+        Msg.SellFang => sell_fang(mut s)
         Msg.Buy { item } => { s.choice = item; buy(mut s, item) }
         Msg.SpendStat { stat } => spend_stat(mut s, stat)
         Msg.OpenGuild => open_guild(mut s, 0, 0)
