@@ -1,0 +1,26 @@
+namespace floor_zero
+
+pub fn greet() -> str {
+    "hello from floor_zero\n"
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(greet())?
+}
+
+test "greets" {
+    assert greet() == "hello from floor_zero\n"
+}
+
+// Browser entry point: the hero starts at level 0.
+@export("hero_level") pub fn hero_level() -> u32 { 0 }
+
+// Writes greet() into the caller's buffer and returns its byte count.
+@export("write_text") pub fn write_text(mut out: [u8]) -> u32 {
+    let text = greet()
+    let n = if text.len() < out.len() { text.len() } else { out.len() }
+    for i in 0..n {
+        out[i] = text.byte(i)
+    }
+    n.to_u32()
+}

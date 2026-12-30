@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Floor Zero — turn-based dungeon RPG built with Blood UI and WebAssembly." />
+    <title>Floor Zero</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Silkscreen:wght@400;700&display=swap"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main>
+      <div id="surface" data-height="auto" role="group" aria-label="Floor Zero">
+        <canvas id="back" aria-hidden="true"></canvas>
+        <canvas id="labels" aria-hidden="true"></canvas>
+        <div id="access"></div>
+      </div>
+
+      <div id="loader" class="loader_screen" role="status" aria-live="polite">
+        <div class="loader_panel">
+          <span class="loader_rivet rivet_tl" aria-hidden="true"></span>
+          <span class="loader_rivet rivet_tr" aria-hidden="true"></span>
+          <span class="loader_rivet rivet_bl" aria-hidden="true"></span>
+          <span class="loader_rivet rivet_br" aria-hidden="true"></span>
+          <p class="loader_title">Floor Zero</p>
+          <div class="loader_track" aria-hidden="true">
+            <span class="loader_pip"></span>
+            <span class="loader_pip"></span>
+            <span class="loader_pip"></span>
+            <span class="loader_pip"></span>
+            <span class="loader_pip"></span>
+            <span class="loader_pip"></span>
+          </div>
+          <p id="loader_status" class="loader_status">Loading fonts...</p>
+        </div>
+      </div>
+
+      <p id="error" role="alert" hidden></p>
+    </main>
+    <script type="module">
+      const loader_el = document.getElementById('loader')
+      const status_el = document.getElementById('loader_status')
+      const error_el = document.getElementById('error')
+
+      // dismiss loader smoothly and remove it from layout once faded
+      function hide_loader() {
+        if (!loader_el || loader_el.classList.contains('is_done')) return
+        loader_el.classList.add('is_done')
+        setTimeout(() => loader_el.remove(), 220)
+      }
+
+      // show loader error state cleanly if startup fails
+      function show_loader_error(err) {
+        if (error_el) {
+          error_el.textContent = 'Could not load Floor Zero: ' + err
+          error_el.hidden = false
+        }
+        hide_loader()
+      }
+
+      // 1. wait briefly for web fonts so canvas labels use Silkscreen on frame 1
+      await Promise.race([
+        document.fonts?.ready,
+        new Promise(resolve => setTimeout(resolve, 1200)),
+      ])
+
+      // 2. boot blood wasm host
+      if (status_el) status_el.textContent = 'Opening dungeon...'
+      try {
+        await import('./host.js')
+
+        // 3. dismiss as soon as blood mounts its first accessible control or after a short paint frame
+        const access_el = document.getElementById('access')
+        if (access_el && access_el.childElementCount === 0) {
+          const observer = new MutationObserver(() => {
+            if (access_el.childElementCount > 0 || (error_el && !error_el.hidden)) {
+              observer.disconnect()
+              requestAnimationFrame(hide_loader)
+            }
+          })
+          observer.observe(access_el, { childList: true })
+          setTimeout(() => {
+            observer.disconnect()
+            hide_loader()
+          }, 4000)
+        } else {
+          requestAnimationFrame(hide_loader)
+        }
+      } catch (err) {
+        console.error('index:boot', err)
+        show_loader_error(err)
+      }
+    </script>
+  </body>
+</html>

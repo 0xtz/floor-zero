@@ -1,0 +1,6 @@
+Package {
+    name: "floor_zero"
+    version: "0.1.0"
+    entry: "floor_zero.main"
+    ffi: Ffi { symbols: ["hero_level", "write_text"] }
+}

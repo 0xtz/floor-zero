@@ -1,0 +1,867 @@
+/// Floor Zero — 100% Blood UI built on pkg/ui + pkg/ui/web (Core Keeper Cavern theme).
+namespace preview
+
+@derive(Copy, Eq)
+pub enum Msg {
+    Attack,
+    PowerStrike,
+    Run,
+    StartFight,
+    GoDeeper,
+    GoTown,
+    Heal,
+}
+
+pub struct Model {
+    hero_level: u32 = 0u32
+    hero_hp: u32 = 20u32
+    hero_max_hp: u32 = 20u32
+    hero_attack: u32 = 5u32
+    hero_defense: u32 = 2u32
+    hero_speed: u32 = 3u32
+    hero_xp: u32 = 0u32
+    // xp won since leaving town: kept on return, lost on death
+    trip_xp: u32 = 0u32
+    in_town: bool = true
+    floor: u32 = 1u32
+    monster_hp: u32 = 0u32
+    // power strike is spent for this fight
+    power_used: bool = false
+    // play counters that unlock skills
+    damage_taken: u32 = 0u32
+    fights_won: u32 = 0u32
+    times_run: u32 = 0u32
+    boss_beaten: bool = false
+    message: str = "You are in town"
+    note: str = "Enter the dungeon when you are ready"
+    // hero move to draw and how many were started, not saved
+    anim: u32 = 0u32
+    anim_count: u32 = 0u32
+}
+
+// same order as MOVES in web/stage.js
+priv const ANIM_WALK: u32 = 1u32
+priv const ANIM_ATTACK: u32 = 2u32
+priv const ANIM_ATTACK_HURT: u32 = 3u32
+priv const ANIM_ATTACK_DIE: u32 = 4u32
+priv const ANIM_LEAVE: u32 = 5u32
+priv const ANIM_HURT_LEAVE: u32 = 6u32
+priv const ANIM_DIE: u32 = 7u32
+
+priv fn play(mut s: Model, anim: u32) {
+    s.anim = anim
+    s.anim_count += 1u32
+}
+
+priv const LAST_FLOOR: u32 = 5u32
+priv const TOUGH_SKIN_AT: u32 = 30u32
+priv const POWER_STRIKE_AT: u32 = 5u32
+priv const QUICK_FEET_AT: u32 = 3u32
+
+struct Monster {
+    name: str
+    max_hp: u32
+    attack: u32
+    speed: u32
+    xp: u32
+}
+
+priv fn monster_on(floor: u32) -> Monster {
+    match floor {
+        1u32 => Monster { name: "Cave Slime", max_hp: 12u32, attack: 5u32, speed: 3u32, xp: 5u32 }
+        2u32 => Monster { name: "Bone Rat", max_hp: 20u32, attack: 8u32, speed: 5u32, xp: 9u32 }
+        3u32 => Monster { name: "Tunnel Goblin", max_hp: 32u32, attack: 11u32, speed: 7u32, xp: 15u32 }
+        4u32 => Monster { name: "Stone Golem", max_hp: 50u32, attack: 15u32, speed: 9u32, xp: 25u32 }
+        _ => Monster { name: "Deep Wraith", max_hp: 90u32, attack: 20u32, speed: 12u32, xp: 60u32 }
+    }
+}
+
+priv fn has_tough_skin(s: Model) -> bool { s.damage_taken >= TOUGH_SKIN_AT }
+priv fn has_power_strike(s: Model) -> bool { s.fights_won >= POWER_STRIKE_AT }
+priv fn has_quick_feet(s: Model) -> bool { s.times_run >= QUICK_FEET_AT }
+
+// hp left after a hit, never below 0
+priv fn hp_after_hit(hp: u32, damage: u32) -> u32 {
+    if damage >= hp { 0u32 } else { hp - damage }
+}
+
+// defense blocks damage, but a hit always takes at least 1
+priv fn damage_dealt(attack: u32, defense: u32) -> u32 {
+    if attack > defense { attack - defense } else { 1u32 }
+}
+
+// the monster hits the hero and returns the damage; at 0 hp the hero dies and wakes in town
+priv fn monster_hit(mut s: Model) -> u32 {
+    let block = if has_tough_skin(s) { s.hero_defense + 2u32 } else { s.hero_defense }
+    let had_skill = has_tough_skin(s)
+    let damage = damage_dealt(monster_on(s.floor).attack, block)
+    s.damage_taken += damage
+    if has_tough_skin(s) && !had_skill { s.note = "Tough Skin unlocked: hits do 2 less" }
+    s.hero_hp = hp_after_hit(s.hero_hp, damage)
+    if s.hero_hp == 0u32 {
+        s.message = "You died and lost ${s.trip_xp} XP. Back in town"
+        s.trip_xp = 0u32
+        s.hero_hp = s.hero_max_hp
+        s.in_town = true
+    }
+    damage
+}
+
+// 10 xp for level 1, then 10 more for each next level
+priv fn xp_needed(level: u32) -> u32 { (level + 1u32) * 10u32 }
+
+// stats depend only on level
+priv fn set_stats(mut s: Model) {
+    s.hero_max_hp = 20u32 + s.hero_level * 5u32
+    s.hero_attack = 5u32 + s.hero_level
+    s.hero_defense = 2u32 + s.hero_level
+    s.hero_speed = 3u32 + s.hero_level
+}
+
+// spends xp on as many levels as it covers
+priv fn level_up(mut s: Model) {
+    while s.hero_xp >= xp_needed(s.hero_level) {
+        s.hero_xp -= xp_needed(s.hero_level)
+        s.hero_level += 1u32
+        s.hero_hp += 5u32
+    }
+    set_stats(mut s)
+}
+
+// back in town alive: trip xp is kept and may level the hero up
+priv fn return_home(mut s: Model, how: str) {
+    let old_level = s.hero_level
+    s.message = "${how} with ${s.trip_xp} XP"
+    s.hero_xp += s.trip_xp
+    s.trip_xp = 0u32
+    s.in_town = true
+    level_up(mut s)
+    if s.hero_level > old_level && s.note.len() == 0u64 {
+        s.note = "You reached level ${s.hero_level}!"
+    }
+}
+
+priv fn heal(mut s: Model) {
+    if !s.in_town { return }
+    s.hero_hp = s.hero_max_hp
+    s.message = "You rest. HP is full"
+    s.note = ""
+}
+
+priv fn win_fight(mut s: Model) {
+    let monster = monster_on(s.floor)
+    let had_skill = has_power_strike(s)
+    s.trip_xp += monster.xp
+    s.fights_won += 1u32
+    if has_power_strike(s) && !had_skill { s.note = "Power Strike unlocked: x2 hit, once a fight" }
+    s.message = "You beat ${monster.name}! +${monster.xp} XP"
+    if s.floor == LAST_FLOOR {
+        s.boss_beaten = true
+        s.message = "You win! ${monster.name} is defeated"
+        s.note = "Go to town to keep your ${s.trip_xp} XP"
+    }
+}
+
+// one turn: hero hits, then the monster hits back if it is still alive
+priv fn attack(mut s: Model, use_power: bool) {
+    if s.in_town || s.monster_hp == 0u32 { return }
+    if use_power && (s.power_used || !has_power_strike(s)) { return }
+    s.note = ""
+    let hit = if use_power { s.hero_attack * 2u32 } else { s.hero_attack }
+    if use_power { s.power_used = true }
+    s.monster_hp = hp_after_hit(s.monster_hp, hit)
+    if s.monster_hp == 0u32 {
+        win_fight(mut s)
+        play(mut s, ANIM_ATTACK)
+        return
+    }
+    let damage = monster_hit(mut s)
+    play(mut s, if s.in_town { ANIM_ATTACK_DIE } else { ANIM_ATTACK_HURT })
+    if s.in_town { return }
+    s.message = "You hit for ${hit}. ${monster_on(s.floor).name} hits back for ${damage}"
+}
+
+// always escapes and keeps trip xp, but takes a hit first unless the hero is faster
+priv fn run(mut s: Model) {
+    if s.in_town || s.monster_hp == 0u32 { return }
+    s.note = ""
+    let is_safe = has_quick_feet(s) || s.hero_speed > monster_on(s.floor).speed
+    let how = if is_safe {
+        "You got away"
+    } else {
+        let damage = monster_hit(mut s)
+        if s.in_town {
+            play(mut s, ANIM_DIE)
+            return
+        }
+        "Hit for ${damage}, but you got away"
+    }
+    let had_skill = has_quick_feet(s)
+    s.times_run += 1u32
+    if has_quick_feet(s) && !had_skill { s.note = "Quick Feet unlocked: running is always safe" }
+    return_home(mut s, how)
+    play(mut s, if is_safe { ANIM_LEAVE } else { ANIM_HURT_LEAVE })
+}
+
+priv fn meet_monster(mut s: Model) {
+    let monster = monster_on(s.floor)
+    s.in_town = false
+    s.power_used = false
+    s.monster_hp = monster.max_hp
+    play(mut s, ANIM_WALK)
+    s.message = "A ${monster.name} appears"
+    s.note = if s.floor == LAST_FLOOR { "This is the boss!" } else { "" }
+}
+
+// a new monster: floor 1 from town, or the same floor after a win
+priv fn start_fight(mut s: Model) {
+    if !s.in_town && s.monster_hp > 0u32 { return }
+    if s.in_town { s.floor = 1u32 }
+    meet_monster(mut s)
+}
+
+priv fn go_deeper(mut s: Model) {
+    if s.in_town || s.monster_hp > 0u32 || s.floor >= LAST_FLOOR { return }
+    s.floor += 1u32
+    meet_monster(mut s)
+}
+
+// leave after a win and keep the trip's xp
+priv fn go_town(mut s: Model) {
+    if s.in_town || s.monster_hp > 0u32 { return }
+    s.note = ""
+    return_home(mut s, "Back in town")
+    play(mut s, ANIM_LEAVE)
+}
+
+// save slot layout, bump SAVE_VERSION when it changes
+priv const SAVE_VERSION: u32 = 1u32
+priv const SAVE_WORDS: u64 = 13u64
+
+priv fn write_save(s: Model, mut out: [u32]) -> u32 {
+    if out.len() < SAVE_WORDS { return 0u32 }
+    out[0] = SAVE_VERSION
+    out[1] = s.hero_level
+    out[2] = s.hero_hp
+    out[3] = s.hero_xp
+    out[4] = s.trip_xp
+    out[5] = if s.in_town { 1u32 } else { 0u32 }
+    out[6] = s.floor
+    out[7] = s.monster_hp
+    out[8] = if s.power_used { 1u32 } else { 0u32 }
+    out[9] = s.damage_taken
+    out[10] = s.fights_won
+    out[11] = s.times_run
+    out[12] = if s.boss_beaten { 1u32 } else { 0u32 }
+    SAVE_WORDS.to_u32()
+}
+
+// browser storage can be stale or edited: refuse anything the game could not have written
+priv fn read_save(mut s: Model, data: [u32]) -> bool {
+    if data.len() != SAVE_WORDS || data[0] != SAVE_VERSION { return false }
+    for i in 1u64..SAVE_WORDS {
+        if data[i] > 1000000u32 { return false }
+    }
+    let level = data[1]
+    let floor = data[6]
+    if level > 1000u32 || floor < 1u32 || floor > LAST_FLOOR { return false }
+    if data[2] < 1u32 || data[2] > 20u32 + level * 5u32 { return false }
+    if data[3] >= xp_needed(level) || data[7] > monster_on(floor).max_hp { return false }
+    s.hero_level = level
+    set_stats(mut s)
+    s.hero_hp = data[2]
+    s.hero_xp = data[3]
+    s.trip_xp = data[4]
+    s.in_town = data[5] == 1u32
+    s.floor = floor
+    s.monster_hp = data[7]
+    s.power_used = data[8] == 1u32
+    s.damage_taken = data[9]
+    s.fights_won = data[10]
+    s.times_run = data[11]
+    s.boss_beaten = data[12] == 1u32
+    s.message = "Welcome back"
+    s.note = ""
+    true
+}
+
+// the read_surface_ prefix is what the preview package's ffi list allows to be exported
+@export("read_surface_save")
+pub fn read_surface_save(handle: u64, mut out: [u32]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let len = out.len()
+    write_save(s.model, mut out[0u64..len])
+}
+
+// the floor whose monster is standing, 0 when there is none
+priv fn foe_on_stage(s: Model) -> u32 {
+    if s.in_town || s.monster_hp == 0u32 { 0u32 } else { s.floor }
+}
+
+// play count * 64 + monster floor * 8 + move number
+@export("read_surface_anim")
+pub fn read_surface_anim(handle: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    (s.model.anim_count % 1000000u32) * 64u32 + foe_on_stage(s.model) * 8u32 + s.model.anim
+}
+
+@export("read_surface_load")
+pub fn read_surface_load(handle: u64, data: [u32]) -> bool {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    read_save(mut s.model, data)
+}
+
+test "hits never go below zero hp or one damage" {
+    assert hp_after_hit(12u32, 5u32) == 7u32
+    assert hp_after_hit(2u32, 5u32) == 0u32
+    assert damage_dealt(5u32, 2u32) == 3u32
+    assert damage_dealt(2u32, 5u32) == 1u32
+}
+
+test "win gives trip xp and town keeps it" {
+    let s = Model {}
+    start_fight(mut s)
+    attack(mut s, false)
+    assert s.monster_hp == 7u32
+    assert s.hero_hp == 17u32
+    go_town(mut s)
+    assert !s.in_town
+    attack(mut s, false)
+    attack(mut s, false)
+    attack(mut s, false)
+    assert s.monster_hp == 0u32
+    assert s.hero_hp == 14u32
+    assert s.trip_xp == 5u32
+    go_town(mut s)
+    assert s.in_town
+    assert s.hero_xp == 5u32
+    assert s.trip_xp == 0u32
+}
+
+test "death loses only the trip xp" {
+    let s = Model { hero_hp: 3u32, hero_xp: 7u32, trip_xp: 5u32 }
+    start_fight(mut s)
+    attack(mut s, false)
+    assert s.in_town
+    assert s.hero_hp == s.hero_max_hp
+    assert s.hero_xp == 7u32
+    assert s.trip_xp == 0u32
+}
+
+test "levels cost 10 then 20 xp and raise every stat" {
+    let s = Model { in_town: false, trip_xp: 35u32 }
+    go_town(mut s)
+    assert s.hero_level == 2u32
+    assert s.hero_xp == 5u32
+    assert s.hero_max_hp == 30u32
+    assert s.hero_hp == 30u32
+    assert s.hero_attack == 7u32
+    assert s.hero_defense == 4u32
+    assert s.hero_speed == 5u32
+}
+
+test "heal works only in town" {
+    let s = Model { hero_hp: 4u32, in_town: false }
+    heal(mut s)
+    assert s.hero_hp == 4u32
+    s.in_town = true
+    heal(mut s)
+    assert s.hero_hp == 20u32
+}
+
+test "run keeps trip xp and costs a hit unless faster" {
+    let slow = Model { in_town: false, monster_hp: 12u32, trip_xp: 5u32 }
+    run(mut slow)
+    assert slow.in_town
+    assert slow.hero_hp == 17u32
+    assert slow.hero_xp == 5u32
+    let fast = Model { in_town: false, monster_hp: 12u32, hero_speed: 4u32 }
+    run(mut fast)
+    assert fast.hero_hp == 20u32
+    let weak = Model { in_town: false, monster_hp: 12u32, hero_hp: 3u32, trip_xp: 5u32 }
+    run(mut weak)
+    assert weak.in_town
+    assert weak.hero_xp == 0u32
+}
+
+test "deeper floors are stronger and trips restart at floor 1" {
+    for floor in 2u32..=LAST_FLOOR {
+        let above = monster_on(floor - 1u32)
+        let here = monster_on(floor)
+        assert here.max_hp > above.max_hp
+        assert here.attack > above.attack
+        assert here.xp > above.xp
+    }
+    let s = Model {}
+    start_fight(mut s)
+    go_deeper(mut s)
+    assert s.floor == 1u32
+    s.monster_hp = 0u32
+    go_deeper(mut s)
+    assert s.floor == 2u32
+    assert s.monster_hp == 20u32
+    s.monster_hp = 0u32
+    go_town(mut s)
+    start_fight(mut s)
+    assert s.floor == 1u32
+}
+
+test "tough skin unlocks from damage and blocks 2" {
+    let s = Model { damage_taken: 29u32 }
+    start_fight(mut s)
+    attack(mut s, false)
+    assert s.hero_hp == 17u32
+    assert has_tough_skin(s)
+    attack(mut s, false)
+    assert s.hero_hp == 16u32
+}
+
+test "power strike unlocks from wins and hits double once a fight" {
+    let s = Model { fights_won: 4u32 }
+    start_fight(mut s)
+    attack(mut s, true)
+    assert s.monster_hp == 12u32
+    attack(mut s, false)
+    attack(mut s, false)
+    attack(mut s, false)
+    assert has_power_strike(s)
+    start_fight(mut s)
+    attack(mut s, true)
+    assert s.monster_hp == 2u32
+    attack(mut s, true)
+    assert s.monster_hp == 2u32
+}
+
+test "quick feet unlocks from running and makes it safe" {
+    let s = Model { times_run: 2u32 }
+    start_fight(mut s)
+    run(mut s)
+    assert s.hero_hp == 17u32
+    assert has_quick_feet(s)
+    start_fight(mut s)
+    run(mut s)
+    assert s.hero_hp == 17u32
+}
+
+test "each action picks the matching hero move" {
+    let s = Model {}
+    assert foe_on_stage(s) == 0u32
+    start_fight(mut s)
+    assert s.anim == ANIM_WALK
+    assert foe_on_stage(s) == 1u32
+    attack(mut s, false)
+    assert s.anim == ANIM_ATTACK_HURT
+    attack(mut s, false)
+    assert s.anim_count == 3u32
+    attack(mut s, false)
+    assert s.anim == ANIM_ATTACK
+    assert foe_on_stage(s) == 0u32
+    start_fight(mut s)
+    run(mut s)
+    assert s.anim == ANIM_HURT_LEAVE
+    s.hero_hp = 1u32
+    start_fight(mut s)
+    attack(mut s, false)
+    assert s.anim == ANIM_ATTACK_DIE
+    s.hero_hp = 1u32
+    start_fight(mut s)
+    run(mut s)
+    assert s.anim == ANIM_DIE
+    s.hero_speed = 9u32
+    start_fight(mut s)
+    run(mut s)
+    assert s.anim == ANIM_LEAVE
+}
+
+test "a save round trips and a bad one is refused" {
+    let words: [u32; 13] = [0u32; 13]
+    let s = Model { hero_xp: 7u32, trip_xp: 5u32, floor: 3u32, monster_hp: 9u32, in_town: false, times_run: 3u32 }
+    assert write_save(s, mut words[0u64..13u64]) == 13u32
+    let loaded = Model {}
+    assert read_save(mut loaded, words[0u64..13u64])
+    assert loaded.hero_xp == 7u32
+    assert loaded.trip_xp == 5u32
+    assert loaded.floor == 3u32
+    assert loaded.monster_hp == 9u32
+    assert !loaded.in_town
+    assert has_quick_feet(loaded)
+    words[6] = 9u32
+    let fresh = Model {}
+    assert !read_save(mut fresh, words[0u64..13u64])
+    assert fresh.floor == 1u32
+}
+
+// plays a whole trip down to the boss with no healing
+priv fn beats_boss(level: u32, has_skills: bool) -> bool {
+    let s = Model { hero_level: level }
+    set_stats(mut s)
+    s.hero_hp = s.hero_max_hp
+    if has_skills {
+        s.damage_taken = TOUGH_SKIN_AT
+        s.fights_won = POWER_STRIKE_AT
+    }
+    start_fight(mut s)
+    while !s.in_town && !s.boss_beaten {
+        if s.monster_hp == 0u32 { go_deeper(mut s) }
+        attack(mut s, has_skills && !s.power_used)
+    }
+    s.boss_beaten
+}
+
+test "boss needs levels and skills lower how many" {
+    assert !beats_boss(5u32, true)
+    assert !beats_boss(8u32, false)
+    assert beats_boss(8u32, true)
+    assert beats_boss(10u32, false)
+}
+
+// core keeper cavern color palette
+priv fn col_bg() -> ui.Color { ui.Color.from_rgb(0x10191cu32, 1.0) }
+priv fn col_panel() -> ui.Color { ui.Color.from_rgb(0x1a2727u32, 1.0) }
+priv fn col_inset() -> ui.Color { ui.Color.from_rgb(0x121c1du32, 1.0) }
+priv fn col_stone_line() -> ui.Color { ui.Color.from_rgb(0x354c4au32, 1.0) }
+priv fn col_stone_border() -> ui.Color { ui.Color.from_rgb(0x2f4745u32, 1.0) }
+priv fn col_copper() -> ui.Color { ui.Color.from_rgb(0x7f6343u32, 1.0) }
+priv fn col_rivet() -> ui.Color { ui.Color.from_rgb(0xc99658u32, 1.0) }
+priv fn col_gold() -> ui.Color { ui.Color.from_rgb(0xf3c45du32, 1.0) }
+priv fn col_gold_light() -> ui.Color { ui.Color.from_rgb(0xf7dc96u32, 1.0) }
+priv fn col_gold_btn() -> ui.Color { ui.Color.from_rgb(0xeab551u32, 1.0) }
+priv fn col_gold_press() -> ui.Color { ui.Color.from_rgb(0xc9922eu32, 1.0) }
+priv fn col_text() -> ui.Color { ui.Color.from_rgb(0xe8e0cfu32, 1.0) }
+priv fn col_text_dark() -> ui.Color { ui.Color.from_rgb(0x16120bu32, 1.0) }
+priv fn col_hp() -> ui.Color { ui.Color.from_rgb(0x62d18cu32, 1.0) }
+priv fn col_hp_bg() -> ui.Color { ui.Color.from_rgb(0x11241cu32, 1.0) }
+priv fn col_hp_border() -> ui.Color { ui.Color.from_rgb(0x3c8c5eu32, 1.0) }
+priv fn col_btn_bg() -> ui.Color { ui.Color.from_rgb(0x223332u32, 1.0) }
+priv fn col_btn_hover() -> ui.Color { ui.Color.from_rgb(0x2b4241u32, 1.0) }
+priv fn col_btn_press() -> ui.Color { ui.Color.from_rgb(0x162222u32, 1.0) }
+priv fn col_btn_border() -> ui.Color { ui.Color.from_rgb(0x4d6a67u32, 1.0) }
+
+// renders left and right copper corner squares seated directly on the panel border corners
+priv fn rivet_row(mut v: ui.View<Msg>, row_key: str, rivet_style: ui.StyleId) {
+    v.row(row_key, ui.Box { justify: ui.Justify.SpaceBetween }, |mut v| {
+        v.rect("left", ui.Box { style: rivet_style, w: .Fixed { pt: 10.0 }, h: .Fixed { pt: 10.0 } })
+        v.rect("right", ui.Box { style: rivet_style, w: .Fixed { pt: 10.0 }, h: .Fixed { pt: 10.0 } })
+    })
+}
+
+// reusable sharp-corner cavern button with fixed width so glyphs never clip
+priv fn pixel_button(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    btn_width: f32,
+    is_primary: bool,
+    move msg: Msg,
+) {
+    let style = if is_primary {
+        v.style(ui.Style {
+            bg: .Some(col_gold_btn())
+            hover_bg: .Some(col_gold())
+            pressed_bg: .Some(col_gold_press())
+            border: .Some(col_gold_light())
+            hover_border: .Some(col_gold_light())
+            pressed_border: .Some(col_copper())
+            color: .Some(col_text_dark())
+            border_w: 2.0
+            corners: ui.CornerShape.Sharp
+            pad: ui.Insets.xy(10.0, 6.0)
+            font: ui.Font {
+                size_pt: 13.0
+                face: ui.FACE_BOLD
+                explicit_face: true
+                align: ui.TextAlign.Center
+            }
+            animate: true
+        })
+    } else {
+        v.style(ui.Style {
+            bg: .Some(col_btn_bg())
+            hover_bg: .Some(col_btn_hover())
+            pressed_bg: .Some(col_btn_press())
+            border: .Some(col_btn_border())
+            hover_border: .Some(col_gold_light())
+            pressed_border: .Some(col_copper())
+            color: .Some(col_text())
+            border_w: 2.0
+            corners: ui.CornerShape.Sharp
+            pad: ui.Insets.xy(10.0, 6.0)
+            font: ui.Font {
+                size_pt: 13.0
+                face: ui.FACE_BOLD
+                explicit_face: true
+                align: ui.TextAlign.Center
+            }
+            animate: true
+        })
+    }
+    v.button_box(key, label, .Fixed { pt: btn_width }, .Fixed { pt: 40.0 }, style, move msg)
+}
+
+// one stat: silkscreen label over a jetbrains mono value, jade when is_hp
+priv fn stat_tile(mut v: ui.View<Msg>, key: str, label: str, value: str, is_hp: bool) {
+    let tile_style = v.style(ui.Style {
+        bg: .Some(if is_hp { col_hp_bg() } else { col_inset() })
+        border: .Some(if is_hp { col_hp_border() } else { col_stone_border() })
+        border_w: 2.0
+        corners: ui.CornerShape.Sharp
+        pad: ui.Insets.xy(8.0, 10.0)
+    })
+    let label_style = v.style(ui.Style {
+        color: .Some(if is_hp { col_hp() } else { col_text() })
+        font: ui.Font {
+            size_pt: 13.0
+            face: ui.FACE_BOLD
+            explicit_face: true
+            align: ui.TextAlign.Center
+        }
+    })
+    let value_style = v.style(ui.Style {
+        color: .Some(if is_hp { col_hp() } else { col_text() })
+        font: ui.Font {
+            size_pt: 20.0
+            face: ui.FACE_MONO
+            explicit_face: true
+            align: ui.TextAlign.Center
+        }
+    })
+    v.col(key, ui.Box { style: tile_style, w: .Fill, gap: 4.0 }, |mut v| {
+        v.text_box("label", label, .Fill, .Fixed { pt: 20.0 }, label_style)
+        v.text_box("value", value, .Fill, .Fixed { pt: 28.0 }, value_style)
+    })
+}
+
+// place or monster name on the left, jade hp on the right when show_hp
+priv fn monster_box(mut v: ui.View<Msg>, name: str, hp: u32, show_hp: bool) {
+    let box_style = v.style(ui.Style {
+        bg: .Some(col_inset())
+        border: .Some(col_copper())
+        border_w: 2.0
+        corners: ui.CornerShape.Sharp
+        pad: ui.Insets.xy(14.0, 12.0)
+    })
+    let name_style = v.style(ui.Style {
+        color: .Some(col_gold())
+        font: ui.Font {
+            size_pt: 16.0
+            face: ui.FACE_BOLD
+            explicit_face: true
+            align: ui.TextAlign.Left
+        }
+    })
+    let hp_label_style = v.style(ui.Style {
+        color: .Some(col_hp())
+        font: ui.Font {
+            size_pt: 13.0
+            face: ui.FACE_BOLD
+            explicit_face: true
+            align: ui.TextAlign.Right
+        }
+    })
+    let hp_value_style = v.style(ui.Style {
+        color: .Some(col_hp())
+        font: ui.Font {
+            size_pt: 20.0
+            face: ui.FACE_MONO
+            explicit_face: true
+            align: ui.TextAlign.Right
+        }
+    })
+    v.row("monster_box", ui.Box { style: box_style, w: .Fill, gap: 8.0, align: ui.Align.Center }, |mut v| {
+        v.text_box("name", name, .Fill, .Fixed { pt: 28.0 }, name_style)
+        if show_hp {
+            v.text_box("hp_label", "HP", .Fixed { pt: 40.0 }, .Fixed { pt: 20.0 }, hp_label_style)
+            v.text_box("hp_value", "${hp}", .Fixed { pt: 56.0 }, .Fixed { pt: 28.0 }, hp_value_style)
+        }
+    })
+}
+
+/// Draws the Floor Zero single-screen cavern panel from `s`.
+pub fn draw(s: Model, mut v: ui.View<Msg>) {
+    let screen_style = v.style(ui.Style {
+        bg: .Some(col_bg())
+        pad: ui.Insets.all(24.0)
+    })
+
+    // 4pt outer inset lets the 10x10 corner rivets straddle the 2px border corners exactly
+    let panel_inset_style = v.style(ui.Style {
+        pad: ui.Insets.all(4.0)
+    })
+
+    let panel_style = v.style(ui.Style {
+        bg: .Some(col_panel())
+        border: .Some(col_copper())
+        border_w: 2.0
+        corners: ui.CornerShape.Sharp
+        pad: ui.Insets.all(28.0)
+        shadow_blur: 0.0
+        shadow_dy: 8.0
+        shadow_alpha: 0.55
+    })
+
+    let rivet_style = v.style(ui.Style {
+        bg: .Some(col_rivet())
+        border: .Some(col_bg())
+        border_w: 1.0
+        corners: ui.CornerShape.Sharp
+    })
+
+    let title_style = v.style(ui.Style {
+        color: .Some(col_gold())
+        font: ui.Font {
+            size_pt: 28.0
+            face: ui.FACE_BOLD
+            explicit_face: true
+            align: ui.TextAlign.Left
+        }
+    })
+
+    let divider_style = v.style(ui.Style {
+        bg: .Some(col_stone_line())
+    })
+
+    let message_box_style = v.style(ui.Style {
+        bg: .Some(col_inset())
+        border: .Some(col_stone_border())
+        border_w: 1.0
+        corners: ui.CornerShape.Sharp
+        pad: ui.Insets.xy(14.0, 12.0)
+    })
+
+    let message_text_style = v.style(ui.Style {
+        color: .Some(col_text())
+        font: ui.Font {
+            size_pt: 14.0
+            face: ui.FACE_MONO
+            explicit_face: true
+            align: ui.TextAlign.Left
+        }
+    })
+
+    let note_text_style = v.style(ui.Style {
+        color: .Some(col_gold())
+        font: ui.Font {
+            size_pt: 14.0
+            face: ui.FACE_MONO
+            explicit_face: true
+            align: ui.TextAlign.Left
+        }
+    })
+    let stage_box_style = v.style(ui.Style {
+        bg: .Some(col_inset())
+        border: .Some(col_stone_border())
+        border_w: 2.0
+        corners: ui.CornerShape.Sharp
+        pad: ui.Insets.all(2.0)
+    })
+    let monster = monster_on(s.floor)
+
+    v.col("screen", ui.Box {
+        style: screen_style
+        h: .Fill
+        align: ui.Align.Center
+        justify: ui.Justify.Center
+    }, |mut v| {
+        v.stack("panel_frame", ui.Box {
+            w: .Fixed { pt: 548.0 }
+            h: .Hug
+        }, |mut v| {
+            // layer 1: copper-bordered stone panel inset by 4pt
+            v.col("panel_inset", ui.Box {
+                style: panel_inset_style
+                w: .Fill
+            }, |mut v| {
+                v.col("panel", ui.Box {
+                    style: panel_style
+                    w: .Fill
+                    gap: 14.0
+                }, |mut v| {
+                    v.text_box("title", "Floor Zero", .Fill, .Fixed { pt: 38.0 }, title_style)
+                    v.rect("divider", ui.Box { style: divider_style, w: .Fill, h: .Fixed { pt: 2.0 } })
+                    v.col("message_box", ui.Box { style: message_box_style }, |mut v| {
+                        v.text_box(
+                            "message",
+                            s.message,
+                            .Fill,
+                            .Fixed { pt: 24.0 },
+                            message_text_style,
+                        )
+                        v.text_box("note", s.note, .Fill, .Fixed { pt: 24.0 }, note_text_style)
+                    })
+                    if s.in_town {
+                        monster_box(mut v, "Town", 0u32, false)
+                    } else {
+                        monster_box(mut v, "Floor ${s.floor}  ${monster.name}", s.monster_hp, true)
+                    }
+                    v.col("stage_box", ui.Box { style: stage_box_style, w: .Fill }, |mut v| {
+                        v.surface("stage", 1u32, .Fill, .Fixed { pt: 180.0 })
+                    })
+                    v.row("stats_row", ui.Box { gap: 10.0, w: .Fill }, |mut v| {
+                        stat_tile(mut v, "hp_tile", "HP", "${s.hero_hp}/${s.hero_max_hp}", true)
+                        stat_tile(mut v, "attack_tile", "Attack", "${s.hero_attack}", false)
+                        stat_tile(mut v, "defense_tile", "Defense", "${s.hero_defense}", false)
+                        stat_tile(mut v, "speed_tile", "Speed", "${s.hero_speed}", false)
+                    })
+                    v.row("xp_row", ui.Box { gap: 10.0, w: .Fill }, |mut v| {
+                        stat_tile(mut v, "level_tile", "Level", "${s.hero_level}", false)
+                        stat_tile(mut v, "xp_tile", "XP", "${s.hero_xp}/${xp_needed(s.hero_level)}", false)
+                        stat_tile(mut v, "trip_xp_tile", "Trip XP", "${s.trip_xp}", false)
+                    })
+                    v.row("skills_row", ui.Box { gap: 10.0, w: .Fill }, |mut v| {
+                        stat_tile(mut v, "tough_skin_tile", "Tough Skin",
+                            if has_tough_skin(s) { "-2 dmg" } else { "${s.damage_taken}/${TOUGH_SKIN_AT}" }, false)
+                        stat_tile(mut v, "power_strike_tile", "Power Strike",
+                            if has_power_strike(s) { "x2 hit" } else { "${s.fights_won}/${POWER_STRIKE_AT}" }, false)
+                        stat_tile(mut v, "quick_feet_tile", "Quick Feet",
+                            if has_quick_feet(s) { "safe run" } else { "${s.times_run}/${QUICK_FEET_AT}" }, false)
+                    })
+                    v.row("buttons", ui.Box { gap: 10.0, w: .Fill, justify: ui.Justify.End }, |mut v| {
+                        if s.in_town {
+                            pixel_button(mut v, "heal_btn", "Heal", 104.0, false, Msg.Heal)
+                            pixel_button(mut v, "enter_btn", "Enter Dungeon", 180.0, true, Msg.StartFight)
+                        } else if s.monster_hp == 0u32 {
+                            pixel_button(mut v, "town_btn", "Town", 104.0, false, Msg.GoTown)
+                            if s.floor < LAST_FLOOR {
+                                pixel_button(mut v, "deeper_btn", "Go Deeper", 150.0, false, Msg.GoDeeper)
+                                pixel_button(mut v, "next_btn", "Next Fight", 160.0, true, Msg.StartFight)
+                            }
+                        } else {
+                            pixel_button(mut v, "run_btn", "Run", 104.0, false, Msg.Run)
+                            if has_power_strike(s) && !s.power_used {
+                                pixel_button(mut v, "power_btn", "Power Strike", 170.0, false, Msg.PowerStrike)
+                            }
+                            pixel_button(mut v, "attack_btn", "Attack", 140.0, true, Msg.Attack)
+                        }
+                    })
+                })
+            })
+
+            // layer 2: 4 copper rivets centered directly on the outer border corners
+            v.col("rivet_overlay", ui.Box {
+                w: .Fill
+                h: .Fill
+                justify: ui.Justify.SpaceBetween
+            }, |mut v| {
+                rivet_row(mut v, "rivets_top", rivet_style)
+                rivet_row(mut v, "rivets_bottom", rivet_style)
+            })
+        })
+    })
+}
+
+/// Applies `change` to `s` and returns the command sink.
+pub fn on(mut s: Model, move change: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match change {
+        Msg.Attack => attack(mut s, false)
+        Msg.PowerStrike => attack(mut s, true)
+        Msg.GoDeeper => go_deeper(mut s)
+        Msg.StartFight => start_fight(mut s)
+        Msg.GoTown => go_town(mut s)
+        Msg.Heal => heal(mut s)
+        Msg.Run => run(mut s)
+    }
+    cmds
+}

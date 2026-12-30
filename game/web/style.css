@@ -1,0 +1,233 @@
+:root {
+  --color_bg: #10191c;
+  --color_panel: #1a2727;
+  --color_inset: #121c1d;
+  --color_copper: #7f6343;
+  --color_rivet: #c99658;
+  --color_gold: #f3c45d;
+  --color_text: #e8e0cf;
+  --color_muted: #b3aa98;
+  --color_hp: #62d18c;
+  --color_hp_border: #3c8c5e;
+  --color_error: #e86b5e;
+  --color_error_border: #7d322a;
+  --font_display: 'Silkscreen', ui-monospace, Menlo, monospace;
+  --font_body: 'JetBrains Mono', ui-monospace, Menlo, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow-x: hidden;
+  color-scheme: dark;
+  background: var(--color_bg);
+  color: var(--color_text);
+  font-family: var(--font_body);
+}
+
+#surface {
+  /* taller than small screens: the page scrolls instead of cutting off the buttons */
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: max(100svh, 820px);
+  overflow: hidden;
+  background: var(--color_bg);
+  user-select: none;
+  touch-action: pan-y;
+}
+
+#surface canvas,
+#access,
+#access-overlay,
+:is(#access, #access-overlay) button {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+:is(#access, #access-overlay) input {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: auto;
+  user-select: text;
+  touch-action: auto;
+  background: transparent;
+  border: 0;
+  padding: 0 10px;
+  font: 13px var(--font_body);
+  color: var(--color_text);
+  caret-color: var(--color_gold);
+  min-width: 0;
+  outline: none;
+}
+
+:is(#access, #access-overlay) button {
+  background: none;
+  padding: 0;
+  border: none;
+  color: transparent;
+}
+
+:is(#access, #access-overlay):not(.blood-focus) button:focus-visible,
+:is(#access, #access-overlay).no-shapes button:focus-visible {
+  outline: 2px solid var(--color_gold);
+  outline-offset: -2px;
+}
+
+@media (forced-colors: none) {
+  :is(#access, #access-overlay).blood-focus:not(.no-shapes) button:focus-visible {
+    outline: none;
+  }
+}
+
+:is(#access, #access-overlay).pointer-focus :is(input, button):focus {
+  outline: none;
+}
+
+/* matching core keeper cavern loading screen */
+.loader_screen {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background: var(--color_bg);
+  transition: opacity 180ms ease-out;
+}
+
+.loader_screen.is_done {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.loader_panel {
+  position: relative;
+  width: min(100%, 360px);
+  background: var(--color_panel);
+  border: 2px solid var(--color_copper);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 8px 0 rgba(8, 13, 15, 0.55);
+}
+
+.loader_rivet {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  background: var(--color_rivet);
+  border: 1px solid var(--color_bg);
+  pointer-events: none;
+}
+
+.rivet_tl { top: -5px; left: -5px; }
+.rivet_tr { top: -5px; right: -5px; }
+.rivet_bl { bottom: -5px; left: -5px; }
+.rivet_br { bottom: -5px; right: -5px; }
+
+.loader_title {
+  margin: 0;
+  font-family: var(--font_display);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--color_gold);
+}
+
+.loader_track {
+  width: 100%;
+  height: 12px;
+  background: var(--color_inset);
+  border: 1px solid var(--color_hp_border);
+  padding: 2px;
+  display: flex;
+  gap: 3px;
+}
+
+.loader_pip {
+  flex: 1;
+  height: 100%;
+  background: var(--color_hp);
+  opacity: 0.2;
+  animation: pip_pulse 900ms steps(2, end) infinite;
+}
+
+.loader_pip:nth-child(2) { animation-delay: 120ms; }
+.loader_pip:nth-child(3) { animation-delay: 240ms; }
+.loader_pip:nth-child(4) { animation-delay: 360ms; }
+.loader_pip:nth-child(5) { animation-delay: 480ms; }
+.loader_pip:nth-child(6) { animation-delay: 600ms; }
+
+@keyframes pip_pulse {
+  0%, 100% { opacity: 0.2; }
+  50% { opacity: 1; }
+}
+
+.loader_status {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--color_muted);
+}
+
+#error {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  margin: 0;
+  padding: 10px 14px;
+  background: var(--color_inset);
+  border: 1px solid var(--color_error_border);
+  color: var(--color_error);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  z-index: 10;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loader_screen {
+    transition: none;
+  }
+  .loader_pip {
+    animation: none;
+    opacity: 0.7;
+  }
+}
+
+/* hero and monster sprites, see stage.js */
+#stage {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+#stage .sprite {
+  position: absolute;
+  left: 24px;
+  image-rendering: pixelated;
+}
+
+#stage .sprite + .sprite {
+  left: auto;
+  right: 8px;
+}
+
+#stage[hidden],
+#stage .sprite[hidden] {
+  display: none;
+}

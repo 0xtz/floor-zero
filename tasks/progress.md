@@ -1,0 +1,21 @@
+
+## Steps (one at a time, "Check" = what I should see)
+- [x] 1. Hello world builds to wasm. Check: build has no errors
+- [x] 2. Page loads the wasm. Check: text from Blood shows in browser
+- [x] 3. One button. Check: click it, a number goes up
+- [x] 4. Hero stats on screen. Check: Level 0, HP, Attack, Defense, Speed
+- [x] 5. One monster appears. Check: I see its name and HP
+- [x] 6. Attack button. Check: monster HP goes down
+- [x] 7. Monster hits back. Check: my HP goes down
+- [x] 8. Win and lose. Check: fight ends, death sends me to town
+- [x] 9. XP on win. Check: XP goes up
+- [x] 10. Level up. Check: level and stats go up
+- [x] 11. Town and heal button. Check: HP is full again
+- [x] 12. Run button. Check: I escape the fight
+- [x] 13. Floors 1 to 5. Check: deeper monsters are stronger
+- [x] 14. First skill, Tough Skin. Check: unlocks and lowers damage
+- [x] 15. Power Strike. Check: unlocks and shows as a button
+- [x] 16. Quick Feet. Check: unlocks after running a few times
+- [x] 17. Floor 5 boss. Check: beating it shows "You win"
+- [x] 18. Save game. Check: refresh the page, hero is still there
+- [ ] 19. Pixel art. Check: hero moves (built), monsters fight back (built), backgrounds (to do)

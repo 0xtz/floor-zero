@@ -1,0 +1,1 @@
+Pixel art sprite sheet of one game monster: Deep Wraith (boss) Same style, palette and pixel size as the attached hero. Side view, facing left. Strict grid: 4 columns, 4 rows, equal square cells, same foot position. Row 1: idle. Row 2: attack. Row 3: getting hurt. Row 4: defeated. Flat solid magenta #ff00ff background. No text, grid lines, shadows or scenery.
