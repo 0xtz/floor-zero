@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "vite dev --port 8080",
     "build": "vite build",
-    "start": "vite preview --port 8080",
+    "start": "bun server.ts",
+    "test": "bun test server.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

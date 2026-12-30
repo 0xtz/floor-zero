@@ -31,6 +31,33 @@ cmd_serve() {
   exec bun run --cwd site dev
 }
 
+cmd_online() {
+  local online_port="${PORT:-8081}"
+  local image_name="${IMAGE_NAME:-floor-zero}"
+  local container_name="${CONTAINER_NAME:-floor-zero-online}"
+  local env_args=()
+
+  if [ -n "${ONLINE_ENV:-}" ]; then
+    if [ ! -f "${ONLINE_ENV}" ]; then
+      echo "error: ONLINE_ENV file not found: ${ONLINE_ENV}" >&2
+      exit 1
+    fi
+    env_args=(--env-file "${ONLINE_ENV}")
+  else
+    echo "note: ONLINE_ENV is not set; starting without env file (site/.env is not loaded)"
+  fi
+
+  docker build -t "${image_name}" .
+  docker rm -f "${container_name}" >/dev/null 2>&1 || true
+  exec docker run --rm \
+    --name "${container_name}" \
+    --add-host=host.docker.internal:host-gateway \
+    "${env_args[@]}" \
+    -e PORT=8080 \
+    -p "127.0.0.1:${online_port}:8080" \
+    "${image_name}"
+}
+
 case "${1:-all}" in
   art)
     cmd_art
@@ -41,12 +68,15 @@ case "${1:-all}" in
   serve | dev)
     cmd_serve
     ;;
+  online)
+    cmd_online
+    ;;
   all)
     cmd_build
     cmd_serve
     ;;
   *)
-    echo "usage: ./run.sh [all | art | build | serve | dev]"
+    echo "usage: ./run.sh [all | art | build | serve | dev | online]"
     exit 1
     ;;
 esac
