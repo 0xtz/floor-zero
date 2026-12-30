@@ -178,10 +178,15 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
     saveSlot.write(text)
     cloudSync.onSave(words)
   }
+  const LOOK_IDS = Object.keys(AVATARS)
+  // only for testing: ?helper=moss_scout gives me one. 015 removes it. before the hero is loaded, so he comes in with him
+  const helperLook = new URLSearchParams(location.search).get('helper')
+  if (helperLook !== null && !(LOOK_IDS.includes(helperLook) && guard(() => e.read_surface_helper(handle, LOOK_IDS.indexOf(helperLook))))) {
+    console.warn('helper: nobody is called', helperLook)
+  }
   loadGame()
 
   // the settings window is drawn by blood, the volumes live in audio.js and the hero in the account
-  const LOOK_IDS = Object.keys(AVATARS)
   const LOOK_IDLE = 0, LOOK_SAVING = 1, LOOK_SAVED = 2, LOOK_FAILED = 3
   let lookId = LOOK_IDS[0]
   let lookState = LOOK_IDLE
@@ -247,8 +252,8 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
     return decoder.decode(new Uint8Array(e.memory.buffer, savePtr, n)).split(' ')
   }
   // dungeon calls, see map.js
-  // 25 + 16 monsters * 7 + 13 props * 5 = 202, which leaves room for 103 stones * 3
-  const TICK_CAP = 512
+  // 25 + 8 monsters * 7 + 60 stones * 3 + 4 fighters * 13 props * 5 + 3 helpers * 8 = 545
+  const TICK_CAP = 1024
   let tickPtr = 0
   const map_game = {
     room() {
@@ -260,6 +265,7 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
       return { cols: rows[0].length, tiles: rows.join('') }
     },
     hero: () => cloudSync.getAvatarId(),
+    look: i => LOOK_IDS[i],
     monsters: () => readArt().slice(2, 4),
     map: () => readArt()[4],
     tick(dx, dy, held, ms) {

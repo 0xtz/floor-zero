@@ -94,6 +94,7 @@ const PROPS = ['is_bomb', 'is_explosion', 'is_bolt', 'is_chest', 'is_chest is_op
 const SHOT = 5
 const HEAL = 8
 const PROP_SIZE = 5
+const HELPER_SIZE = 8 // numbers of each helper, behind the props
 const FLASH_MS = 450
 const GUARD_ENDS_MS = 400
 const TRAIL_MS = 220
@@ -149,8 +150,15 @@ const heal_spot = make(world, 'map_heal')
 const guild_spot = make(world, 'map_guild')
 const prompt = make(world, 'map_prompt')
 prompt.innerHTML = '<b>X</b>Open'
-const shadow = make(world, 'map_shadow')
-const hero = make(world, 'map_hero')
+// one who is drawn with the hero pictures. his two colors are set on `root`, for all that is inside
+const make_person = root => ({
+  root, shadow: make(root, 'map_shadow'), el: make(root, 'map_hero'),
+  // `sheet` is his walk. `action_sheet` is attack, hurt and fall, the _1 sheet: without one he keeps the walk sheet
+  name: '', sheet: null, action_sheet: null, painted: null, x: 0, y: 0, walked_px: 0, is_walking: false,
+})
+// the whole map has my colors, so the skills and shots in it are mine. each helper has a root with his own
+const me = make_person(world)
+const helpers = []
 const slash = make(world, 'map_slash')
 // what a skill does to the hero as long as it lasts, see draw_skills
 const guard = make(world, 'map_guard')
@@ -171,18 +179,10 @@ let clock = 0
 let foes = []
 const stones = []
 const props = []
-let hero_name = ''
-let sheet = null
-// attack, hurt and fall, the _1 sheet. a hero without one keeps the walk sheet
-let action_sheet = null
-let painted = null
 let game = null
 let size = null
 let frame = 0
 let last_ms = 0
-let walked_px = 0
-let last_x = 0
-let last_y = 0
 let hidden_at = -Infinity
 // where the last dash began, and the clock when it was last seen going on
 let dash_from = null
@@ -239,17 +239,75 @@ function build_room({ cols, tiles }, name) {
   el.style.zIndex = foot + tile * (tiles.lastIndexOf('f') - fire >= cols)
 }
 
-function build(name) {
-  hero_name = name
-  painted = null
-  world.append(stairs, heal_spot, guild_spot, prompt, shadow, trail, rage, hero, slash, guard)
+function dress(person, name) {
+  person.name = name
+  person.painted = null
   const [color, light] = HERO_COLORS[name] ?? HERO_COLORS.explorer
-  world.style.setProperty('--hero', color)
-  world.style.setProperty('--hero_light', light)
-  sheet = find_sheet('heroes_map', hero_name)
-  action_sheet = catalog.heroes_map[`${hero_name}_1`]
-  preload(sheet.file)
-  if (action_sheet) preload(action_sheet.file)
+  person.root.style.setProperty('--hero', color)
+  person.root.style.setProperty('--hero_light', light)
+  person.sheet = find_sheet('heroes_map', name)
+  person.action_sheet = catalog.heroes_map[`${name}_1`]
+  preload(person.sheet.file)
+  if (person.action_sheet) preload(person.action_sheet.file)
+}
+
+function build(name) {
+  world.append(stairs, heal_spot, guild_spot, prompt, me.shadow, trail, rage, me.el, slash, guard)
+  dress(me, name)
+}
+
+// against a wall he stands still. a helper who appears somewhere else did not walk there
+function move_person(person, x, y, wants_to_walk) {
+  const moved = Math.hypot(x - person.x, y - person.y)
+  person.is_walking = wants_to_walk && moved > 0
+  person.walked_px = person.is_walking ? person.walked_px + moved : 0
+  person.x = x
+  person.y = y
+}
+
+function draw_person(person, { facing, height = 0, swing_ms = SWING_MS, safe_ms = 0, fall_ms = 0, dash = 0 }) {
+  const { shadow, el, sheet, action_sheet, is_walking, walked_px } = person
+  if (!sheet) return
+  // whole pixels like the camera, or he trembles while it follows him
+  const x = Math.round(person.x)
+  const y = Math.round(person.y)
+  shadow.style.transform = `translate(${x}px, ${y}px) scale(${0.68 * (1 - height / 120)})`
+  const scale = HERO_PX / (HERO_TALL[person.name] ?? 47)
+  const cell = sheet.cell * scale
+  // start on a step, so a short tap already moves the legs
+  let pose = is_walking || height > 0 ? (Math.floor(walked_px / WALK_POSE_PX) + 1) % 4 : 0
+  let row = ROW[facing]
+  const is_hurt = safe_ms > 400 && fall_ms === 0
+  const is_acting = action_sheet && (fall_ms > 0 || is_hurt || dash > 0 || swing_ms < SWING_MS)
+  if (is_acting) {
+    if (fall_ms > 0) { row = 3; pose = 1 + Math.min(2, Math.floor(fall_ms / FALL_MS * 3)) }
+    else if (is_hurt) { row = 3; pose = 0 }
+    // the sword stays stretched out while he rushes
+    else if (dash > 0) pose = 2
+    else pose = Math.floor(swing_ms / SWING_MS * 4)
+  }
+  const shown = is_acting ? action_sheet : sheet
+  // both sheets fill the same box on screen, even if their pixels differ in size
+  if (person.painted !== shown) { person.painted = shown; paint(el, { file: shown.file, cell: sheet.cell }, scale) }
+  el.style.backgroundPosition = `${-pose * cell}px ${-row * cell}px`
+  el.style.transform = `translate(${x - cell / 2}px, ${y - shown.feet / shown.cell * cell - height}px) scaleX(${facing === LEFT ? -1 : 1})`
+  el.style.zIndex = y
+  el.classList.toggle('is_hurt', is_hurt)
+  el.classList.toggle('is_safe', safe_ms > 0 && fall_ms === 0)
+}
+
+// hp and the time of what he does are not shown before 013
+function draw_helper(i, [x, y, facing, look, swing_ms, , is_walking]) {
+  helpers[i] ??= (() => {
+    const root = make(null, 'map_helper')
+    // before me: where we stand on one line, I am on top
+    me.shadow.before(root)
+    return { ...make_person(root), x, y }
+  })()
+  const name = game.look(look)
+  if (helpers[i].name !== name) dress(helpers[i], name)
+  move_person(helpers[i], x, y, is_walking === 1)
+  draw_person(helpers[i], { facing, swing_ms })
 }
 
 // centers the room when it fits on screen, otherwise follows the hero within room edges
@@ -301,7 +359,7 @@ function draw_foe(i, now, [kind, x, y, way, state, state_ms, hp]) {
   el.style.clipPath = sunk > 0 ? `inset(0 0 ${cell - feet + sunk}px)` : ''
   el.style.opacity = is_still ? leap : 1
   // a big monster standing on the hero would hide him, so up close he is drawn on top
-  el.style.zIndex = Math.round(y > last_y - 1 && y < last_y + 30 ? last_y - 1 : y)
+  el.style.zIndex = Math.round(y > me.y - 1 && y < me.y + 30 ? me.y - 1 : y)
   el.classList.toggle('is_hurt', is_hurt)
   el.classList.toggle('is_winding', step === WINDUP)
   el.classList.toggle('is_chilled', is_chilled)
@@ -337,7 +395,7 @@ function draw_skills(now, x, y, height, guard_ms, rage_ms, dash) {
   rage.style.zIndex = y - 1
   if (dash > 0) {
     // seen first after one step, so it starts where he stood a frame ago
-    dash_from ??= [last_x, last_y]
+    dash_from ??= [me.x, me.y]
     dash_seen = now
     const [from_x, from_y] = dash_from
     trail.style.width = `${Math.hypot(x - from_x, y - from_y)}px`
@@ -368,8 +426,8 @@ function draw_prop(i, [kind, x, y, value, more]) {
   el.style.opacity = 1 - flash ** 3
   if (kind === HEAL) {
     // it stays with him
-    el.style.transform = `translate(${Math.round(last_x)}px, ${Math.round(last_y) - (is_still ? 10 : flash * 30)}px)`
-    el.style.zIndex = Math.round(last_y) + 1
+    el.style.transform = `translate(${Math.round(me.x)}px, ${Math.round(me.y) - (is_still ? 10 : flash * 30)}px)`
+    el.style.zIndex = Math.round(me.y) + 1
     return
   }
   // these two lie on the floor, under everyone
@@ -382,22 +440,16 @@ function draw_prop(i, [kind, x, y, value, more]) {
 function draw(now, state, wants_to_walk) {
   const [exact_x, exact_y, facing, height, swing_ms, is_power, safe_ms, stairs_x, stairs_y, stairs_state, next_floor, power_part, count, fall_ms, heal_x, heal_y, ui_rev, guild_x, guild_y, stone_count, prop_count, next_scene, guard_ms, rage_ms, dash] = state
   scene = next_scene
-  const moved = Math.hypot(exact_x - last_x, exact_y - last_y)
-  // against a wall he stands still
-  const is_walking = wants_to_walk && moved > 0
-  const old_walked_px = walked_px
-  walked_px = is_walking ? walked_px + moved : 0
-  if (is_walking && height === 0 && Math.ceil(walked_px / STEP_PX) > Math.ceil(old_walked_px / STEP_PX)) play('step')
-  // before last_x changes: a dash begins there
+  // before me.x changes: a dash begins there
   draw_skills(now, Math.round(exact_x), Math.round(exact_y), height, guard_ms, rage_ms, dash)
-  last_x = exact_x
-  last_y = exact_y
-  // whole pixels like the camera, or he trembles while it follows him
+  const old_walked_px = me.walked_px
+  move_person(me, exact_x, exact_y, wants_to_walk)
+  if (me.is_walking && height === 0 && Math.ceil(me.walked_px / STEP_PX) > Math.ceil(old_walked_px / STEP_PX)) play('step')
   const x = Math.round(exact_x)
   const y = Math.round(exact_y)
   if (next_floor !== floor) {
     floor = next_floor
-    painted = null
+    me.painted = null
     trail.hidden = true
     dash_seen = -Infinity
     const room_name = floor === 0 ? 'town' : game.map()
@@ -415,8 +467,6 @@ function draw(now, state, wants_to_walk) {
   const cam_y = camera(y, box.clientHeight / zoom, size.height)
   world.style.transformOrigin = '0 0'
   world.style.transform = `scale(${zoom}) translate(${-cam_x}px, ${-cam_y}px)`
-  const hero_scale = HERO_PX / (HERO_TALL[hero_name] ?? 47)
-  shadow.style.transform = `translate(${x}px, ${y}px) scale(${0.68 * (1 - height / 120)})`
   stairs.hidden = stairs_state === 0
   stairs.classList.toggle('is_open', stairs_state === 2)
   stairs.classList.toggle('is_gate', stairs_state === 3)
@@ -434,7 +484,7 @@ function draw(now, state, wants_to_walk) {
   power.classList.toggle('is_ready', power_part === 1)
 
   // the action sheet shows the sword itself, only the all around power ring is still needed
-  slash.hidden = swing_ms >= SWING_SHOWN_MS || fall_ms > 0 || (action_sheet && !is_power)
+  slash.hidden = swing_ms >= SWING_SHOWN_MS || fall_ms > 0 || (me.action_sheet && !is_power)
   slash.classList.toggle('is_power', is_power === 1)
   slash.style.opacity = 1 - swing_ms / SWING_SHOWN_MS / 2
   slash.style.zIndex = Math.round(y) + 1
@@ -474,28 +524,11 @@ function draw(now, state, wants_to_walk) {
   for (const name of find_sounds(heard, next_heard)) play(name)
   heard = next_heard
 
-  if (!sheet) return
-  const cell = sheet.cell * hero_scale
-  // start on a step, so a short tap already moves the legs
-  let pose = is_walking || height > 0 ? (Math.floor(walked_px / WALK_POSE_PX) + 1) % 4 : 0
-  let row = ROW[facing]
-  const is_hurt = safe_ms > 400 && fall_ms === 0
-  const is_acting = action_sheet && (fall_ms > 0 || is_hurt || dash > 0 || swing_ms < SWING_MS)
-  if (is_acting) {
-    if (fall_ms > 0) { row = 3; pose = 1 + Math.min(2, Math.floor(fall_ms / FALL_MS * 3)) }
-    else if (is_hurt) { row = 3; pose = 0 }
-    // the sword stays stretched out while he rushes
-    else if (dash > 0) pose = 2
-    else pose = Math.floor(swing_ms / SWING_MS * 4)
-  }
-  const shown = is_acting ? action_sheet : sheet
-  // both sheets fill the same box on screen, even if their pixels differ in size
-  if (painted !== shown) { painted = shown; paint(hero, { file: shown.file, cell: sheet.cell }, hero_scale) }
-  hero.style.backgroundPosition = `${-pose * cell}px ${-row * cell}px`
-  hero.style.transform = `translate(${x - cell / 2}px, ${y - shown.feet / shown.cell * cell - height}px) scaleX(${facing === LEFT ? -1 : 1})`
-  hero.style.zIndex = Math.round(y)
-  hero.classList.toggle('is_hurt', is_hurt)
-  hero.classList.toggle('is_safe', safe_ms > 0 && fall_ms === 0)
+  const helpers_at = props_at + prop_count * PROP_SIZE
+  const helper_count = (state.length - helpers_at) / HELPER_SIZE
+  for (let i = 0; i < helper_count; i++) draw_helper(i, state.slice(helpers_at + i * HELPER_SIZE, helpers_at + (i + 1) * HELPER_SIZE))
+  for (const { root } of helpers.splice(helper_count)) root.remove()
+  draw_person(me, { facing, height, swing_ms, safe_ms, fall_ms, dash })
 }
 
 const error_dialog = document.getElementById('error')
@@ -508,7 +541,7 @@ function tick(now) {
   // nobody should die while the player is in another window
   const is_away = !document.hasFocus() || is_menu_open()
   // the account may answer after the first frames
-  if (game.hero() !== hero_name) build(game.hero())
+  if (game.hero() !== me.name) build(game.hero())
   const ms = is_away ? 0 : Math.max(0, Math.round(now - last_ms))
   last_ms = now
   let dx = 0
@@ -589,7 +622,7 @@ box.addEventListener('pointerdown', e => {
   else if (e.target === prompt || e.target.parentElement === prompt || e.target === guild_spot) tapped |= USE
 })
 
-// next_game = { room(), hero(), monsters(), map(), tick(dx, dy, actions, ms), sync() }, the calls into blood
+// next_game = { room(), hero(), look(i), monsters(), map(), tick(dx, dy, actions, ms), sync() }, the calls into blood
 export function update_map(slot, next_game) {
   if (!slot?.visible) {
     if (!box.hidden) hidden_at = performance.now()
