@@ -141,13 +141,19 @@ The steps that are built are in `tasks/progress.md`, ticked when confirmed.
 - `sight` is how far monsters see that fighter, so a lantern works for the one who carries it.
 
 ### Helpers
-- `/game/?helper=moss_scout` gives me one, for testing (`read_surface_helper`, any name in `LOOKS`). He is a `Fighter` with `is_helper`, is not saved, and walks only (`move_helpers`).
-- Monsters ignore him: `nearest_seen` skips him, and `spawn` does not stay away from him. He never uses `roll`. So a fight with him is number for number the fight without him, and `helper.test.mjs` checks that.
+- `/game/?helper=iron_delver,moss_scout&helper_level=3` gives me up to 3, for testing (`read_surface_helper`, any names in `LOOKS`, level 0 without the second part). A helper is a `Fighter` with `is_helper` and is not saved.
+- `role` in `LOOKS` says what he does, `ROLES` in `content.blood` has the numbers. His own `hp`, `attack`, `defense` and `speed` are in `Fighter` (`add_helper`), mine are in `Model`. A look without a role (`NO_ROLE`) only follows: monsters ignore him, he never uses `roll`, and the fight is number for number the one without him. `helper.test.mjs` checks that.
+- They follow my lead: `lead` sets `lead_ms` to 6 seconds when a hit of a hero lands (all damage goes through `hurt`, and a CHILL that reaches a monster counts too). `helper_acts` attacks only as long as it runs, a rush ends with it.
+- Each goes for the monster nearest to himself, within `LEAD_REACH` of me (`find_prey`). When his feet cannot go there in a straight line he follows me instead, so walls are only a matter for `follow`.
+- `is_ignored` is who monsters do not see: a helper who lies there (`is_down`) or has no role. `find_shield` comes before everything else in `nearest_seen` and `find_target`. `spawn` stays away from heroes only: a helper near the stone circle must not keep the boss away.
+- A fallen helper keeps his place in `fighters`. `enter_floor` lets him stand up, `end_hunt` (home, death, a loaded save) makes all of them whole again.
+- `reward` takes my kills and theirs apart, only mine count for `fights_won`. Two kills in one moment must come in one call, or a cleared floor can be missed.
 - `follow`: his place is behind me (`helper_place`). He goes there with `chase`, the same wall following monsters use. When his feet cannot go there in a straight line (`can_walk_to`) he goes to where he could last walk to me instead. `sees` is not enough for this: he would get caught at corners.
 - More than `FOLLOW_LOST` away, or `FOLLOW_STUCK_MS` in which his own steps brought him no closer: he appears at his place. My steps do not count, or running away from him would look like being stuck.
-- After the props `read_surface_tick` writes `HELPER_SIZE` (8) numbers for each helper: x, y, facing, look, swing time, HP part, 1 when he walks, time of what he does. Their count is not written, they are what is left at the end. None in town.
-- In `map.js` I am `me` and each helper is in `helpers`, all made by `make_person`. Each has a `root` with his own `--hero` colors. Mine is the whole map, so shots and flashes have my colors.
-- `node game/web/helper.test.mjs` walks 200 times 60 seconds on each floor in the real game (about 12 seconds). `--where` lists where he had to appear. Run it after a change to `chase`, `follow` or a room.
+- After the props `read_surface_tick` writes `HELPER_SIZE` (8) numbers for each helper: x, y, facing, look, swing time, HP part, what he does, its time. What he does is a sum: 1 walks, 2 guard, 4 dash, 8 lies there, 16 just hit. Their count is not written, they are what is left at the end. None in town.
+- In `map.js` I am `me` and each helper is in `helpers`, all made by `make_person`. Each has a `root` with his own `--hero` colors, and his own guard, rage and trail. Mine is the whole map, so shots and flashes have my colors: a prop does not say whose it is.
+- Their faces (`.map_faces`) are HTML in the map, under my bars. They have no z-index, so every window lies on top of them.
+- `node game/web/helper.test.mjs` walks 200 times 60 seconds on each floor in the real game with 1 to 3 helpers (about 20 seconds). `--where` lists where one had to appear. Run it after a change to `chase`, `follow`, `helper_acts` or a room.
 
 ### Hero skills
 - `SKILLS` in `game/content.blood`, next to `LOOKS`: two for each hero, `V` from level 0 and `Z` from `SECOND_SKILL_LEVEL` (4). Seven kinds (DASH, RING, SHOT, GUARD, HEAL, RAGE, CHILL), all started by `cast` in `dungeon.blood`; no code is about a single hero. The hero picker shows them too; the site has its own copy of names and kinds, `HERO_SKILLS` in `site/src/lib/avatars.ts`, checked by `account.test.mjs`. `use_skill` in `floor_zero_ui.blood` decides whether one may start.
