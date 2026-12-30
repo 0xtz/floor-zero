@@ -180,6 +180,12 @@ export const GEAR_ITEMS: readonly GearItem[] = [
     effect: '+12 Attack',
     icon: make_icon(SHOP_0, 3, 0),
   },
+  {
+    name: 'Fang Blade',
+    price: 150,
+    effect: '+14 Attack, also costs one rare fang',
+    icon: make_icon(SHOP_0, 3, 0),
+  },
 ] as const
 
 export const LOOP_STEPS: readonly LoopStep[] = [
