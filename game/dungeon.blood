@@ -200,11 +200,12 @@ pub struct Kills {
     name: str = ""
 }
 
-// stones picked up in one moment. count and value include crystals and rare fangs
+// stones picked up in one moment. count includes crystals and rare fangs, value only crystals
 pub struct Found {
     count: u32 = 0u32
     value: u32 = 0u32
     crystals: u32 = 0u32
+    fangs: u32 = 0u32
     fang_name: str = ""
     fang_value: u32 = 0u32
 }
@@ -581,10 +582,9 @@ fn pick_up_stones(mut d: Dungeon, floor: u32) -> Found {
         found.count += 1u32
         if stone.is_fang {
             let monster = monster_of(floor, stone.kind)
-            let worth = monster.stone_value * FANG_WORTH
+            found.fangs += 1u32
             found.fang_name = monster.name
-            found.fang_value = worth
-            found.value += worth
+            found.fang_value += monster.stone_value * FANG_WORTH
         } else if stone.is_crystal {
             found.crystals += 1u32
             found.value += SHOP[CRYSTAL].amount

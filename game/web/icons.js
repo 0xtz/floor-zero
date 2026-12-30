@@ -7,6 +7,8 @@ const COLUMNS = 4
 // shop.jpg, shop_1.jpg, then shop_2.jpg, row by row. an item without a picture stays empty
 const pictures = Object.values(catalog.items ?? {}).flatMap(({ file, rows }) =>
   Array.from({ length: COLUMNS * rows }, (_, i) => ({ file, rows, col: i % COLUMNS, row: Math.floor(i / COLUMNS) })))
+// the Fang Blade has no picture of its own, it borrows the one of the Magic Sword
+pictures[20] = pictures[3]
 // the first cell of the walking sheet, he looks at the player
 const FIRST_LOOK_SLOT = 200
 const FIRST_BIG_LOOK_SLOT = 300
