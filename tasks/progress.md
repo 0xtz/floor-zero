@@ -12,40 +12,46 @@ special items, X and C keys).
 - [x] 32e. Walking and doors. Check: the legs move when I walk, each new floor starts in the south door, and leaving puts me at the town gate
 - [x] 32f. Deeper floors spawn faster. Check: floor 4 fills up about twice as fast as floor 1, and after killing everybody the next monster comes right away
 - [x] 32g. Stones by monster. Check: each monster drops its own stone, a slime on floor 2 gives 1 gold and a rat 2, and the boss drops one big red stone worth 50
-- [ ] 33. Status update in town. Check: XP waits until I am home, then a sheet opens by itself and shows my new level, what grew in green, and new skills. Without a new level or skill it stays closed
-- [ ] 33b. Profile in the corner. Check: my hero's face is in the top right corner and opens a menu with hero sheet, change hero, full screen, home page and log out, and the game waits meanwhile
+- [x] 33. Status update in town. Check: XP waits until I am home, then a sheet opens by itself and shows my new level, what grew in green, and new skills. Without a new level or skill it stays closed
+- [x] 33b. Profile in the corner. Check: my hero's face is in the top right corner and opens a menu with hero sheet, change hero, full screen, home page and log out, and the game waits meanwhile
 - [x] 33c. Better settings page. Check: /settings shows my hero big with level, floors and gold, and I can change hero, name and sound, and a new name shows on the Guild board
-- [ ] 33d. Hero descriptions on the settings page. Check: picking a hero shows its name and a short description. Skills of each hero come later
-- [ ] 33e. Save hero button and a wider settings page. Check: picking a hero only shows it, Save hero keeps it after a reload
-- [ ] 33f. Items on the hero sheet. Check: I opens the sheet, and under my gear I see each potion, bomb, key and tool with its number and key
+- [x] 33d. Hero descriptions on the settings page. Check: picking a hero shows its name and a short description. Skills of each hero come later
+- [x] 33e. Save hero button and a wider settings page. Check: picking a hero only shows it, Save hero keeps it after a reload
+- [x] 33f. Items on the hero sheet. Check: I opens the sheet, and under my gear I see each potion, bomb, key and tool with its number and key
 - [x] 33g. Settings window in the game. Check: O or the corner menu opens it, full screen stays, all heroes are shown, a click shows one big, Save hero keeps it, and sound, music and mute work
-- [ ] 33h. Bigger settings window with tabs. Check: the hero is big on the left, Hero, Game and Account tabs work, Log out is under Account, and it fits a phone
+- [x] 33h. Bigger settings window with tabs. Check: the hero is big on the left, Hero, Game and Account tabs work, Log out is under Account, and it fits a phone
 
 ## Next, details in tasks/ideas.md
-- [ ] 34. Rare drops. Built, check: about 1 kill in 60 drops a glowing gold fang worth 20 of that monster's stones
-- [ ] 35. Mini boss, now on floor 5. Built, check: the Horn Brute waits there alone, and the Deep Wraith on floor 10
-- [ ] 36. Safe floor, now floor 6. Built, check: no monsters, the stairs are open, and the camp fire heals me to full
-- [ ] 37. A different room for each floor. Built, check: each floor has its own stones and light, and monsters still find me around them
-- [ ] 37b. Fang Blade. Built, check: Sell All keeps my fangs, and at the Guild I can sell a fang or pay 150 gold and 1 fang for the Fang Blade (+14 Attack)
-- [ ] 37c. New skill after a reload. Built, check: unlock a skill in the dungeon, reload, go home, and the sheet shows it as new
-- [ ] 37d. Hero sheet in a short window. Built, check: the list scrolls and Close stays visible
-- [ ] 37e. Hero skills, `006-hero-skills`. Built, check: V uses my hero's own skill, it fills up before I can use it again, Z comes at level 4, and another hero has other skills
-- [ ] 37f. Skills in the hero picker. Built, check: a click on a hero in Settings (game and home page) shows both skills of that hero
+- [x] 34. Rare drops. Built, check: about 1 kill in 60 drops a glowing gold fang worth 20 of that monster's stones
+- [x] 35. Mini boss, now on floor 5. Built, check: the Horn Brute waits there alone, and the Deep Wraith on floor 10
+- [x] 36. Safe floor, now floor 6. Built, check: no monsters, the stairs are open, and the camp fire heals me to full
+- [x] 37. A different room for each floor. Built, check: each floor has its own stones and light, and monsters still find me around them
+- [x] 37b. Fang Blade. Built, check: Sell All keeps my fangs, and at the Guild I can sell a fang or pay 150 gold and 1 fang for the Fang Blade (+14 Attack)
+- [x] 37c. New skill after a reload. Built, check: unlock a skill in the dungeon, reload, go home, and the sheet shows it as new
+- [x] 37d. Hero sheet in a short window. Built, check: the list scrolls and Close stays visible
+- [x] 37e. Hero skills, `006-hero-skills`. Built, check: V uses my hero's own skill, it fills up before I can use it again, Z comes at level 4, and another hero has other skills
+- [x] 37f. Skills in the hero picker. Built, check: a click on a hero in Settings (game and home page) shows both skills of that hero
 - [ ] 38. (needs new paintings, and the audit decision was one town for now) Fire town and Ember Forge, then the other towns in docs/art_style.md
 - [ ] Later: login and saves online. Only then a web app framework (TanStack Start) and a database
 
 ## Online, helpers and party (order and decisions in tasks/plan-007-025.md)
-- [~] `007-safe-updates` - No update can cost anybody their hero
+- [x] `007-safe-updates` - No update can cost anybody their hero
   - Owner: `Claude Opus 5.6, medium`
   - Depends on: none
   - Update: Merged. The table `hero_save_history` is in the Neon database since 2026-12-30, heroes and accounts unchanged
   - Validation: Save tests, type check, 91 Blood tests, and together with 008 on a throwaway database: history, 20 rows, 20 saves at once, a missing table
-  - Blocker: none, waits for the user's test
-- [~] `008-one-server` - One container for site, game and saves
+  - Blocker: none, confirmed 2026-12-30
+- [x] `008-one-server` - One container for site, game and saves
   - Owner: `Antigravity / Gemini Neon, medium`
   - Depends on: none
-  - Update: Built and merged, waits for the user's test
+  - Update: Built, merged and confirmed by the user
   - Validation: Type check, 8 server tests, container run and bad paths checked again by the parent. Login and saving tried by the worker on a throwaway database
+- [~] `011-many-fighters` - The dungeon can hold 4 fighters, nothing looks different
+  - Owner: `Claude Opus 5.6, medium`
+  - Depends on: boxes 33 to 37f
+- [~] `017-two-browsers-walk` - Two browsers see each other walk on a test page
+  - Owner: `Antigravity / Gemini Neon, medium`
+  - Depends on: `008`
 - [!] `009-go-online`, `010-backup-and-undo` - Wait: Railway and the domain come later
 
 ## Audit work, 2026-12-30 (task files in tasks/)
