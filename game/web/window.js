@@ -186,7 +186,7 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
   let inParty = false
   function saveGame() {
     // while in a party the server owns the hero and saves on each floor and trip end
-    if (inParty) return
+    if (inParty || cloudSync.isInParty()) return
     const words = readCurrentWords()
     if (!words) return
     const text = JSON.stringify(words)
@@ -290,6 +290,14 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
       inParty = true
       cloudSync.pauseSaves()
     },
+    on_rejoin_start: () => {
+      inParty = true
+      cloudSync.pauseSaves()
+    },
+    on_other_tab: () => {
+      inParty = true
+      cloudSync.pauseSaves()
+    },
     // until the hero of the account is here nothing moves and nothing is saved: what the game shows is the server's trip
     on_end: async () => {
       if (await cloudSync.reloadFromAccount()) inParty = false
@@ -335,7 +343,7 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
       }
       tickPtr ||= guard(() => alloc(TICK_CAP * 4))
       ;[dx, dy] = party.at_gate(dx, dy, ms)
-      const wait = cloudSync.isWaiting() || party.is_open() || inParty
+      const wait = cloudSync.isWaiting() || cloudSync.isInParty() || party.is_open() || inParty
       const n = guard(() => e.read_surface_tick(
         handle,
         wait ? 0 : dx,

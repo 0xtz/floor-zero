@@ -8,7 +8,7 @@ const STEP_MS = 50
 const STEPS = 36000
 const KEY = { swing: 1, power: 2, v: 32768, z: 65536 }
 // see write_party in party.blood
-const PARTY_HEADER = 61, PLACES_AT = 39, TICK_HEADER = 25, FOE = 7
+const PARTY_HEADER = 62, PLACES_AT = 39, TICK_HEADER = 25, FOE = 7
 const OUT_WORDS = 1200, TEXT_BYTES = 1024
 
 const module = new WebAssembly.Module(readFileSync(new URL('./surface.wasm', import.meta.url)))
@@ -49,6 +49,7 @@ function open_party(seed, levels) {
   for (const handle of [0n, 1n, 2n ** 64n - 1n, e.open_surface(1280, 720, 1)]) {
     assert.equal(join(handle, make_save(1), 0), -1)
     assert(!e.read_surface_party_keys(handle, 0, 0, 0, 0) && !e.read_surface_party_step(handle, STEP_MS))
+    assert(!e.read_surface_party_lost(handle, 0, 1))
     assert.equal(state_of(handle, 0).length + save_of(handle, 0).length, 0)
     assert(!e.read_surface_party_close(handle))
   }
@@ -57,6 +58,7 @@ function open_party(seed, levels) {
   assert.equal(join(party, make_save(1), -1), -1)
   for (const [who, dx, dy, held] of [[2, 0, 0, 0], [-1, 0, 0, 0], [0, 2, 0, 0], [0, 0, -2, 0], [0, 0, 0, 131072], [0, 0, 0, -1]]) assert(!e.read_surface_party_keys(party, who, dx, dy, held))
   assert.equal(state_of(party, 2).length + save_of(party, 2).length, 0)
+  assert(!e.read_surface_party_lost(party, 2, 1))
   assert.equal(e.read_surface_party_state(party, 0, ptr, 10, text_ptr, TEXT_BYTES) + e.read_surface_party_state(party, 0, ptr, OUT_WORDS, text_ptr, 2) + e.read_surface_party_save(party, 0, ptr, 52), 0)
   // the party is as good as before
   assert(e.read_surface_party_step(party, 0xffffffff))

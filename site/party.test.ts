@@ -175,6 +175,9 @@ describe('/ws/party of site/server.ts', () => {
       const started_at = performance.now()
       proc.kill('SIGTERM')
       assert.deepEqual(await Promise.all(clients.map(({ closed }) => closed)), [CLOSE_STOPPING, CLOSE_STOPPING])
+      for (const client of clients) {
+        assert.equal(client.messages.some((m) => m.t === 'done' && m.why === 'updated'), true)
+      }
       await exited
       const took = performance.now() - started_at
       assert.ok(took < 1000, `took ${took} ms`)

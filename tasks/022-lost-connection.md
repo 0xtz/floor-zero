@@ -60,3 +60,49 @@ A bad connection, a closed tab or an update of the server never ruins the evenin
 5. **Verify & document:**
    - Update `docs/blood-ui.md`, `docs/online.md` (manual owner steps: `in_party_since` column and Railway shutdown wait >= 10 s), and `tasks/022-lost-connection.md`.
    - Run Blood tests, web tests, solo replay, `site/` build/typecheck/tests, and real two-Chrome E2E against a throwaway Postgres in Docker (10 s cut, reload in fight, >60 s gone, SIGTERM, `kill -9` on floor 2+ + restart, second tab, missing column).
+
+## What was built (2026-12-31)
+- `game/party.blood`:
+  - Added `is_lost: [bool; 4]` on `Party` (no new per-trip field in `Model`), `PARTY_LOST_AT = 61`, bumped `PARTY_HEADER` `61 -> 62`, and exported `read_surface_party_lost(handle, who, is_lost)`.
+  - `lost_turn` reuses existing helper code (`follow`, `helper_place`, `find_prey`, `go_to`, `is_in_swing`, `swing`, `can_walk_to`, `pass_time`, `stop_following`) so a lost hero stays near the nearest standing connected friend, hits back with `HELPER_HIT_MS`, and never uses potions, scrolls, skills, golden keys, or the south exit. Can fall, be revived, and die normally.
+  - Added 2 Blood tests covering lost movement/fighting/no-potions/no-exit/reconnect and dying normally while lost.
+- `site/db/schema.sql`, `site/src/lib/save-hero.ts`, `site/src/routes/api/stats.ts`:
+  - Added nullable idempotent `ALTER TABLE hero_stats ADD COLUMN IF NOT EXISTS in_party_since TIMESTAMPTZ;` to `schema.sql`.
+  - Server detects missing column (`42703` `undefined_column`), logs once, falls back cleanly to the in-memory lock, and re-checks after 60 s so adding the column live needs no restart.
+  - Heartbeat refreshes `in_party_since = NOW()` every 5 s while a party runs. `start_party` waits up to 15 s for any fresh (`< 15 s`) lock from an old server to clear. Final saves (`write_hero(..., { clear_party_lock: true })`) clear `in_party_since = NULL` atomically with `save_words`; mid-trip floor saves refresh `in_party_since = NOW()`.
+  - **How a crashed server's lock ends:** after `kill -9`, heartbeats stop immediately; `15 s` after the last heartbeat, `in_party_since <= NOW() - INTERVAL '15 seconds'` expires so `GET /api/stats` reports `in_party: false`, `POST /api/stats` accepts saves (clearing the stale column), and new parties proceed without locking anyone out.
+- `site/src/rooms/party_game.ts`, `site/src/rooms/lobby.ts`, `site/server.ts`:
+  - Tracks `is_lost`, `lost_since_ms`, `last_msg_ms` per player. 5 s without a valid message (closes stale socket with `4002`) or socket close marks the hero lost for 60 s; after 60 s sends them home with their trip, saves once (`is_final = true`), unlocks, and deletes the room once nobody remains in the dungeon (`active_count` includes lost heroes).
+  - Explicit Leave sends `{ t: 'leave' }` and goes home immediately (not a lost connection).
+  - Mid-trip rejoin via `{ t: 'join', code }` checks `room.game.has_account(account.id)` strictly from the server-verified session. Strangers get `{ t: 'no', why: 'full' }`. A second tab of the same account takes over the hero, closes the older tab with `CLOSE_OTHER_TAB` (4000) without leaving/saving, keeps original seats via `get_seats()`, clears `is_lost`, and sends live state immediately.
+  - On SIGTERM: refuses new `/ws/party` upgrades (`503`) and room messages immediately; `stop_and_save()` sends all active heroes home, saves all with a `STOP_MAX_MS = 7_500` deadline (well under `SHUTDOWN_TIMEOUT_MS = 9_000`) even when DB writes are slow/retrying, sends `{ t: 'done', why: 'updated' }`, and closes with `CLOSE_STOPPING` (1001).
+- `game/web/party.js`, `map.js`, `window.js`, `sync_choice.js`, `account.js`, `party.css`, `style.css`:
+  - Bumped `PARTY_HEADER = 62`, added `PARTY_LOST_AT = 61`, 1 s steady-state keepalive, `{ t: 'leave' }` on Leave click.
+  - Reconnect backoff `1, 2, 4, then 5 s` up to 60 s with `.party_lost_banner` showing retry countdown and time left; `.party_toast` announces `"<name> lost the connection"`, `"<name> is back"`, and `"<name> went home"`.
+  - Lost friends show dashed `Alice · lost` over their head (`.map_name.is_lost`) and dashed `LOST` badge on their face (`.map_face.is_lost`). `map.js` edit limited to `draw_helper`.
+  - Stops retrying permanently on `4000` (other tab), `1001` (updated), `1002` (bad message), `4001` (idle); older tab shows `Opened in another tab` and stays locked (`inParty = true`) with no ping-pong.
+  - Reloading during a trip freezes local play and saves from frame 1 (`on_rejoin_start`, `sessionStorage` + `?room=CODE`), skips `save()/sendLastSave()`, and rejoins automatically; after 60 s loads the finished hero from `/api/stats`.
+  - `sync_choice.js` marks `signed_in = true`, `state = 'in_party'`, and restores `avatar_id` when `/api/stats` returns `in_party: true` (bugs caught during two-Chrome E2E).
+- `docs/blood-ui.md` & `docs/online.md`: updated `PARTY_HEADER = 62`, `read_surface_party_lost`, wire format, and manual owner steps (adding `in_party_since` and setting Railway shutdown wait >= 10 s).
+
+## Measured (2026-12-31)
+- Solo replay vs `/tmp/fz022-before.wasm`: **equal**, 40 runs of 20,000 steps (800,000 ticks) in 6 s.
+- Blood tests (`blood --db db test preview` in `/tmp/fz022/blood-src/.blood/ui-preview`): **178/178 passed**.
+- Web tests: `account.test.mjs`, `helper.test.mjs` (2,000 walks of 60 s), `party.test.mjs` (36,000 steps, mean 12.7 us while `site/` ran beside it), `sound.test.mjs` all passed.
+- `site/`: `bun install --frozen-lockfile`, `bun run build`, `bun run typecheck`, `bun run test` (**73/73 passed** across 5 files; 30 m fake-clock party heap delta `-0.31 MB` to `+2.80 MB`).
+- Unit tests cover every "Done when" line: gone 10 s (silent 5 s + reconnect), gone 70 s (home at 60 s), all gone (room deleted at 60 s), gone and dead (normal death, `trip_xp = 0`), two tabs (4000, stranger refused), Leave vs lost, SIGTERM update with slow/failing DB (542 ms), and rolling-deploy/server stop checks.
+- Real two-Chrome E2E (`/tmp/fz022-measure/e2e.mjs`, 1280×800, throwaway Postgres `fz022-pg`):
+  1. Connection cut for 10 s in a fight and back: Bob saw `Alice · lost` + `LOST` face badge + toast, Alice saw `Connection lost / Trying again in 1s · 60s left`, `POST /api/stats` stayed `409` while lost, reconnected cleanly at 10 s with XP kept.
+  2. Reload in a fight and back: `statsPosts = 0`, rejoined live dungeon automatically.
+  3. Second tab of same account: newer tab played, older tab locked on `Opened in another tab` with zero retries over 6 s.
+  4. SIGTERM while both play: exited `0` in `28–37 ms`, both saw `The game was updated...`, both rows in DB had `in_party_since = NULL` and `save_words[5] = 1`, both finished loading after server restart.
+  5. `kill -9` on floor 2 and restart: DB kept floor 2 `save_words` + `in_party_since`; fresh server reported `in_party: true` and `409` initially; lock expired within 15 s and both saved (`200`, `in_party_since = NULL`).
+  6. Gone >60 s: Alice sent home with trip XP (`91`) and 5 stones, DB unlocked (`in_party_since = NULL`, `save_words[5] = 1`), Bob no longer saw Alice.
+  7. Column missing (`ALTER TABLE hero_stats DROP COLUMN in_party_since`): server logged warning once, started party, saved both on Leave, `GET /api/stats` returned `in_party: false`, `POST /api/stats` returned `200` (`gold = 123`).
+- Screenshots inspected in `/tmp/fz022-measure/`: `01-bob-sees-lost.png` .. `10-alice-after-60s.png`.
+
+## Not reached / open
+- On the E2E run, two bugs were spotted in the screenshots and fixed right after (`09-bob-after-alice-60s.png` showed `"Alice is back"` when Alice went home at 60 s instead of `"Alice went home"`, and `04-alice-reloaded-back.png` / `06-alice-new-tab.png` briefly showed Explorer's look/skills before `in_party` profile update). Fixed in `party.js` and `sync_choice.js` and re-verified with unit tests & build, though the 2-minute E2E was not re-run a final time for those two lines.
+- Real human wifi-off test on two physical laptops and a live Railway rolling deploy have not been run yet (needs the owner steps in `docs/online.md`).
+- Notice in `04-alice-reloaded-back.png`: if Alice switched her hero look *just* for the room (different from her account avatar), reloading restores her account avatar briefly for the HUD icon/skills until the server sends room state.
+- Pre-existing UI quirks visible in screenshots (unchanged): `STATS +10` / `+20` clips on the right inside Blood's button, and `04-alice-reloaded-back.png` caught the loader fade-out mid-transition.

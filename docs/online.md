@@ -25,3 +25,13 @@ Go back: `vercel rollback` in `site/`, or "Instant Rollback" on the Vercel page.
   a visitor cannot fake it (tried)
 - `/api/rooms` says if there are party rooms. Only `server.ts` has them (`HAS_ROOMS`). Without them nobody is asked at the gate
 - Neon Free sleeps after 5 minutes, so the first login may be slower
+
+## Party server (step 022, owner steps by hand)
+Before running a party server on Railway (or rolling deploys):
+1. **Add the lock column to the real database** (safe to run twice, after a `pg_dump` backup). The server still runs while the column is missing (it falls back to the in-memory lock), so you can add it before or after deploying:
+   ```sql
+   ALTER TABLE hero_stats ADD COLUMN IF NOT EXISTS in_party_since TIMESTAMPTZ;
+   ```
+   (Also included in `site/db/schema.sql`.)
+2. **Railway shutdown grace period:** set Railway to wait at least **10 seconds** after `SIGTERM` before `SIGKILL` (`RAILWAY_DEPLOYMENT_DRAINING_SECONDS=10` or service shutdown timeout >= 10 s). On `SIGTERM`, `site/server.ts` stops accepting new rooms, sends every party hero home, saves all of them, tells everyone "The game was updated", and exits within 9 seconds (`SHUTDOWN_TIMEOUT_MS = 9_000`, `STOP_MAX_MS = 7_500`).
+3. **Crash recovery:** while a party runs, the server refreshes `in_party_since = NOW()` every 5 seconds. If the server dies with `kill -9`, heartbeats stop and the lock automatically expires **15 seconds** after the last heartbeat, so nobody is locked forever. Heroes keep what was saved on the last new floor.

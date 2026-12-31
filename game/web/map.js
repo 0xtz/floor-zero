@@ -418,10 +418,13 @@ function draw_helper(i, now, [x, y, facing, look, swing_ms, hp, does, time], fri
   draw_person(helper, { facing, swing_ms, safe_ms: does & IS_HIT ? SAFE_MS : 0, fall_ms: is_down ? time : 0, dash })
   helper.bar.hidden = is_down
   helper.bar.style.transform = `translate(${Math.round(x)}px, ${Math.round(y) - HERO_PX - 12}px)`
+  const is_lost = overlay?.is_lost === true
   if (helper.name_el) {
     helper.name_el.hidden = !friend_name
     if (friend_name) {
-      if (helper.name_el.textContent !== friend_name) helper.name_el.textContent = friend_name
+      const label = is_lost ? `${friend_name} · lost` : friend_name
+      if (helper.name_el.textContent !== label) helper.name_el.textContent = label
+      helper.name_el.classList.toggle('is_lost', is_lost)
       helper.name_el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y) - HERO_PX - (is_down && overlay?.fall_left_ms > 0 ? 36 : 18)}px) translate(-50%, -100%)`
       helper.name_el.style.zIndex = Math.round(y) + 2
     }
@@ -446,6 +449,7 @@ function draw_helper(i, now, [x, y, facing, look, swing_ms, hp, does, time], fri
   }
   helper.fill.style.width = helper.face_fill.style.width = `${hp * 100}%`
   helper.face.classList.toggle('is_down', is_down)
+  helper.face.classList.toggle('is_lost', is_lost)
 }
 
 // one for hire stands on his plate and looks at the player. a sign over him says how good he is, or that he comes along

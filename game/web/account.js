@@ -146,6 +146,7 @@ export function createCloudSync({ onStatus, onRemoteSave, onFreshHero, getLocalW
     pauseSaves: () => runner.pause_saves(),
     reloadFromAccount: () => runner.reload_from_account(),
     isWaiting: () => runner.is_waiting(),
+    isInParty: () => runner.is_in_party(),
     onSave: words => runner.on_save(words),
     close() {
       runner.close()

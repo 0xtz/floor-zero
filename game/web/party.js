@@ -27,12 +27,19 @@ const MSG_PARTY_KEYS = 3
 const MSG_PARTY_STATE = 4
 const PARTY_CLIENT_MSG_BYTES = 12
 const PARTY_STATE_HEADER_BYTES = 16
-const PARTY_HEADER = 61
+const PARTY_HEADER = 62
 const PARTY_PLACES_AT = 39
 const PARTY_FALL_AT = 50
 const PARTY_STAIRS_WAIT_AT = 58
 const PARTY_STAIRS_MISS_AT = 59
 const PARTY_WATCH_AT = 60
+const PARTY_LOST_AT = 61
+const KEEPALIVE_MS = 1000
+const REJOIN_KEY = 'floor_zero_party_room'
+const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 5000]
+const RECONNECT_WINDOW_MS = 60_000
+const TOAST_SHOW_MS = 3500
+const NO_RETRY_CODES = new Set([1001, 1002, 4000, 4001])
 const TICK_HEADER = 25
 const PROP_SIZE = 5
 const HELPER_SIZE = 8
@@ -62,9 +69,10 @@ const REFUSALS = {
   hero: () => 'Could not load your hero. Try again.',
 }
 const CLOSED = {
-  1001: 'The game was updated, so the room is gone. Please make a new one.',
+  1001: 'The game was updated. Your hero is back in town with what he had.',
+  1002: 'The room closed because of a bad message.',
   1011: 'The room stopped. Please make a new one.',
-  4000: 'You opened a room in another tab, so you left this one.',
+  4000: 'You opened this hero in another tab, so you left this one.',
   4001: 'Nobody did anything for a long time. The room is closed.',
 }
 
@@ -153,6 +161,11 @@ const HTML = `
     <p class="party_text">The game was updated while this tab was open. Reload to play with friends.</p>
     <button class="party_button is_primary" type="button" data-do="reload">Reload</button>
   </section>
+  <section class="party_panel" data-view="other_tab">
+    <h1 class="party_title">Opened in another tab</h1>
+    <p class="party_text">You opened this hero in another tab, so you left this one.</p>
+    <button class="party_button is_primary" type="button" data-do="reload">Reload this tab</button>
+  </section>
   <section class="party_walk" data-view="walk" tabindex="-1" aria-label="Floor 6 with friends">
     <div></div>
     <div class="party_bar">
@@ -212,6 +225,50 @@ watch_banner.hidden = true
 watch_banner.setAttribute('role', 'status')
 document.body.append(watch_banner)
 
+// banner shown to the player whose connection dropped while reconnecting
+const lost_banner = document.createElement('div')
+lost_banner.className = 'party_lost_banner'
+lost_banner.hidden = true
+lost_banner.setAttribute('role', 'status')
+lost_banner.innerHTML = '<p class="party_lost_title">Connection lost</p><p class="party_lost_time"></p>'
+document.body.append(lost_banner)
+const lost_time_el = lost_banner.querySelector('.party_lost_time')
+
+// short notice when a friend loses connection or comes back
+const party_toast = document.createElement('div')
+party_toast.className = 'party_toast'
+party_toast.hidden = true
+party_toast.setAttribute('role', 'status')
+document.body.append(party_toast)
+let toast_timer = null
+
+function show_party_toast(text) {
+  party_toast.textContent = text
+  party_toast.hidden = false
+  if (toast_timer) clearTimeout(toast_timer)
+  toast_timer = setTimeout(() => {
+    toast_timer = null
+    party_toast.hidden = true
+  }, TOAST_SHOW_MS)
+}
+
+function save_rejoin_code(code) {
+  try {
+    if (code) sessionStorage.setItem(REJOIN_KEY, code)
+    else sessionStorage.removeItem(REJOIN_KEY)
+  } catch {
+    // storage may be blocked
+  }
+}
+
+function read_rejoin_code() {
+  try {
+    return sessionStorage.getItem(REJOIN_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+
 function update_playing_bar() {
   if (!playing_label_el || !room) return
   playing_label_el.textContent = is_watching ? `Watching · Room ${room.code}` : `Room ${room.code}`
@@ -259,6 +316,8 @@ let save = () => {}
 let apply_party_state = () => false
 let walk_local = () => null
 let on_party_start = () => {}
+let on_rejoin_start = () => {}
+let on_other_tab = () => {}
 let on_party_end = () => {}
 let socket = null
 // the last { t: 'room' } of the server, null outside of a room
@@ -267,6 +326,15 @@ let heroes = []
 // true while fighting together inside the real dungeon (dialog is closed)
 let is_playing = false
 let is_watching = false
+let is_leaving = false
+let is_other_tab = false
+let is_reconnecting = false
+let reconnect_code = ''
+let reconnect_attempt = 0
+let reconnect_deadline_ms = 0
+let reconnect_next_ms = 0
+let reconnect_timer = null
+let reconnect_tick_timer = null
 let my_who = 0
 let watch_who = 0
 let version_mismatch = false
@@ -276,6 +344,7 @@ let seq = 0
 let sent_dx = 0
 let sent_dy = 0
 let sent_held = 0
+let last_send_ms = 0
 
 // latest server state + history for 100 ms late rendering of others & monsters
 let last_tick_state = null
@@ -292,6 +361,8 @@ let last_places = []
 let last_falls = []
 let last_stairs_wait_ms = 0
 let last_stairs_miss_bits = 0
+let last_lost_bits = 0
+let has_seen_state = false
 // by place, from the start of the trip: seats get empty when somebody leaves
 let names = []
 let seat_heroes = []
@@ -305,8 +376,8 @@ function show_view(name) {
   view = name
   for (const el of views) el.hidden = el.dataset.view !== name
   dialog.classList.toggle('is_walking', name === 'walk')
-  // escape goes back to town, but must not throw anybody out of a room
-  dialog.closedBy = name === 'room' || name === 'walk' ? 'none' : 'closerequest'
+  // escape goes back to town, but must not throw anybody out of a room or override other-tab lock
+  dialog.closedBy = name === 'room' || name === 'walk' || name === 'other_tab' || name === 'reload' ? 'none' : 'closerequest'
   if (!dialog.open) dialog.showModal()
   const first = name === 'friends' && code_input.value ? code_input : find(`[data-view="${name}"] :is(.is_primary, .is_quiet)`)
   first?.focus()
@@ -331,6 +402,107 @@ function show_login(code) {
 
 // ---- the way into a room
 
+function stop_reconnect() {
+  is_reconnecting = false
+  reconnect_code = ''
+  reconnect_attempt = 0
+  reconnect_deadline_ms = 0
+  reconnect_next_ms = 0
+  if (reconnect_timer) { clearTimeout(reconnect_timer); reconnect_timer = null }
+  if (reconnect_tick_timer) { clearInterval(reconnect_tick_timer); reconnect_tick_timer = null }
+  lost_banner.hidden = true
+}
+
+function update_lost_banner() {
+  if (!is_reconnecting) {
+    lost_banner.hidden = true
+    return
+  }
+  const left_s = Math.max(0, Math.ceil((reconnect_deadline_ms - Date.now()) / 1000))
+  const retry_s = Math.max(0, Math.ceil((reconnect_next_ms - Date.now()) / 1000))
+  lost_banner.hidden = false
+  lost_time_el.textContent = retry_s > 0
+    ? `Trying again in ${retry_s}s · ${left_s}s left`
+    : `Trying again... · ${left_s}s left`
+}
+
+function start_reconnect(code) {
+  if (is_other_tab || is_leaving || version_mismatch) return
+  if (!is_reconnecting) {
+    is_reconnecting = true
+    reconnect_code = code
+    reconnect_attempt = 0
+    reconnect_deadline_ms = Date.now() + RECONNECT_WINDOW_MS
+    if (reconnect_tick_timer) clearInterval(reconnect_tick_timer)
+    reconnect_tick_timer = setInterval(update_lost_banner, 250)
+  }
+  schedule_reconnect()
+}
+
+function schedule_reconnect() {
+  if (!is_reconnecting || is_other_tab || is_leaving) return
+  const now = Date.now()
+  if (now >= reconnect_deadline_ms) {
+    stop_reconnect()
+    forget_room()
+    void come_home('The connection was lost. Your hero went home with what he had.')
+    return
+  }
+  const delay = RECONNECT_DELAYS_MS[Math.min(reconnect_attempt, RECONNECT_DELAYS_MS.length - 1)]
+  reconnect_attempt += 1
+  const wait = Math.min(delay, Math.max(0, reconnect_deadline_ms - now))
+  reconnect_next_ms = now + wait
+  update_lost_banner()
+  if (reconnect_timer) clearTimeout(reconnect_timer)
+  reconnect_timer = setTimeout(() => {
+    reconnect_timer = null
+    void try_reconnect()
+  }, wait)
+}
+
+async function try_reconnect() {
+  if (!is_reconnecting || is_other_tab || is_leaving) return
+  if (Date.now() >= reconnect_deadline_ms) {
+    stop_reconnect()
+    forget_room()
+    void come_home('The connection was lost. Your hero went home with what he had.')
+    return
+  }
+  reconnect_next_ms = 0
+  update_lost_banner()
+  try {
+    await connect()
+    if (!is_reconnecting || is_other_tab || is_leaving) return
+    send({ t: 'join', code: reconnect_code })
+  } catch {
+    if (is_reconnecting && !is_other_tab && !is_leaving && reconnect_timer === null) schedule_reconnect()
+  }
+}
+
+async function try_rejoin_on_reload(code) {
+  on_rejoin_start()
+  show_busy('Rejoining your room...')
+  save_rejoin_code(code)
+  is_reconnecting = true
+  reconnect_code = code
+  reconnect_attempt = 0
+  reconnect_deadline_ms = Date.now() + RECONNECT_WINDOW_MS
+  try {
+    await connect()
+    if (!is_reconnecting || is_other_tab || is_leaving) return
+    send({ t: 'join', code })
+  } catch {
+    if (is_other_tab || is_leaving) return
+    // wait for account state to know if the user is signed out
+    if (account.getState() === 'guest') {
+      stop_reconnect()
+      save_rejoin_code('')
+      return show_login(code)
+    }
+    if (is_reconnecting && reconnect_timer === null) start_reconnect(code)
+  }
+}
+
 // code is empty for a new room
 async function enter(code) {
   const mine = ++attempt
@@ -345,6 +517,9 @@ async function enter(code) {
       if (is_old()) return
     }
     if (account.getState() === 'guest') return show_login(code)
+    if (code && (account.isInParty?.() || account.getState() === 'in_party')) {
+      return void try_rejoin_on_reload(code)
+    }
     // the server reads the hero from the database, so the last save has to be there first
     save()
     const is_saved = await account.sendLastSave()
@@ -395,6 +570,7 @@ function disconnect() {
 }
 
 function forget_room() {
+  stop_reconnect()
   room = null
   is_playing = false
   is_watching = false
@@ -402,9 +578,11 @@ function forget_room() {
   playing_bar.hidden = true
   down_banner.hidden = true
   watch_banner.hidden = true
+  party_toast.hidden = true
   sent_dx = 0
   sent_dy = 0
   sent_held = 0
+  last_send_ms = 0
   last_tick_state = null
   last_floor = -1
   has_pos = false
@@ -413,20 +591,26 @@ function forget_room() {
   last_falls = []
   last_stairs_wait_ms = 0
   last_stairs_miss_bits = 0
+  last_lost_bits = 0
+  has_seen_state = false
+  save_rejoin_code('')
   set_room_in_address('')
 }
 
 function leave_party() {
-  const was_playing = is_playing
+  is_leaving = true
+  const was_playing = is_playing || is_reconnecting
+  if (was_playing) send({ t: 'leave' })
   disconnect()
   forget_room()
+  is_leaving = false
   if (was_playing) void come_home()
 }
 
 // the server saves him first, then he is loaded here. `text` is why it ended, when nobody expects it
 async function come_home(text = '') {
   const mine = ++attempt
-  show_busy('Saving your hero...')
+  show_busy(text ? `${text} Loading your hero...` : 'Saving your hero...')
   dialog.closedBy = 'none'
   await on_party_end()
   if (mine !== attempt) return
@@ -437,12 +621,39 @@ async function come_home(text = '') {
 function handle_close(code) {
   socket = null
   if (version_mismatch) {
+    stop_reconnect()
     show_view('reload')
+    return
+  }
+  if (is_other_tab) return
+  if (NO_RETRY_CODES.has(code)) {
+    stop_reconnect()
+    if (code === 4000) {
+      is_other_tab = true
+      on_other_tab()
+      forget_room()
+      show_view('other_tab')
+      return
+    }
+    const was_playing = is_playing || is_reconnecting
+    forget_room()
+    if (was_playing) return void come_home(CLOSED[code])
+    show_friends(CLOSED[code])
+    return
+  }
+  if (is_leaving) return
+  if (is_reconnecting) {
+    schedule_reconnect()
     return
   }
   if (!room) {
     // it may have been waiting for an answer
     if (view === 'busy' && dialog.open) { attempt++; show_friends(CLOSED[code] ?? NO_ROOMS) }
+    return
+  }
+  if (is_playing && !is_watching) {
+    is_still = true
+    start_reconnect(room.code)
     return
   }
   const was_playing = is_playing
@@ -475,6 +686,12 @@ function receive(data) {
   }
   if (message.t === 'no') {
     attempt++
+    if (is_reconnecting && (message.why === 'code' || message.why === 'full')) {
+      stop_reconnect()
+      forget_room()
+      void come_home('The trip ended while you were away. Your hero is back in town with what he had.')
+      return
+    }
     show_friends(REFUSALS[message.why]?.(message) ?? 'That did not work. Try again.')
     if (message.why === 'code') {
       code_input.setAttribute('aria-invalid', 'true')
@@ -484,6 +701,15 @@ function receive(data) {
   }
   if (message.t === 'room') show_room(message)
   if (message.t === 'done') {
+    if (message.why === 'updated') {
+      stop_reconnect()
+      is_leaving = true
+      disconnect()
+      forget_room()
+      is_leaving = false
+      void come_home(CLOSED[1001])
+      return
+    }
     if (message.watching) {
       is_watching = true
       is_still = true
@@ -491,7 +717,11 @@ function receive(data) {
       update_party_banners()
       return
     }
-    leave_party()
+    is_leaving = true
+    disconnect()
+    forget_room()
+    is_leaving = false
+    void come_home()
   }
 }
 
@@ -525,6 +755,20 @@ function receive_binary(bytes) {
   last_stairs_wait_ms = floats[PARTY_STAIRS_WAIT_AT] ?? 0
   last_stairs_miss_bits = Math.round(floats[PARTY_STAIRS_MISS_AT] ?? 0)
   watch_who = Math.round(floats[PARTY_WATCH_AT] ?? my_who)
+  const next_lost_bits = Math.round(floats[PARTY_LOST_AT] ?? 0)
+  if (has_seen_state && next_lost_bits !== last_lost_bits) {
+    for (let i = 0; i < names.length; i += 1) {
+      if (i === my_who || !names[i]) continue
+      const bit = 1 << i
+      if ((next_lost_bits & bit) && !(last_lost_bits & bit)) {
+        show_party_toast(`${names[i]} lost the connection`)
+      } else if (!(next_lost_bits & bit) && (last_lost_bits & bit)) {
+        show_party_toast([1, DOWN].includes(last_places[i * 2]) ? `${names[i]} is back` : `${names[i]} went home`)
+      }
+    }
+  }
+  last_lost_bits = next_lost_bits
+  has_seen_state = true
 
   if (!has_pos || is_new_floor) {
     pred_x = server_x
@@ -613,9 +857,18 @@ function build_heroes() {
 // ---- fighting together in the real dungeon
 
 function start_playing() {
-  if (is_playing) return
+  stop_reconnect()
+  if (is_playing) {
+    save_rejoin_code(room.code)
+    set_room_in_address(room.code)
+    update_playing_bar()
+    playing_bar.hidden = false
+    if (dialog.open) dialog.close()
+    return
+  }
   is_playing = true
   is_watching = false
+  save_rejoin_code(room.code)
   const sorted = [...room.seats].sort((a, b) => a.seat - b.seat)
   names = sorted.map(({ name }) => name)
   seat_heroes = sorted.map(({ hero }) => hero)
@@ -626,14 +879,16 @@ function start_playing() {
 }
 
 function send_party_keys(dx, dy, actions) {
-  if (is_watching) return
+  if (is_watching || is_reconnecting) return
   const held = actions & ALLOWED_PARTY_KEYS_MASK
   const taps = held & ALL_TAPS
   const steady = held & ~ALL_TAPS
-  if (dx === sent_dx && dy === sent_dy && steady === sent_held && taps === 0) return
+  const now = performance.now()
+  if (dx === sent_dx && dy === sent_dy && steady === sent_held && taps === 0 && now - last_send_ms < KEEPALIVE_MS) return
   sent_dx = dx
   sent_dy = dy
   sent_held = steady
+  last_send_ms = now
   send(encode_party_keys(dx, dy, held, ++seq))
 }
 
@@ -702,6 +957,7 @@ function get_party_overlays() {
     if (i === watch_who || ![1, DOWN].includes(last_places[i * 2])) continue
     helpers.push({
       is_down: last_places[i * 2] === DOWN,
+      is_lost: (last_lost_bits & (1 << i)) !== 0,
       fall_left_ms: last_falls[i * 2] ?? 0,
       revive_part: last_falls[i * 2 + 1] ?? 0,
     })
@@ -802,7 +1058,7 @@ find('.party_form').addEventListener('submit', e => {
   code_input.focus()
 })
 // for browsers without closedBy
-dialog.addEventListener('cancel', e => { if (room) e.preventDefault() })
+dialog.addEventListener('cancel', e => { if (room || is_other_tab) e.preventDefault() })
 // however it was closed (except when transitioning into the dungeon), that is leaving
 dialog.addEventListener('close', () => {
   if (is_playing) return
@@ -854,15 +1110,28 @@ export function create_party(options) {
   if (options.apply_state) apply_party_state = options.apply_state
   if (options.walk_local) walk_local = options.walk_local
   if (options.on_start) on_party_start = options.on_start
+  if (options.on_rejoin_start) on_rejoin_start = options.on_rejoin_start
+  if (options.on_other_tab) on_other_tab = options.on_other_tab
   if (options.on_end) on_party_end = options.on_end
+  window.addEventListener('online', () => {
+    if (is_reconnecting && !is_other_tab && !is_leaving) void try_reconnect()
+  })
   const wanted = new URLSearchParams(location.search).get('room')?.toUpperCase()
+  const saved_code = read_rejoin_code().toUpperCase()
   if (wanted === NO_CODE.toUpperCase()) {
     set_room_in_address('')
     show_friends()
   } else if (wanted && CODE.test(wanted)) {
     code_input.value = wanted
-    // after window.js is ready: a save asks for all of it
-    setTimeout(() => { void enter(wanted) })
+    if (saved_code === wanted) {
+      // reloaded mid-trip: block local hero & saves from frame 1, and rejoin immediately
+      on_rejoin_start()
+      show_busy('Rejoining your room...')
+      setTimeout(() => { void try_rejoin_on_reload(wanted) })
+    } else {
+      // after window.js is ready: a save asks for all of it
+      setTimeout(() => { void enter(wanted) })
+    }
   }
 
   return {

@@ -276,7 +276,7 @@ describe('lobby', () => {
     assert.equal(sockets[0]!.room.is_playing, false)
   })
 
-  test('during the trip the hero cannot be changed and a new join waits for 022', async () => {
+  test('during the trip the hero cannot be changed, a stranger cannot join, and the owner can come back', async () => {
     const { sockets, code, connect, say, pass, lobby } = await open_room(['a', 'b'])
     for (const socket of sockets) await say(socket, { t: 'ready', on: true })
     pass(3000)
@@ -287,10 +287,14 @@ describe('lobby', () => {
     lobby.disconnect(sockets[1]!)
     pass(STEP_MS)
     assert.equal(sockets[0]!.room.seats.length, 1)
+    const stranger = connect('c')
+    await say(stranger, { t: 'join', code })
+    assert.equal(stranger.last.t, 'no')
+    assert.equal(stranger.last.why, 'full')
     const back = connect('b')
     await say(back, { t: 'join', code })
-    assert.equal(back.last.t, 'no')
-    assert.equal(back.last.why, 'full')
+    assert.equal(back.room.is_playing, true)
+    assert.equal(back.room.me, 2)
   })
 })
 
@@ -325,18 +329,18 @@ describe('heroes and their accounts', () => {
 
   test('the trip begins with the hero as he is then, not as he was when he joined', async () => {
     const rows: Row[] = [{ words: save_of(100) }, { words: save_of(100) }]
-    const { sockets, pass, lobby } = await ready_room(rows)
+    const { sockets, pass, say } = await ready_room(rows)
     // another tab bought something meanwhile
     rows[0]!.words = save_of(7)
     pass(3000)
     await loaded()
     assert.equal(sockets[0]!.room.is_playing, true)
     assert.deepEqual(rows.map((row) => row.is_locked), [true, true])
-    lobby.disconnect(sockets[0]!)
+    await say(sockets[0]!, { t: 'leave' })
     await loaded()
     assert.equal(rows[0]!.words![17], 7)
     assert.deepEqual(rows.map((row) => row.is_locked), [false, true])
-    lobby.disconnect(sockets[1]!)
+    await say(sockets[1]!, { t: 'leave' })
     await loaded()
     assert.equal(rows[1]!.is_locked, false)
   })
@@ -386,14 +390,14 @@ describe('heroes and their accounts', () => {
   test('a save that fails is tried again after the room is empty', async () => {
     const rows: Row[] = [{ words: save_of(5) }, { words: save_of(5) }]
     let failures = 2
-    const { sockets, pass, lobby } = await ready_room(rows, (account, i) => i === 0 ? account : {
+    const { sockets, pass, say } = await ready_room(rows, (account, i) => i === 0 ? account : {
       ...account,
       save_hero: async (name, words) => { if (failures-- > 0) throw new Error('database is away (this line is expected)'); await account.save_hero!(name, words) },
     })
     pass(3000)
     await loaded()
     rows[1]!.words = null
-    for (const socket of sockets) lobby.disconnect(socket)
+    for (const socket of sockets) await say(socket, { t: 'leave' })
     await loaded()
     assert.equal(rows[1]!.is_locked, true)
     for (let i = 0; i < 5; i += 1) { pass(1000); await loaded() }
@@ -529,5 +533,54 @@ describe('lobby limits', () => {
     lobby.stop()
     assert.deepEqual([...sockets, waiting].map((socket) => socket.close_code), [CLOSE_STOPPING, CLOSE_STOPPING, CLOSE_STOPPING])
     assert.equal(lobby.can_connect('d'), false)
+  })
+
+  test('two tabs mid-trip: newest plays, older gets 4000 without saving, stranger with code is refused', async () => {
+    const { sockets, lobby, connect, pass, say, code } = await open_room(['a', 'b'])
+    for (const socket of sockets) await say(socket, { t: 'ready', on: true })
+    pass(3000)
+    await loaded()
+    assert.equal(sockets[0]!.room.is_playing, true)
+
+    // stranger with the room code cannot take anyone's hero
+    const stranger = connect('c')
+    await say(stranger, { t: 'join', code })
+    assert.deepEqual(stranger.last, { t: 'no', why: 'full' })
+    assert.equal(sockets[0]!.close_code, null)
+
+    // second tab of account 'a' takes over cleanly; older tab gets CLOSE_OTHER_TAB (4000)
+    const tab2 = connect('a')
+    await say(tab2, { t: 'join', code })
+    assert.equal(sockets[0]!.close_code, CLOSE_OTHER_TAB)
+    assert.equal(tab2.room.is_playing, true)
+    assert.equal(tab2.room.me, 1)
+    assert.equal(tab2.room.seats.length, 2)
+    assert.ok(tab2.bytes.some((b) => b[0] === MSG_PARTY_STATE))
+    assert.equal(tab2.close_code, null)
+  })
+
+  test('explicit leave goes home at once while disconnect keeps the room for 60 s', async () => {
+    const { sockets, lobby, pass, say } = await open_room(['a', 'b'])
+    for (const socket of sockets) await say(socket, { t: 'ready', on: true })
+    pass(3000)
+    await loaded()
+    // player a disconnects unexpectedly: room stays alive (still 1 room)
+    lobby.disconnect(sockets[0]!)
+    assert.equal(lobby.room_count, 1)
+    // player b also disconnects: room stays alive until 60 s pass
+    lobby.disconnect(sockets[1]!)
+    assert.equal(lobby.room_count, 1)
+    for (let i = 0; i < 1220; i += 1) pass(STEP_MS)
+    assert.equal(lobby.room_count, 0)
+  })
+
+  test('leave message removes player from active trip immediately', async () => {
+    const { sockets, lobby, pass, say } = await open_room(['a', 'b'])
+    for (const socket of sockets) await say(socket, { t: 'ready', on: true })
+    pass(3000)
+    await loaded()
+    await say(sockets[0]!, { t: 'leave' })
+    await say(sockets[1]!, { t: 'leave' })
+    assert.equal(lobby.room_count, 0)
   })
 })

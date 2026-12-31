@@ -30,6 +30,8 @@ pub struct Party {
     stair_wait_ms: u32 = 0u32
     // whether Esc has already said there is no pause in a party
     said_no_pause: [bool; 4] = [false; 4]
+    // whether each player lost their connection and is played by the computer
+    is_lost: [bool; 4] = [false; 4]
 }
 
 // fallen friend and stairs rules for a party
@@ -221,9 +223,78 @@ priv fn party_enter_floor(mut p: Party, floor: u32) {
     for i in 0u64..p.players.len() {
         if p.is_started && p.players[i].in_town { continue }
         p.players[i].floor = floor
+        stop_following(mut p.dungeon.fighters[i])
         lend(mut p, i)
         arrive(mut p.players[i])
         give_back(mut p, i)
+    }
+}
+
+priv fn nearest_connected(p: Party, who: u64) -> u64 {
+    let found = p.players.len()
+    let nearest = 99999.0
+    let at = p.dungeon.fighters[who].hero
+    for i in 0u64..p.players.len() {
+        if i == who || p.is_lost[i] || !is_standing(p.players[i]) { continue }
+        let far = distance(at, p.dungeon.fighters[i].hero)
+        if far < nearest { found = i; nearest = far }
+    }
+    found
+}
+
+priv fn lost_slot_of(p: Party, who: u64) -> u64 {
+    let slot = 0u64
+    for i in 0u64..who { if p.is_lost[i] && is_standing(p.players[i]) { slot += 1u64 } }
+    slot
+}
+
+// plays a hero who lost his connection with the helper movement: stays close to the nearest connected friend,
+// hits back at nearby monsters, and uses no potions, scrolls, or skills
+priv fn lost_turn(mut p: Party, who: u64, ms: u32) {
+    lend(mut p, who)
+    pass_moment(mut p.players[who], ms)
+    let step = hero_speed_px(p.players[who]) * ms.to_f32() / 1000.0
+    let attack = attack_now(p.players[who])
+    give_back(mut p, who)
+    if p.players[who].hero_hp == 0u32 || ms == 0u32 { return }
+    let room = dungeon_room(p.floor)
+    let leader = nearest_connected(p, who)
+    let has_leader = leader < p.players.len()
+    let anchor = if has_leader { p.dungeon.fighters[leader].hero } else { p.dungeon.fighters[who].hero }
+    let old_xp = p.players[who].trip_xp
+    let was_cleared = is_cleared(p.dungeon, p.floor)
+    let won = Kills {}
+    let a = p.dungeon.fighters[who]
+    pass_time(mut a, ms)
+    a.attack = attack
+    let hero_far = if has_leader { distance(a.hero, anchor) } else { 0.0 }
+    let can_see_leader = !has_leader || hero_far <= FOLLOW_STOP || can_walk_to(room, a.hero, anchor)
+    let prey = if has_leader && hero_far > FOLLOW_FAR && !can_see_leader {
+        p.dungeon.foes.len()
+    } else {
+        find_prey(p.dungeon, anchor, a.hero, room, false)
+    }
+    if prey < p.dungeon.foes.len() {
+        let foe = p.dungeon.foes[prey].at
+        go_to(mut a, foe, HELPER_NEAR, room, step, ms)
+        let is_hit = a.hit_wait_ms == 0u32 && is_in_swing(a.hero, foe)
+        if is_hit { a.hit_wait_ms = HELPER_HIT_MS }
+        p.dungeon.fighters[who] = a
+        if is_hit { add_kills(mut won, swing(mut p.dungeon, who, room, p.floor, attack, false)) }
+    } else if has_leader {
+        let place = helper_place(anchor, lost_slot_of(p, who), room)
+        follow(mut a, anchor, place, room, step, ms)
+        p.dungeon.fighters[who] = a
+    } else {
+        a.is_walking = false
+        p.dungeon.fighters[who] = a
+    }
+    if won.count > 0u32 {
+        lend(mut p, who)
+        reward(mut p.players[who], won)
+        give_back(mut p, who)
+        if !p.players[who].in_town && p.players[who].trip_xp > old_xp { share_xp(mut p, who, p.players[who].trip_xp - old_xp) }
+        tell_cleared(mut p, was_cleared, who)
     }
 }
 
@@ -359,6 +430,10 @@ priv fn party_step(mut p: Party, real_ms: u32) -> bool {
         let keys = p.keys[i]
         p.keys[i].pressed = 0u32
         if p.players[i].in_town { continue }
+        if p.is_lost[i] {
+            lost_turn(mut p, i, ms)
+            continue
+        }
         let was_cleared = is_cleared(p.dungeon, p.floor)
         let old_xp = p.players[i].trip_xp
         let said = p.said_no_pause[i]
@@ -387,11 +462,12 @@ priv fn party_step(mut p: Party, real_ms: u32) -> bool {
     for i in 0u64..count {
         if !is_standing(p.players[i]) { continue }
         let old_keys = p.players[i].items[GOLDEN_KEY]
+        let is_lost = p.is_lost[i]
         lend(mut p, i)
-        use_chest(mut p.players[i])
+        if !is_lost { use_chest(mut p.players[i]) }
         let found = pick_up_stones(mut p.players[i].dungeon, i, p.floor)
         give_back(mut p, i)
-        if p.players[i].items[GOLDEN_KEY] < old_keys { share_chest_gold(mut p, i, CHEST_GOLD + p.floor * CHEST_FLOOR_GOLD) }
+        if !is_lost && p.players[i].items[GOLDEN_KEY] < old_keys { share_chest_gold(mut p, i, CHEST_GOLD + p.floor * CHEST_FLOOR_GOLD) }
         share_found(mut p, found)
     }
     spawn_some(mut p.dungeon, p.floor, ms)
@@ -415,7 +491,7 @@ priv fn party_step(mut p: Party, real_ms: u32) -> bool {
     if !is_boss_floor(p.floor) { tell_cleared(mut p, was_cleared_fall, count) }
     let was_cleared_doors = is_cleared(p.dungeon, p.floor)
     for i in 0u64..count {
-        if !is_standing(p.players[i]) { continue }
+        if !is_standing(p.players[i]) || p.is_lost[i] { continue }
         lend(mut p, i)
         if takes_exit(mut p.players[i].dungeon.fighters[i]) { go_town(mut p.players[i]) }
         give_back(mut p, i)
@@ -446,7 +522,9 @@ priv const PARTY_STAIRS_WAIT_AT: u64 = PARTY_FALL_AT + MOST_FIGHTERS * 2u64
 priv const PARTY_STAIRS_MISS_AT: u64 = PARTY_STAIRS_WAIT_AT + 1u64
 // place index whose camera view follows PARTY_HEADER (equals who, or the first active friend when watching)
 priv const PARTY_WATCH_AT: u64 = PARTY_STAIRS_MISS_AT + 1u64
-priv const PARTY_HEADER: u64 = PARTY_WATCH_AT + 1u64
+// bitmask of players who lost their connection and are played by the computer
+priv const PARTY_LOST_AT: u64 = PARTY_WATCH_AT + 1u64
+priv const PARTY_HEADER: u64 = PARTY_LOST_AT + 1u64
 
 priv fn write_party(mut p: Party, who: u64, mut out: [f32], mut text: [u8]) -> u32 {
     if who >= p.players.len() || out.len() < PARTY_HEADER { return 0u32 }
@@ -504,6 +582,11 @@ priv fn write_party(mut p: Party, who: u64, mut out: [f32], mut text: [u8]) -> u
     out[PARTY_STAIRS_WAIT_AT] = if p.stair_wait_ms > 0u32 && party_stairs_open(p) && !has_fallen_hero(p) { less(STAIRS_WAIT_MS, p.stair_wait_ms).to_f32() } else { 0.0 }
     out[PARTY_STAIRS_MISS_AT] = stairs_missing_bits(p).to_f32()
     out[PARTY_WATCH_AT] = watch.to_f32()
+    let lost_bits = 0u32
+    for i in 0u64..p.players.len() {
+        if p.is_lost[i] && !p.players[i].in_town { lost_bits = lost_bits | (1u32 << i.to_u32()) }
+    }
+    out[PARTY_LOST_AT] = lost_bits.to_f32()
     PARTY_HEADER.to_u32() + count
 }
 
@@ -694,6 +777,19 @@ pub fn read_surface_party_walk(handle: u64, x: f32, y: f32, dx: i32, dy: i32, ms
     true
 }
 
+// marks a player who lost his connection so the computer plays him with helper movement (no potions)
+@export("read_surface_party_lost")
+pub fn read_surface_party_lost(handle: u64, who: u32, is_lost: bool) -> bool {
+    let .Some(p) = std.hot.try_box_take<Party>(handle) else { return false }
+    defer { std.hot.box_put<Party>(handle, move p) }
+    let i = who.to_u64()
+    if i >= p.players.len() || p.players[i].in_town { return false }
+    p.is_lost[i] = is_lost
+    p.keys[i] = PartyKeys {}
+    stop_following(mut p.dungeon.fighters[i])
+    true
+}
+
 // marks a player who left or disconnected as home so monsters ignore him and stairs do not wait for him.
 // a fallen hero who leaves dies the normal death and loses his trip
 @export("read_surface_party_leave")
@@ -703,6 +799,7 @@ pub fn read_surface_party_leave(handle: u64, who: u32) -> bool {
     let i = who.to_u64()
     if i >= p.players.len() || p.players[i].in_town { return false }
     let was_cleared = is_cleared(p.dungeon, p.floor)
+    p.is_lost[i] = false
     p.revive_ms[i] = 0u32
     lend(mut p, i)
     if p.players[i].hero_hp > 0u32 { go_town(mut p.players[i]) }
@@ -1489,4 +1586,64 @@ test "south door and scroll are for me alone and keep my trip while others go on
     assert p.players[0].in_town && p.players[0].hero_xp == 25u32
     assert p.players[1].in_town && p.players[1].hero_xp == 25u32
     assert !p.players[2].in_town && p.players[2].trip_xp == 25u32
+}
+
+test "lost hero follows connected friend, hits back, uses no potions or exit, and can die normally" {
+    let p = party_in_middle(2u64, 4u32)
+    p.players[0].items[POTION] = 3u32
+    p.players[0].items[BIG_POTION] = 2u32
+    p.players[0].items[SCROLL] = 1u32
+    p.players[0].hero_hp = 5u32
+    p.players[0].trip_xp = 30u32
+    p.is_lost[0] = true
+    // even if a scroll/potion/exit key is stale, lost_turn ignores it
+    p.keys[0].pressed = TAPS_POTION | TAPS_BIG_POTION | TAPS_SCROLL
+    // place lost hero far from connected friend: helper movement brings him closer
+    p.dungeon.fighters[0].hero = Walker { x: 600.0, y: 700.0 }
+    p.dungeon.fighters[1].hero = Walker { x: 1000.0, y: 700.0, facing: FACE_RIGHT }
+    let start_far = distance(p.dungeon.fighters[0].hero, p.dungeon.fighters[1].hero)
+    for _ in 0u32..40u32 { assert party_step(mut p, 50u32) }
+    assert distance(p.dungeon.fighters[0].hero, p.dungeon.fighters[1].hero) < start_far
+    assert p.players[0].items[POTION] == 3u32 && p.players[0].items[BIG_POTION] == 2u32 && p.players[0].items[SCROLL] == 1u32
+    assert !p.players[0].in_town
+    // header carries the lost bitmask
+    let out = [0.0f32; 1024]
+    let text = [0u8; 256]
+    assert write_party(mut p, 1u64, mut out[0u64..1024u64], mut text[0u64..256u64]) > 0u32
+    assert out[PARTY_LOST_AT].to_u32() == 1u32
+    // does not leave through the south exit while lost
+    p.dungeon.fighters[0].hero = Walker { x: EXIT_X, y: EXIT_Y - 30.0 }
+    p.dungeon.fighters[0].is_off_exit = true
+    assert party_step(mut p, 50u32) && !p.players[0].in_town
+    // hits back at a nearby monster near the connected friend and shares XP on kill
+    p.dungeon.fighters[0].hero = Walker { x: 600.0, y: 700.0, facing: FACE_RIGHT }
+    p.dungeon.fighters[1].hero = Walker { x: 560.0, y: 700.0, facing: FACE_RIGHT }
+    let foe_at = Walker { x: 630.0, y: 700.0 }
+    p.dungeon.foes.push(Foe { kind: 0u32, at: foe_at, hp: 5u32, max_hp: 5u32, state: FOE_CHASE })
+    let old_xp_0 = p.players[0].trip_xp
+    let old_xp_1 = p.players[1].trip_xp
+    for _ in 0u32..40u32 { assert party_step(mut p, 50u32) }
+    assert p.players[0].trip_xp > old_xp_0 && p.players[1].trip_xp > old_xp_1
+    // reconnect clears lost bitmask
+    p.is_lost[0] = false
+    assert write_party(mut p, 1u64, mut out[0u64..1024u64], mut text[0u64..256u64]) > 0u32
+    assert out[PARTY_LOST_AT].to_u32() == 0u32
+}
+
+test "lost hero can fall and die normally without friends reviving" {
+    let p = party_in_middle(2u64, 0u32)
+    p.is_lost[0] = true
+    p.is_lost[1] = true
+    p.players[0].hero_hp = 1u32
+    p.players[0].trip_xp = 40u32
+    p.dungeon.fighters[0].hero = Walker { x: 600.0, y: 700.0 }
+    p.dungeon.fighters[1].hero = Walker { x: 1400.0, y: 700.0 }
+    p.dungeon.foes.push(Foe { kind: 0u32, at: Walker { x: 625.0, y: 700.0 }, hp: 500u32, max_hp: 500u32, state: FOE_CHASE, target: 0u64 })
+    // let the monster hit until he falls, then wait out the 20 s fall timer
+    for _ in 0u32..800u32 {
+        if p.players[0].in_town { break }
+        assert party_step(mut p, 50u32)
+    }
+    assert p.players[0].in_town && p.players[0].has_fallen && p.players[0].trip_xp == 0u32
+    assert p.players[0].hero_hp == p.players[0].hero_max_hp
 }

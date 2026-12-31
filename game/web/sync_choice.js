@@ -252,6 +252,7 @@ export function create_sync_runner({
   let user_name = 'Guest'
   let ready = false
   let waiting = false
+  let in_party = false
   let booting = true
   let closed = false
 
@@ -289,6 +290,7 @@ export function create_sync_runner({
   function show_guest() {
     signed_in = false
     ready = false
+    in_party = false
     user_id = null
     avatar_id = 'explorer'
     clear_save_timer()
@@ -442,7 +444,7 @@ export function create_sync_runner({
   }
 
   function on_save(words) {
-    if (closed || !Array.isArray(words) || words.length < 13) return
+    if (closed || in_party || !Array.isArray(words) || words.length < 13) return
     mark_local_unsynced()
     if (!signed_in || !ready) return
     pending_words = words
@@ -506,6 +508,17 @@ export function create_sync_runner({
       }
       if (data.in_party) {
         // the server has not saved him yet, so the hero in this answer is old
+        signed_in = true
+        in_party = true
+        ready = false
+        clear_save_timer()
+        pending_words = null
+        const next_avatar = data.stats?.avatar_id ?? ''
+        if (valid_avatars ? Object.hasOwn(valid_avatars, next_avatar) : Boolean(next_avatar)) {
+          avatar_id = next_avatar
+        }
+        user_name = data.user?.name || 'Adventurer'
+        on_profile({ signed_in: true, user_name, avatar_id })
         on_status('Your hero is still in the dungeon with friends', false)
         clear_boot_timer()
         boot_timer = set_timeout(() => {
@@ -514,6 +527,7 @@ export function create_sync_runner({
         }, Math.min(PARTY_WAIT_MAX_MS, PARTY_WAIT_MS * 2 ** party_waits++))
         return
       }
+      in_party = false
       party_waits = 0
 
       signed_in = true
@@ -614,9 +628,10 @@ export function create_sync_runner({
     }
   }
 
-  // 'loading', 'choosing' which hero to keep, 'guest', 'ready', or 'failed'
+  // 'loading', 'choosing' which hero to keep, 'in_party', 'guest', 'ready', or 'failed'
   function get_state() {
     if (waiting) return 'choosing'
+    if (in_party) return 'in_party'
     if (booting) return 'loading'
     if (signed_in) return ready ? 'ready' : 'failed'
     return boot_failures > 0 ? 'failed' : 'guest'
@@ -708,6 +723,7 @@ export function create_sync_runner({
     get_avatar_id: () => avatar_id,
     save_avatar,
     is_waiting: () => waiting,
+    is_in_party: () => in_party,
     has_pending: () => pending_words !== null || in_flight,
   }
 }
