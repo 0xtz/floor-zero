@@ -1,7 +1,9 @@
-import { GEAR_ITEMS } from '../data/game_data'
+import { CRYSTAL_GOLD, GEAR_ITEMS } from '../data/game_data'
 import { ItemSprite } from './item_sprite'
 
-export function GearSection() {
+// the home page shows what you wear, the About page also the tools
+export function GearSection({ is_full = false }: Readonly<{ is_full?: boolean }>) {
+  const items = is_full ? GEAR_ITEMS : GEAR_ITEMS.filter((item) => !item.is_tool)
   return (
     <section id="gear" className="band band_gear" aria-labelledby="gear_title">
       <div className="section_inner">
@@ -25,7 +27,7 @@ export function GearSection() {
             </tr>
           </thead>
           <tbody>
-            {GEAR_ITEMS.map((item) => (
+            {items.map((item) => (
               <tr key={item.name}>
                 <td className="gear_item_cell">
                   <div className="gear_item_wrap">
@@ -41,7 +43,7 @@ export function GearSection() {
         </table>
 
         <p className="gear_note">
-          The Guild also buys Purple Crystals found in the caves for 25 gold.
+          The Guild also buys Purple Crystals found in the caves for {CRYSTAL_GOLD} gold.
         </p>
       </div>
     </section>

@@ -47,6 +47,9 @@ export function HeroSection() {
           <a className="topbar_anchor" href="#gear">
             Gear
           </a>
+          <Link className="topbar_anchor" to="/about">
+            About
+          </Link>
           {session?.user ? (
             <button
               type="button"

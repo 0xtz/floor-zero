@@ -1,4 +1,4 @@
-import { CAVE_FLOORS } from '../data/game_data'
+import { CAVE_FLOORS, MONSTERS } from '../data/game_data'
 import { SpriteSheet } from './sprite_sheet'
 
 export function CavesSection() {
@@ -28,61 +28,64 @@ export function CavesSection() {
         </div>
 
         <ol className="floors_shaft">
-          {CAVE_FLOORS.map((entry) => (
-            <li
-              key={entry.floor}
-              className={entry.is_boss ? 'floor_row is_boss' : 'floor_row'}
-            >
-              <div className="floor_depth">
-                <span className="floor_label">Floor</span>
-                <span className="floor_number">{entry.floor}</span>
-              </div>
+          {CAVE_FLOORS.map((entry) => {
+            const monster = MONSTERS[entry.monster]
+            return (
+              <li
+                key={entry.floor}
+                className={entry.is_boss ? 'floor_row is_boss' : 'floor_row'}
+              >
+                <div className="floor_depth">
+                  <span className="floor_label">Floor</span>
+                  <span className="floor_number">{entry.floor}</span>
+                </div>
 
-              <div className="floor_monster">
-                <SpriteSheet
-                  sheet={entry.sheet}
-                  alt=""
-                  class_name={entry.is_boss ? 'monster_boss' : 'monster_sprite'}
-                />
-                <div className="floor_monster_info">
-                  <h3 className="floor_name">
-                    {entry.name}
-                    {entry.is_boss ? (
-                      <span className="boss_tag">{entry.floor === 10 ? 'Boss' : 'Mini boss'}</span>
-                    ) : null}
-                  </h3>
-                  <p className="floor_unlock">
-                    {entry.is_boss
-                      ? `Drops 1 magic stone worth ${entry.stone_gold} gold.`
-                      : `${entry.kills_to_open} kills open the stairs. Stones sell for ${entry.stone_gold} gold.`}
-                  </p>
-                  <p className="floor_hint">
-                    {entry.other_name ? `Also ${entry.other_name}. ` : ''}
-                    Level {entry.level_hint}+ suggested.
-                  </p>
+                <div className="floor_monster">
+                  <SpriteSheet
+                    sheet={monster.sheet}
+                    alt=""
+                    class_name={entry.is_boss ? 'monster_boss' : 'monster_sprite'}
+                  />
+                  <div className="floor_monster_info">
+                    <h3 className="floor_name">
+                      {monster.name}
+                      {entry.is_boss ? (
+                        <span className="boss_tag">{entry.floor === 10 ? 'Boss' : 'Mini boss'}</span>
+                      ) : null}
+                    </h3>
+                    <p className="floor_unlock">
+                      {entry.is_boss
+                        ? `Drops 1 magic stone worth ${monster.stone_gold} gold.`
+                        : `${entry.kills_to_open} kills open the stairs when you are alone. Stones sell for ${monster.stone_gold} gold.`}
+                    </p>
+                    <p className="floor_hint">
+                      {entry.other ? `Also ${MONSTERS[entry.other].name}. ` : ''}
+                      Level {entry.level_hint}+ suggested.
+                    </p>
+                  </div>
                 </div>
-              </div>
 
-              <dl className="floor_stats">
-                <div className="floor_stat">
-                  <dt>HP</dt>
-                  <dd>{entry.hp}</dd>
-                </div>
-                <div className="floor_stat">
-                  <dt>Attack</dt>
-                  <dd>{entry.attack}</dd>
-                </div>
-                <div className="floor_stat">
-                  <dt>Speed</dt>
-                  <dd>{entry.speed}</dd>
-                </div>
-                <div className="floor_stat">
-                  <dt>XP</dt>
-                  <dd>{entry.xp}</dd>
-                </div>
-              </dl>
-            </li>
-          ))}
+                <dl className="floor_stats">
+                  <div className="floor_stat">
+                    <dt>HP</dt>
+                    <dd>{monster.hp}</dd>
+                  </div>
+                  <div className="floor_stat">
+                    <dt>Attack</dt>
+                    <dd>{monster.attack}</dd>
+                  </div>
+                  <div className="floor_stat">
+                    <dt>Speed</dt>
+                    <dd>{monster.speed}</dd>
+                  </div>
+                  <div className="floor_stat">
+                    <dt>XP</dt>
+                    <dd>{monster.xp}</dd>
+                  </div>
+                </dl>
+              </li>
+            )
+          })}
         </ol>
       </div>
     </section>
