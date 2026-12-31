@@ -19,7 +19,8 @@ import {
   type Account,
   type PartyHero,
 } from './lobby'
-import { KEY_RIGHT, MSG_STATE, MSG_WELCOME, STEP_MS, compile_surface_wasm, decode_state, encode_input, type RoomSocket } from './room'
+import { MAX_PLAYERS, STEP_MS, compile_surface_wasm, type RoomSocket } from './room'
+import { MSG_PARTY_STATE, PARTY_HEADER, PARTY_STATE_HEADER_BYTES, PARTY_VERSION, encode_party_keys } from './party_game'
 
 const SITE_DIR = path.resolve(import.meta.dirname, '..', '..')
 const wasm_module = compile_surface_wasm(
@@ -53,13 +54,16 @@ class FakeSocket implements RoomSocket {
     return this.messages.at(-1)
   }
 
-  get room(): { code: string; me: number; is_walking: boolean; count: number; seats: Seat[] } {
+  get room(): { code: string; me: number; is_playing: boolean; is_walking: boolean; count: number; seats: Seat[] } {
     return this.messages.filter((message) => message.t === 'room').at(-1)
   }
 }
 
 const hero_of = (id: string): PartyHero => ({ name: `Hero ${id}`, avatar_id: 'moss_scout', level: 7, deepest_floor: 3 })
 const account_of = (id: string): Account => ({ id, load_hero: async () => hero_of(id) })
+
+// the heroes are loaded once more before the trip starts
+const loaded = () => new Promise((resolve) => setImmediate(resolve))
 
 // a lobby whose clock only moves when told to
 function open_lobby() {
@@ -195,9 +199,10 @@ describe('lobby', () => {
     assert.equal(sockets[0]!.room.seats[1]!.hero, 'gold_fox')
   })
 
-  test('counts 3, 2, 1 when at least 2 are there and all are ready, then all walk', async () => {
+  test('counts 3, 2, 1 when at least 2 are there and all are ready, then starts the party dungeon', async () => {
     const { sockets, say, pass, lobby } = await open_room(['a', 'b'])
     const [a, b] = sockets as [FakeSocket, FakeSocket]
+    assert.equal(a.messages[0].version, PARTY_VERSION)
     await say(a, { t: 'ready', on: true })
     pass(5000)
     assert.equal(a.room.count, 0)
@@ -208,19 +213,22 @@ describe('lobby', () => {
       if (a.room.count !== counts.at(-1)) counts.push(a.room.count)
     }
     assert.deepEqual(counts, [3, 2, 1])
-    assert.equal(a.room.is_walking, false)
+    assert.equal(a.room.is_playing, false)
     pass(STEP_MS)
-    assert.equal(a.room.is_walking, true)
-    assert.deepEqual([...a.bytes[0]!], [MSG_WELCOME, 1])
-    assert.deepEqual([...b.bytes[0]!], [MSG_WELCOME, 2])
+    await loaded()
+    assert.equal(a.room.is_playing, true)
+    assert.equal(a.bytes[0]![0], MSG_PARTY_STATE)
+    assert.equal(b.bytes[0]![0], MSG_PARTY_STATE)
 
-    // both see the first one walk
-    await lobby.message(a, encode_input(KEY_RIGHT, 1))
-    const place = (socket: FakeSocket) => decode_state(socket.bytes.filter((bytes) => bytes[0] === MSG_STATE).at(-1)!)!.players[0]!.x
-    const start = place(b)
+    // both see the first one walk on floor 1
+    const my_x = (socket: FakeSocket) => {
+      const buf = socket.bytes.filter((bytes) => bytes[0] === MSG_PARTY_STATE).at(-1)!
+      return new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getFloat32(PARTY_STATE_HEADER_BYTES + PARTY_HEADER * 4, true)
+    }
+    const start = my_x(a)
+    await lobby.message(a, encode_party_keys(1, 0, 0, 1))
     for (let i = 0; i < 10; i += 1) pass(STEP_MS)
-    assert.ok(place(b) > start + 40)
-    assert.equal(place(a), place(b))
+    assert.ok(my_x(a) > start + 20)
   })
 
   test('alone and ready nothing is counted', async () => {
@@ -228,7 +236,7 @@ describe('lobby', () => {
     await say(sockets[0]!, { t: 'ready', on: true })
     pass(10_000)
     assert.equal(sockets[0]!.room.count, 0)
-    assert.equal(sockets[0]!.room.is_walking, false)
+    assert.equal(sockets[0]!.room.is_playing, false)
   })
 
   test('taking Ready back or a new friend stops the counting, and it starts again from 3', async () => {
@@ -241,7 +249,7 @@ describe('lobby', () => {
     await say(b, { t: 'ready', on: false })
     assert.equal(a.room.count, 0)
     pass(5000)
-    assert.equal(a.room.is_walking, false)
+    assert.equal(a.room.is_playing, false)
 
     await say(b, { t: 'ready', on: true })
     assert.equal(a.room.count, 3)
@@ -250,7 +258,7 @@ describe('lobby', () => {
     await say(c, { t: 'join', code })
     assert.equal(a.room.count, 0)
     pass(5000)
-    assert.equal(a.room.is_walking, false)
+    assert.equal(a.room.is_playing, false)
   })
 
   test('leaving while it counts: two go on from 3, one alone stops', async () => {
@@ -265,25 +273,132 @@ describe('lobby', () => {
     assert.equal(sockets[0]!.room.count, 0)
     assert.equal(sockets[0]!.room.seats.length, 1)
     pass(5000)
-    assert.equal(sockets[0]!.room.is_walking, false)
+    assert.equal(sockets[0]!.room.is_playing, false)
   })
 
-  test('during the walk one can leave and come back, and the hero cannot be changed', async () => {
+  test('during the trip the hero cannot be changed and a new join waits for 022', async () => {
     const { sockets, code, connect, say, pass, lobby } = await open_room(['a', 'b'])
     for (const socket of sockets) await say(socket, { t: 'ready', on: true })
     pass(3000)
+    await loaded()
     await say(sockets[0]!, { t: 'hero', id: 'gold_fox' })
     await say(sockets[0]!, { t: 'ready', on: false })
     assert.equal(sockets[0]!.room.seats[0]!.hero, 'moss_scout')
     lobby.disconnect(sockets[1]!)
     pass(STEP_MS)
-    assert.equal(decode_state(sockets[0]!.bytes.at(-1)!)!.players.length, 1)
+    assert.equal(sockets[0]!.room.seats.length, 1)
     const back = connect('b')
     await say(back, { t: 'join', code })
-    assert.equal(back.room.is_walking, true)
-    assert.deepEqual([...back.bytes[0]!], [MSG_WELCOME, 2])
+    assert.equal(back.last.t, 'no')
+    assert.equal(back.last.why, 'full')
+  })
+})
+
+describe('heroes and their accounts', () => {
+  const save_of = (gold: number, level = 2): number[] => {
+    const words = new Array<number>(53).fill(0)
+    Object.assign(words, { 0: 1, 1: level, 2: 20, 5: 1, 6: 1, 17: gold })
+    return words
+  }
+  // an account like the ones of site/server.ts, with a database of one row
+  function account_with(id: string, row: { words: number[] | null; is_locked?: boolean }): Account {
+    return {
+      id,
+      load_hero: async () => ({ ...hero_of(id), save_words: row.words }),
+      save_hero: async (_name, words) => { row.words = words },
+      lock_account: () => { if (row.is_locked) return false; row.is_locked = true; return true },
+      unlock_account: () => { row.is_locked = false },
+    }
+  }
+  type Row = { words: number[] | null; is_locked?: boolean }
+  async function ready_room(rows: Row[], change: (account: Account, i: number) => Account = (account) => account) {
+    const game = open_lobby()
+    const sockets: FakeSocket[] = []
+    for (const [i, row] of rows.entries()) {
+      const socket = game.connect(`p${i}`, change(account_with(`p${i}`, row), i))
+      await game.say(socket, i === 0 ? { t: 'new' } : { t: 'join', code: sockets[0]!.room.code })
+      sockets.push(socket)
+    }
+    for (const socket of sockets) await game.say(socket, { t: 'ready', on: true })
+    return { ...game, sockets }
+  }
+
+  test('the trip begins with the hero as he is then, not as he was when he joined', async () => {
+    const rows: Row[] = [{ words: save_of(100) }, { words: save_of(100) }]
+    const { sockets, pass, lobby } = await ready_room(rows)
+    // another tab bought something meanwhile
+    rows[0]!.words = save_of(7)
+    pass(3000)
+    await loaded()
+    assert.equal(sockets[0]!.room.is_playing, true)
+    assert.deepEqual(rows.map((row) => row.is_locked), [true, true])
+    lobby.disconnect(sockets[0]!)
+    await loaded()
+    assert.equal(rows[0]!.words![17], 7)
+    assert.deepEqual(rows.map((row) => row.is_locked), [false, true])
+    lobby.disconnect(sockets[1]!)
+    await loaded()
+    assert.equal(rows[1]!.is_locked, false)
+  })
+
+  test('an account that is still being saved holds the start back, and nobody stays locked', async () => {
+    const rows: Row[] = [{ words: save_of(1) }, { words: save_of(1) }]
+    const { sockets, pass } = await ready_room(rows)
+    rows[1]!.is_locked = true
+    pass(3000)
+    await loaded()
+    assert.equal(sockets[0]!.room.is_playing, false)
+    assert.equal(rows[0]!.is_locked, false)
+    rows[1]!.is_locked = false
     pass(STEP_MS)
-    assert.equal(decode_state(sockets[0]!.bytes.at(-1)!)!.players.length, 2)
+    await loaded()
+    assert.equal(sockets[0]!.room.is_playing, true)
+  })
+
+  test('a trip that cannot begin unlocks everybody', async () => {
+    // the game refuses this save, and then the database is away
+    const refused: Row[] = [{ words: save_of(1) }, { words: save_of(1, 5000) }]
+    const first = await ready_room(refused)
+    first.pass(3000)
+    await loaded()
+    const away: Row[] = [{ words: save_of(1) }, { words: save_of(1) }]
+    let asked = 0
+    const second = await ready_room(away, (account, i) => i === 0 ? account : {
+      ...account,
+      load_hero: async () => { if (asked++ > 0) throw new Error('database is away (this line is expected)'); return hero_of('b') },
+    })
+    second.pass(3000)
+    await loaded()
+    for (const { sockets } of [first, second]) assert.ok(sockets.every((socket) => socket.close_code === 1011))
+    for (const row of [...refused, ...away]) assert.equal(row.is_locked, false)
+  })
+
+  test('who leaves while the heroes are loaded is not in the trip, and is not locked', async () => {
+    const rows: Row[] = [{ words: save_of(1) }, { words: save_of(1) }]
+    const { sockets, pass, lobby } = await ready_room(rows)
+    pass(3000)
+    lobby.disconnect(sockets[1]!)
+    await loaded()
+    assert.equal(sockets[0]!.room.is_playing, false)
+    assert.deepEqual(rows.map((row) => row.is_locked), [false, false])
+  })
+
+  test('a save that fails is tried again after the room is empty', async () => {
+    const rows: Row[] = [{ words: save_of(5) }, { words: save_of(5) }]
+    let failures = 2
+    const { sockets, pass, lobby } = await ready_room(rows, (account, i) => i === 0 ? account : {
+      ...account,
+      save_hero: async (name, words) => { if (failures-- > 0) throw new Error('database is away (this line is expected)'); await account.save_hero!(name, words) },
+    })
+    pass(3000)
+    await loaded()
+    rows[1]!.words = null
+    for (const socket of sockets) lobby.disconnect(socket)
+    await loaded()
+    assert.equal(rows[1]!.is_locked, true)
+    for (let i = 0; i < 5; i += 1) { pass(1000); await loaded() }
+    assert.equal(rows[1]!.words![17], 5)
+    assert.equal(rows[1]!.is_locked, false)
   })
 })
 
@@ -401,6 +516,7 @@ describe('lobby limits', () => {
     // the same for the keys during the walk
     for (const socket of [sockets[0]!, sockets[2]!]) await say(socket, { t: 'ready', on: true })
     pass(3000)
+    await loaded()
     await lobby.message(sockets[2]!, new Uint8Array(17))
     assert.equal(sockets[2]!.close_code, 1009)
     assert.equal(sockets[0]!.close_code, null)

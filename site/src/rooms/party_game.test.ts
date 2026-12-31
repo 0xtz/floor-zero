@@ -1,0 +1,326 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { describe, test } from 'node:test'
+import { is_in_party, is_older_than_party, mark_in_party, unmark_in_party } from '../lib/save-hero'
+import { STEP_MS, compile_surface_wasm, type RoomSocket } from './room'
+import {
+  MSG_PARTY_STATE,
+  PARTY_HEADER,
+  PARTY_SAVE_WORDS,
+  PARTY_STATE_HEADER_BYTES,
+  PartyGame,
+  decode_party_keys,
+  encode_party_keys,
+} from './party_game'
+
+const SITE_DIR = path.resolve(import.meta.dirname, '..', '..')
+const wasm_module = compile_surface_wasm(
+  new Uint8Array(fs.readFileSync(path.resolve(SITE_DIR, '..', 'game', 'web', 'surface.wasm'))),
+)
+
+class FakeSocket implements RoomSocket {
+  bytes: Uint8Array[] = []
+  json: any[] = []
+  close_code: number | null = null
+
+  send(data: Uint8Array | string): void {
+    if (typeof data === 'string') this.json.push(JSON.parse(data))
+    else this.bytes.push(new Uint8Array(data))
+  }
+
+  close(code?: number): void {
+    this.close_code ??= code ?? 1000
+  }
+}
+
+function make_save(level = 0, potions = 0): number[] {
+  const words = new Array<number>(PARTY_SAVE_WORDS).fill(0)
+  words[0] = 1 // SAVE_VERSION
+  words[1] = level
+  words[2] = 20 + level * 5
+  words[5] = 1 // in town
+  words[6] = 1 // floor 1
+  words[18] = potions // POTION index
+  return words
+}
+
+function read_latest_floats(socket: FakeSocket): Float32Array {
+  const buf = socket.bytes.filter((b) => b[0] === MSG_PARTY_STATE).at(-1)!
+  const num_floats = new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getUint16(8, true)
+  const floats = new Float32Array(num_floats)
+  const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
+  for (let i = 0; i < num_floats; i += 1) {
+    floats[i] = view.getFloat32(PARTY_STATE_HEADER_BYTES + i * 4, true)
+  }
+  return floats
+}
+
+describe('party_game', () => {
+  test('bad messages and oversized payloads close only the sender, others play on', () => {
+    let now = 1000
+    const s1 = new FakeSocket()
+    const s2 = new FakeSocket()
+    const game = new PartyGame(
+      wasm_module,
+      [
+        { account_id: 'u1', seat: 1, socket: s1, name: 'A', avatar_id: 'explorer', save_words: make_save(2), save_hero: async () => {}, unlock_account: () => {} },
+        { account_id: 'u2', seat: 2, socket: s2, name: 'B', avatar_id: 'moss_scout', save_words: make_save(2), save_hero: async () => {}, unlock_account: () => {} },
+      ],
+      { now: () => now, seed: 42 },
+    )
+
+    assert.equal(decode_party_keys('{"bad":true}'), null)
+    assert.equal(decode_party_keys(new Uint8Array(17)), null)
+    assert.equal(decode_party_keys(new Uint8Array(5)), null)
+    // invalid dx (3)
+    const bad_dx = encode_party_keys(1, 0, 0, 1)
+    bad_dx[1] = 3
+    assert.equal(decode_party_keys(bad_dx), null)
+    // disallowed key bit (IS_TOUCH = 32)
+    assert.equal(decode_party_keys(encode_party_keys(0, 0, 32, 1)), null)
+
+    // send oversized message from s1
+    assert.equal(game.handle_message(s1, new Uint8Array(17)), false)
+    assert.equal(s1.close_code, 1009)
+    assert.equal(s2.close_code, null)
+
+    // s2 keeps playing and moving
+    const before_x = read_latest_floats(s2)[PARTY_HEADER]
+    assert.equal(game.handle_message(s2, encode_party_keys(1, 0, 0, 1)), true)
+    for (let i = 0; i < 6; i += 1) {
+      now += STEP_MS
+      game.advance(now)
+    }
+    const after_x = read_latest_floats(s2)[PARTY_HEADER]
+    assert.ok(after_x > before_x)
+  })
+
+  test('rate limit closes only the spamming socket', () => {
+    let now = 1000
+    const s1 = new FakeSocket()
+    const s2 = new FakeSocket()
+    const game = new PartyGame(
+      wasm_module,
+      [
+        { account_id: 'u1', seat: 1, socket: s1, name: 'A', avatar_id: 'explorer', save_words: make_save(1), save_hero: async () => {}, unlock_account: () => {} },
+        { account_id: 'u2', seat: 2, socket: s2, name: 'B', avatar_id: 'moss_scout', save_words: make_save(1), save_hero: async () => {}, unlock_account: () => {} },
+      ],
+      { now: () => now, seed: 7 },
+    )
+
+    let closed = false
+    for (let i = 0; i < 80; i += 1) {
+      if (!game.handle_message(s1, encode_party_keys(0, 0, 0, i + 1))) {
+        closed = true
+        break
+      }
+    }
+    assert.equal(closed, true)
+    assert.equal(s1.close_code, 1008)
+    assert.equal(s2.close_code, null)
+  })
+
+  test('taps count exactly once even when sent twice before a step', () => {
+    let now = 1000
+    const s1 = new FakeSocket()
+    const s2 = new FakeSocket()
+    const game = new PartyGame(
+      wasm_module,
+      [
+        { account_id: 'u1', seat: 1, socket: s1, name: 'A', avatar_id: 'explorer', save_words: make_save(1, 2), save_hero: async () => {}, unlock_account: () => {} },
+        { account_id: 'u2', seat: 2, socket: s2, name: 'B', avatar_id: 'moss_scout', save_words: make_save(1, 0), save_hero: async () => {}, unlock_account: () => {} },
+      ],
+      { now: () => now, seed: 11 },
+    )
+    // send TAPS_SHEET (8192) twice between two steps -> toggles open once, not open-then-closed
+    const TAPS_SHEET = 8192
+    assert.equal(game.handle_message(s1, encode_party_keys(0, 0, TAPS_SHEET, 1)), true)
+    assert.equal(game.handle_message(s1, encode_party_keys(0, 0, TAPS_SHEET, 2)), true)
+    now += STEP_MS
+    game.advance(now)
+    const flags = Math.round(read_latest_floats(s1)[16]!)
+    assert.equal(flags & 2, 2)
+  })
+
+  test('save returns word 5 = 1 (home), retries failed DB writes, and keeps account locked until saved', async () => {
+    let now = 1000
+    const saves: number[][] = []
+    let fail_once = true
+    const unlocked: string[] = []
+    const s1 = new FakeSocket()
+    const s2 = new FakeSocket()
+    mark_in_party('lock_u1')
+    assert.equal(is_in_party('lock_u1'), true)
+
+    const game = new PartyGame(
+      wasm_module,
+      [
+        {
+          account_id: 'lock_u1',
+          seat: 1,
+          socket: s1,
+          name: 'A',
+          avatar_id: 'explorer',
+          save_words: make_save(2),
+          save_hero: async (words) => {
+            if (fail_once) {
+              fail_once = false
+              throw new Error('temporary db error')
+            }
+            saves.push(words)
+          },
+          unlock_account: () => {
+            unmark_in_party('lock_u1')
+            unlocked.push('lock_u1')
+          },
+        },
+        {
+          account_id: 'lock_u2',
+          seat: 2,
+          socket: s2,
+          name: 'B',
+          avatar_id: 'moss_scout',
+          save_words: make_save(2),
+          save_hero: async () => {},
+          unlock_account: () => {},
+        },
+      ],
+      { now: () => now, seed: 99 },
+    )
+
+    // save while in dungeon returns home state (word 5 = 1)
+    const mid_save = game.read_save_words(0)!
+    assert.equal(mid_save.length, PARTY_SAVE_WORDS)
+    assert.equal(mid_save[5], 1)
+
+    // disconnect s1 -> first DB write fails, hero stays locked and queued for retry
+    game.remove_player(s1)
+    await Promise.resolve()
+    await Promise.resolve()
+    assert.equal(saves.length, 0)
+    assert.equal(unlocked.length, 0)
+    assert.equal(is_in_party('lock_u1'), true)
+
+    // after backoff passes, retry succeeds and unlocks
+    now += 2000
+    game.advance(now)
+    await new Promise((r) => setTimeout(r, 20))
+    assert.equal(saves.length, 1)
+    assert.equal(saves[0]![5], 1)
+    assert.equal(unlocked.length, 1)
+    assert.equal(is_in_party('lock_u1'), false)
+  })
+
+  // two players, and what was saved for each
+  function open_two(save_hero?: (who: number, words: number[]) => Promise<void>, words = [make_save(2), make_save(2)]) {
+    let now = 1000
+    const sockets = [new FakeSocket(), new FakeSocket()]
+    const saves: number[][][] = [[], []]
+    const unlocked = [0, 0]
+    const game = new PartyGame(wasm_module, sockets.map((socket, i) => ({
+      account_id: `u${i}`, seat: i + 1, socket, name: `P${i}`, avatar_id: 'explorer', save_words: words[i]!,
+      save_hero: async (saved: number[]) => { await save_hero?.(i, saved); saves[i]!.push(saved) },
+      unlock_account: () => { unlocked[i]! += 1 },
+    })), { now: () => now, seed: 5 })
+    return { game, sockets, saves, unlocked, pass: (ms: number) => { now += ms; return game.advance(now) } }
+  }
+
+  test('who went home first is never saved again, also when the others end in one slow step', async () => {
+    // with a scroll each of them goes home when he wants
+    let word = -1
+    for (let i = 18; i < 39 && word < 0; i += 1) {
+      const words = make_save(2)
+      words[i] = 1
+      const { game, sockets, pass } = open_two(undefined, [words, make_save(2)])
+      game.handle_message(sockets[0]!, encode_party_keys(0, 0, 512, 1))
+      pass(STEP_MS)
+      if (sockets[0]!.json.some(({ t }) => t === 'done')) word = i
+    }
+    assert.ok(word > 0, 'no scroll found')
+    const with_scroll = () => { const words = make_save(2); words[word] = 1; return words }
+    const { game, sockets, saves, unlocked, pass } = open_two(undefined, [with_scroll(), with_scroll()])
+    game.handle_message(sockets[0]!, encode_party_keys(0, 0, 512, 1))
+    pass(STEP_MS)
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.deepEqual([saves[0]!.length, saves[1]!.length, ...unlocked], [1, 0, 1, 0])
+    game.handle_message(sockets[1]!, encode_party_keys(0, 0, 512, 1))
+    // five steps at once: in the second one nobody is down there any more
+    assert.ok(pass(STEP_MS * 5) >= 1)
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.deepEqual([saves[0]!.length, saves[1]!.length, ...unlocked], [1, 1, 1, 1])
+    assert.equal(game.is_over, true)
+  })
+
+  test('stopping waits for a write on its way, and writes the newest hero after it', async () => {
+    let let_go = () => {}
+    let writes = 0
+    const { game, sockets, saves, unlocked } = open_two(async (who) => {
+      if (who !== 0) return
+      writes += 1
+      if (writes === 1) await new Promise<void>((resolve) => { let_go = resolve })
+      if (writes === 2) throw new Error('database is away (this line is expected)')
+    })
+    game.remove_player(sockets[0]!)
+    const stopping = game.stop_and_save()
+    let is_stopped = false
+    void stopping.then(() => { is_stopped = true })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.equal(is_stopped, false)
+    let_go()
+    await stopping
+    assert.deepEqual([saves[0]!.length, saves[1]!.length, ...unlocked], [1, 1, 1, 1])
+  })
+
+  test('a press shorter than a step still counts', () => {
+    const { game, sockets, pass } = open_two()
+    const swing_ms = () => read_latest_floats(sockets[0]!)[PARTY_HEADER + 4]!
+    const before = swing_ms()
+    game.handle_message(sockets[0]!, encode_party_keys(0, 0, 1, 1))
+    game.handle_message(sockets[0]!, encode_party_keys(0, 0, 0, 2))
+    pass(STEP_MS)
+    assert.ok(swing_ms() < before, `${before} -> ${swing_ms()}`)
+  })
+
+  test('a browser that loaded the hero before the trip may not save over it', () => {
+    const saves = ((globalThis as any).__floor_zero_party_saves ??= new Map())
+    assert.equal(is_older_than_party('solo', undefined), false)
+    saves.set('p', '2026-12-31 12:00:05.5+00')
+    for (const based_on of [undefined, null, 7, '2026-12-31 12:00:05+00', '2026-12-31 12:00:05.49+00', '2026-12-30 23:00:00+00']) assert.equal(is_older_than_party('p', based_on), true, String(based_on))
+    for (const based_on of ['2026-12-31 12:00:05.5+00', '2026-12-31 12:00:05.51+00', '2026-12-31 12:00:06+00']) assert.equal(is_older_than_party('p', based_on), false, based_on)
+    saves.delete('p')
+  })
+
+  test('30 minutes of fake clock (36,000 steps) keeps wasm memory bounded', () => {
+    let now = 1000
+    const s1 = new FakeSocket()
+    const s2 = new FakeSocket()
+    const game = new PartyGame(
+      wasm_module,
+      [
+        { account_id: 'm1', seat: 1, socket: s1, name: 'A', avatar_id: 'explorer', save_words: make_save(5), save_hero: async () => {}, unlock_account: () => {} },
+        { account_id: 'm2', seat: 2, socket: s2, name: 'B', avatar_id: 'moss_scout', save_words: make_save(5), save_hero: async () => {}, unlock_account: () => {} },
+      ],
+      { now: () => now, seed: 1234 },
+    )
+
+    // prevent FakeSocket arrays from accumulating packets during the memory benchmark
+    s1.send = () => {}
+    s2.send = () => {}
+
+    const heap_start = process.memoryUsage().heapUsed
+    for (let i = 0; i < 36_000; i += 1) {
+      if (i % 40 === 0) {
+        const dx = (i / 40) % 2 === 0 ? 1 : -1
+        game.handle_message(s1, encode_party_keys(dx, 0, 1, i + 1))
+        game.handle_message(s2, encode_party_keys(-dx, 0, 1, i + 1))
+      }
+      now += STEP_MS
+      game.advance(now)
+    }
+    const heap_end = process.memoryUsage().heapUsed
+    const growth_mb = (heap_end - heap_start) / (1024 * 1024)
+    assert.ok(growth_mb < 30, `JS heap grew too much: ${growth_mb.toFixed(1)} MB`)
+    console.log(`30m fake-clock party heap delta: ${growth_mb.toFixed(2)} MB (start=${(heap_start / 1048576).toFixed(1)} MB, end=${(heap_end / 1048576).toFixed(1)} MB)`)
+  })
+})

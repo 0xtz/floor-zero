@@ -144,6 +144,8 @@ pub struct Model {
     dungeon: Dungeon = Dungeon {}
     // my place in Dungeon.fighters. only in a party it is not 0
     me: u64 = 0u64
+    // in the browser, in a party: which windows the server said are open, see `apply_party`
+    party_windows: u32 = 0u32
     // a Refresh is on its way, see `on`
     is_refreshing: bool = false
 }

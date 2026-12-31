@@ -6,6 +6,8 @@ export const KEPT_KEY = 'floor_zero_save_kept'
 export const SAVE_DEBOUNCE_MS = 2500
 export const RETRY_BASE_MS = 2000
 export const RETRY_MAX_MS = 60000
+export const PARTY_WAIT_MS = 250
+export const PARTY_WAIT_MAX_MS = 4000
 
 export function words_equal(a, b) {
   if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
@@ -265,6 +267,9 @@ export function create_sync_runner({
   let boot_timer = null
   let save_timer = null
   let boot_failures = 0
+  let party_waits = 0
+  // set while the hero of the account must come, whatever is in the browser. called with true once he is here
+  let on_taken = null
   let save_failures = 0
 
   function clear_boot_timer() {
@@ -328,7 +333,7 @@ export function create_sync_runner({
           credentials: 'include',
           keepalive,
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ save_words: words }),
+          body: JSON.stringify({ save_words: words, based_on: last_updated_at }),
         }
         if (controller) init.signal = controller.signal
         const response = await fetch_fn(stats_url, init)
@@ -339,6 +344,18 @@ export function create_sync_runner({
           in_flight_keepalive = false
           active_controller = null
           show_guest()
+          return false
+        }
+        if (response.status === 409) {
+          // the hero went down with friends, from this tab or another one: what is here is older. look at the account again
+          in_flight = false
+          in_flight_words = null
+          in_flight_keepalive = false
+          active_controller = null
+          pending_words = null
+          clear_save_timer()
+          ready = false
+          void boot()
           return false
         }
         if (!response.ok) throw new Error(`status ${response.status}`)
@@ -484,8 +501,20 @@ export function create_sync_runner({
       boot_failures = 0
       if (!data.signed_in) {
         show_guest()
+        end_taking(false)
         return
       }
+      if (data.in_party) {
+        // the server has not saved him yet, so the hero in this answer is old
+        on_status('Your hero is still in the dungeon with friends', false)
+        clear_boot_timer()
+        boot_timer = set_timeout(() => {
+          boot_timer = null
+          void boot()
+        }, Math.min(PARTY_WAIT_MAX_MS, PARTY_WAIT_MS * 2 ** party_waits++))
+        return
+      }
+      party_waits = 0
 
       signed_in = true
       user_id = typeof data.stats?.user_id === 'string' && data.stats.user_id
@@ -505,6 +534,11 @@ export function create_sync_runner({
       }
       user_name = data.user?.name || 'Adventurer'
       on_profile({ signed_in: true, user_name, avatar_id })
+
+      if (on_taken) {
+        end_taking(remote_words !== null && apply_cloud(remote_words, remote_updated_at))
+        return
+      }
 
       const local_words = get_local_words()
       const marker = read_marker(storage)
@@ -625,6 +659,35 @@ export function create_sync_runner({
     }
   }
 
+  function end_taking(is_here) {
+    const tell = on_taken
+    on_taken = null
+    tell?.(is_here)
+  }
+
+  // after a party trip: waits until the server has saved him, then takes him, and never sends the one in the browser.
+  // true once he is here, false when there is none to take
+  function reload_from_account() {
+    if (closed) return Promise.resolve(false)
+    pause_saves()
+    ready = false
+    // an answer that is still on its way is about the hero before the trip
+    save_seq++
+    in_flight = false
+    in_flight_words = null
+    if (user_id) write_marker(storage, { user_id, synced: true, updated_at: last_updated_at })
+    return new Promise(resolve => {
+      on_taken = resolve
+      void boot()
+    })
+  }
+
+  // cancel any queued save before a party starts so the browser does not POST /api/stats mid-trip
+  function pause_saves() {
+    clear_save_timer()
+    pending_words = null
+  }
+
   function close() {
     closed = true
     waiting = false
@@ -634,6 +697,8 @@ export function create_sync_runner({
 
   return {
     boot,
+    reload_from_account,
+    pause_saves,
     on_save,
     flush,
     pagehide,

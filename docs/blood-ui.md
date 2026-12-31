@@ -89,7 +89,7 @@ The steps that are built are in `tasks/progress.md`, ticked when confirmed.
 - The save is a list of `u32` words written by `write_save` and validated by `read_save` in `game/floor_zero_ui.blood`.
 - Adding words to the save, all in one change:
   - Only at the end. Never move, remove or reuse a word, and leave `SAVE_VERSION` alone: another version refuses every old hero.
-  - The new layout gets a length of its own, in `read_save` (the old length becomes an `OLD_..._SAVE_WORDS`) and in `is_valid_save_length` in `site/src/routes/api/stats.ts`.
+  - The new layout gets a length of its own, in `read_save` (the old length becomes an `OLD_..._SAVE_WORDS`) and in `is_valid_save_length` in `site/src/lib/save-hero.ts`.
   - A test that a save of the length before still loads.
   - A new hero must have 0 in every new word. If not, teach `is_fresh_hero` in `sync_choice.js` about it, or kept heroes never come back.
   - `SAVE_CAP` in `window.js` (128 words) must have room for it.
@@ -153,9 +153,26 @@ The steps that are built are in `tasks/progress.md`, ticked when confirmed.
 | `join(party, save_ptr, words, look)` | the place 0 to 3, or -1. Only before the first `step`. A hero saved in a dungeon walks home first, who is hired in town is paid back. `look` is a number of `LOOKS`, the save does not know it |
 | `keys(party, who, dx, dy, held)` | true. What he holds from now on, the same bits as `read_surface_tick`. A short press counts once in the next step, so send a tap only once |
 | `step(party, ms)` | true while somebody is in the dungeon. The first one starts the trip on floor 1. At most 50 ms count |
-| `state(party, who, out_ptr, numbers, text_ptr, bytes)` | how many numbers: 47 of the party (list at `PARTY_HEADER` in `party.blood`), then the ones of `read_surface_tick`, friends like helpers. The text is the message, a line break, the note. 0 when something does not fit: 1100 numbers and 1000 bytes are enough |
-| `save(party, who, out_ptr, words)` | 53, the same save as alone. Who is still in the dungeon is saved there (word 5 = 0) |
+| `state(party, who, out_ptr, numbers, text_ptr, bytes)` | how many numbers: 48 of the party (list at `PARTY_HEADER` in `party.blood`), then the ones of `read_surface_tick`, friends like helpers. The text is the message, a line break, the note. 0 when something does not fit: 1100 numbers and 1000 bytes are enough |
+| `save(party, who, out_ptr, words)` | 53, the same save as alone, as if the hero went home right now (`word 5 = 1`, trip XP/stones/fangs kept and level-up applied) without changing the running party. A dead hero (`hp == 0`) or one already home is saved as is |
+| `leave(party, who)` | true when a hero who was in the dungeon is marked home (`in_town = true`, `is_gone = true`) so monsters ignore him and stairs do not wait for him |
+| `apply(handle, data_ptr, floats, text_ptr, bytes)` | puts the player's own numbers and text from `state` into the local `Model` for the HUD. Gives back the keys the server has to hear, because a window was opened or closed here with the mouse, or -1 when the numbers are bad |
+| `walk(handle, x, y, dx, dy, ms, out_ptr, 3)` | true when the local hero is walked from `(x, y)` using the exact same walls and speed as the server (prediction only; no monsters, hits, or side effects) |
 | `close(party)` | true, and its memory is free |
+
+Who saves the hero around a trip:
+
+- The server reads him from the database when the countdown ends, not when he joins. From then on the account is locked: `POST /api/stats` answers 409, `GET` says `in_party`.
+- The server writes him on each new floor, and when he goes home, falls or is gone. It tries again until it works, and only then unlocks the account. Stopping the server waits for it too.
+- The browser waits for `in_party` to end and then always takes the hero of the account (`reload_from_account` in `sync_choice.js`). Until then the game stands still.
+- Each save of a browser says which hero it began with (`based_on`, the `updated_at` it loaded). Older than the last party save: 409, and that tab loads the account again. The server remembers this in memory, so only until it restarts.
+
+#### Party WebSocket wire format (step 020)
+- `hello` (server -> browser, JSON): `{ t: 'hello', version: 1, heroes: [...] }`. A browser with another `PARTY_VERSION` shows "Please reload" and disconnects.
+- `room` (server -> browser, JSON): `{ t: 'room', code, me, is_playing, is_walking: false, count, seats }`.
+- `done` (server -> browser, JSON): `{ t: 'done', why: 'home' | 'dead' | 'left' | 'error' }` after the server saves the hero.
+- `MSG_PARTY_KEYS = 3` (browser -> server, 12 bytes, max 16, little-endian): `[type=3 (u8), dx+1 (u8), dy+1 (u8), 0 (u8), held (u32), seq (u32)]`. Taps are accumulated and cleared once per step so every tap counts exactly once. Bad shape, oversized payload, or >60 messages/s closes only that socket.
+- `MSG_PARTY_STATE = 4` (server -> browser, little-endian): 16-byte header `[type=4 (u8), who (u8), tick (u16), last_seq (u32), num_floats (u16), text_len (u16), 0 (u32)]`, followed by `num_floats` `f32` values from `read_surface_party_state` and `text_len` UTF-8 bytes (`message\nnote`). No other player's save is ever sent.
 - `sight` is how far monsters see that fighter, so a lantern works for the one who carries it.
 
 ### Helpers
@@ -197,7 +214,7 @@ The steps that are built are in `tasks/progress.md`, ticked when confirmed.
 
 ### Guild and shop
 - `SHOP` in `game/content.blood` is the whole list: name, kind, price, amount and how many the hero can have. Gear of one kind does not add up, `bonus` picks the best one owned.
-- The place in `SHOP` is also the picture number and the place in the save. Add new items at the end, raise `ITEM_COUNT`, and raise the `21` in the array types and the `53` in the save tests. The first 20 (`ITEM_WORDS`) are saved together, the Fang Blade has a word of its own behind `best_floor`, so nothing before it moves. `read_save` tells old layouts apart by their length, so give the last one its own length there, like `OLD_ITEMS_SAVE_WORDS`, `OLD_43_SAVE_WORDS` and `OLD_44_SAVE_WORDS`. The API in `site/src/routes/api/stats.ts` has the same list of lengths.
+- The place in `SHOP` is also the picture number and the place in the save. Add new items at the end, raise `ITEM_COUNT`, and raise the `21` in the array types and the `53` in the save tests. The first 20 (`ITEM_WORDS`) are saved together, the Fang Blade has a word of its own behind `best_floor`, so nothing before it moves. `read_save` tells old layouts apart by their length, so give the last one its own length there, like `OLD_ITEMS_SAVE_WORDS`, `OLD_43_SAVE_WORDS` and `OLD_44_SAVE_WORDS`. The API in `site/src/lib/save-hero.ts` has the same list of lengths.
 - Pictures: `assets/items/shop.jpg` (1 row of 4), then `shop_1.jpg` and `shop_2.jpg` (2 rows of 4 each). `game/web/icons.js` draws them in surface slots 100 and up. An item without a picture shows text only. The Fang Blade borrows the picture of the Magic Sword there.
 - The Fang Blade costs a rare fang on top of its gold (`NO_FANG` in `offer`) and is never in a chest. Fangs are counted apart from the stones (`fangs`, `trip_fangs`), so `Sell All` leaves them; `sell_fang` sells one at a time, at the average of what they are worth. The frame never starts on that button.
 - The Guild is a room (`guild_room` in `map.blood`, 84x56 tiles of 24 px, `is_in_guild`). It counts as town: `in_town` stays true, the save does not know it, a reload wakes in town. Walking up its steps goes in (`takes_guild_door`), and so do X or a click at the stall (`X Enter`) and the Guild button on a touch screen. `leave_guild` always puts him at `TOWN_DOOR_X/Y`.

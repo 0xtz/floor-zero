@@ -237,7 +237,7 @@ const flush_microtasks = () => new Promise(resolve => setImmediate(resolve))
 
   assert.equal(loaded_remote, false)
   assert.equal(calls.length, 2)
-  assert.deepEqual(JSON.parse(calls[1].body), { save_words: lv6 })
+  assert.deepEqual(JSON.parse(calls[1].body), { save_words: lv6, based_on: 'T1' })
   assert.deepEqual(read_marker(storage), { user_id: 'alice', synced: true, updated_at: 'T2' })
   runner.close()
 }
@@ -316,7 +316,7 @@ const flush_microtasks = () => new Promise(resolve => setImmediate(resolve))
   await runner.boot()
   await flush_microtasks()
 
-  assert.deepEqual(posts, [{ save_words: guest }])
+  assert.deepEqual(posts, [{ save_words: guest, based_on: null }])
   assert.deepEqual(read_marker(storage), { user_id: 'newbie', synced: true, updated_at: 'T1' })
   runner.close()
 }
@@ -440,7 +440,7 @@ const flush_microtasks = () => new Promise(resolve => setImmediate(resolve))
   assert.equal(timers.run_next(), 4000)
   await flush_microtasks()
 
-  assert.deepEqual(saved_body, { save_words: lv3 })
+  assert.deepEqual(saved_body, { save_words: lv3, based_on: 'T1' })
   assert.deepEqual(read_marker(storage), { user_id: 'alice', synced: true, updated_at: 'T2' })
   runner.close()
 }
@@ -642,7 +642,7 @@ function storage_with(words, marker = null) {
   assert.equal(is_fresh_hero(new_hero.with(50, 7)), true)
   assert.equal(is_fresh_hero(new_hero.with(50, 7).with(52, 1)), false)
   // the server takes exactly the save lengths of the game
-  const [, rule] = readFileSync(new URL('../../site/src/routes/api/stats.ts', import.meta.url), 'utf8').match(/is_valid_save_length\(length: number\): boolean \{\s*return (.+)\n/)
+  const [, rule] = readFileSync(new URL('../../site/src/lib/save-hero.ts', import.meta.url), 'utf8').match(/is_valid_save_length\(length: number\): boolean \{\s*return (.+)\n/)
   const server_takes = new Function('length', `return ${rule}`)
   for (let length = 1; length <= 70; length++) {
     const words = [...make_save(), ...new Array(20).fill(0)].slice(0, length)
@@ -844,6 +844,105 @@ function storage_with(words, marker = null) {
   assert.equal(asked, 1)
   assert.deepEqual(posts, [])
   new_runner.close()
+}
+
+// 21. after a party trip: waits until the server has saved him, takes him over everything here, and sends nothing before
+{
+  const old_hero = make_save({ level: 2, gold: 40 })
+  const trip_hero = make_save({ level: 3, gold: 90 })
+  const storage = make_storage()
+  const timers = make_timers()
+  let row = { user_id: 'alice', save_words: old_hero, updated_at: 'T1' }
+  let in_party = false
+  const posts = []
+  const loaded = []
+  const runner = create_sync_runner({
+    storage,
+    set_timeout: timers.set_timeout,
+    clear_timeout: timers.clear_timeout,
+    get_local_words: () => old_hero,
+    on_remote_save: words => { loaded.push(words) },
+    on_fresh_hero: () => assert.fail('no new hero'),
+    ask_choice: () => assert.fail('nothing to ask'),
+    on_profile: () => {},
+    on_status: () => {},
+    fetch_fn: async (_url, init = {}) => {
+      if (init.method !== 'POST') return json_res({ signed_in: true, in_party, user: { name: 'Alice' }, stats: row })
+      const body = JSON.parse(init.body)
+      posts.push(body)
+      if (in_party || body.based_on < row.updated_at) return json_res({ error: 'older' }, 409)
+      row = { ...row, save_words: body.save_words, updated_at: 'T9' }
+      return json_res({ stats: row })
+    },
+  })
+  await runner.boot()
+  in_party = true
+  let is_home = null
+  const reloading = runner.reload_from_account().then(here => { is_home = here })
+  await flush_microtasks()
+  // whatever the game shows meanwhile is not saved
+  runner.on_save(make_save({ level: 9 }))
+  assert.equal(is_home, null)
+  assert.equal(timers.pending.length, 1)
+  in_party = false
+  row = { ...row, save_words: trip_hero, updated_at: 'T5' }
+  timers.run_next()
+  await reloading
+  assert.equal(is_home, true)
+  assert.deepEqual(loaded, [trip_hero])
+  assert.deepEqual(posts, [])
+  // from here on it saves as always
+  const next = make_save({ level: 3, gold: 95 })
+  runner.on_save(next)
+  timers.run_next()
+  await flush_microtasks()
+  assert.deepEqual(posts, [{ save_words: next, based_on: 'T5' }])
+  assert.deepEqual(row.save_words, next)
+
+  // the hero is also taken when he is the same as here, or the game would stay in the dungeon
+  row = { ...row, save_words: old_hero, updated_at: 'T9' }
+  await runner.reload_from_account()
+  assert.deepEqual(loaded.at(-1), old_hero)
+  runner.close()
+}
+
+// 22. a second tab that did not see the trip: its save is refused, and it takes the hero of the account
+{
+  const storage = make_storage()
+  const timers = make_timers()
+  const trip_hero = make_save({ level: 3, gold: 90 })
+  let row = { user_id: 'alice', save_words: make_save({ level: 2 }), updated_at: 'T1' }
+  let local = make_save({ level: 2 })
+  let posts = 0
+  const runner = create_sync_runner({
+    storage,
+    set_timeout: timers.set_timeout,
+    clear_timeout: timers.clear_timeout,
+    get_local_words: () => local,
+    on_remote_save: words => { local = words },
+    on_fresh_hero: () => {},
+    ask_choice: () => assert.fail('nothing to ask'),
+    on_profile: () => {},
+    on_status: () => {},
+    fetch_fn: async (_url, init = {}) => {
+      if (init.method !== 'POST') return json_res({ signed_in: true, user: { name: 'Alice' }, stats: row })
+      posts += 1
+      return JSON.parse(init.body).based_on < row.updated_at ? json_res({}, 409) : assert.fail('saved over the trip')
+    },
+  })
+  await runner.boot()
+  row = { ...row, save_words: trip_hero, updated_at: 'T5' }
+  local = make_save({ level: 2, gold: 1 })
+  runner.on_save(local)
+  // the first tab writes this when it takes the hero
+  write_marker(storage, { user_id: 'alice', synced: true, updated_at: 'T5' })
+  timers.run_next()
+  await flush_microtasks()
+  await flush_microtasks()
+  assert.equal(posts, 1)
+  assert.deepEqual(local, trip_hero)
+  assert.equal(timers.pending.length, 0)
+  runner.close()
 }
 
 console.log('account.test.mjs: all checks passed')
