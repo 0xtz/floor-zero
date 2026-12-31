@@ -1,5 +1,4 @@
-/// Floor Zero party: 2 to 4 heroes in one dungeon. Each keeps a whole Model, so items, skills and rewards are
-/// the same code as alone. A server runs it through the read_surface_party_ exports, no browser draws it.
+/// What the server and the browser call for a party.
 namespace preview
 
 // `seed` is any number, another one gives other monsters and chests. 0 when there is no room for one more party

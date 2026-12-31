@@ -1,4 +1,4 @@
-/// Floor Zero — 100% Blood UI built on pkg/ui + pkg/ui/web (Core Keeper Cavern theme).
+/// What the browser calls for the hero alone: each moment, save, settings, look, art and room.
 namespace preview
 
 // the read_surface_ prefix is what the preview package's ffi list allows to be exported
