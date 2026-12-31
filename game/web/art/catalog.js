@@ -325,6 +325,12 @@ export default {
     }
   },
   "items": {
+    "badges": {
+      "file": "items/badges.png",
+      "cell": 60,
+      "feet": 51,
+      "rows": 2
+    },
     "shop": {
       "file": "items/shop.png",
       "cell": 64,

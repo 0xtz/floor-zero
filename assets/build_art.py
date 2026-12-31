@@ -9,6 +9,7 @@ assets/monsters/NAME.jpg  4 rows: idle, attack, hurt, fall
 assets/items/shop.jpg     1 row: potion, iron sword, steel sword, magic sword
 assets/items/shop_1.jpg   2 rows, more of the same: big potion, 3 armors / 2 boots, 2 rings
 assets/items/shop_2.jpg   2 rows: bomb, key, chest, book / blue potion, lantern, scroll, crystal
+assets/items/badges.jpg   2 rows, not for the shop: shield, staff, flask, boot / contract, medal, horn, banners
 Sheets have 4 columns of square cells on a magenta background.
 assets/backgrounds/NAME.jpg  one 8:3 picture with the ground at the bottom
 assets/maps/NAME.jpg  one 3:2 dungeon map. town.webp is made by hand, this script leaves it alone
@@ -86,7 +87,13 @@ def build(src, out, rows, can_breathe):
         left, end = col * cell, (col + 1) * cell
         band[:, left + at : end] = band[:, left + at + n : end + n].copy()
         band[:, end : end + n] = (255, 0, 255)  # the spilled tip in the next pose
-    if out.parent.name == "items":  # purple glass and crystal stay, they have some green and magenta has none
+    if name == "items/badges":  # the glow of the staff is magenta with a little white in it, its crystal is far from that
+        pink = np.minimum(rgb[..., 0], rgb[..., 2]) - rgb[..., 1]
+        solid = pink < 125
+        beside = sum(np.roll(solid, step, axis).astype(int) for step in (1, -1) for axis in (0, 1))
+        # single sparks, and edges with the background shining through. the crystal is more blue than red
+        solid &= (beside > 0) & ((beside == 4) | (pink < 35) | (rgb[..., 2] > rgb[..., 0] + 20))
+    elif out.parent.name == "items":  # purple glass and crystal stay, they have some green and magenta has none
         solid = (rgb[..., 1] > 50) | (np.minimum(rgb[..., 0], rgb[..., 2]) < 110)
     else:
         solid = np.minimum(rgb[..., 0], rgb[..., 2]) - rgb[..., 1] < 30
@@ -140,7 +147,7 @@ for kind in [*ROWS, "backgrounds"]:
             if kind == "backgrounds":
                 catalog[kind][src.stem] = build_background(src, OUT / kind / f"{src.stem}.webp")
             else:
-                is_more = kind in MORE_ROWS and src.stem[-2:-1] == "_"
+                is_more = kind in MORE_ROWS and (src.stem[-2:-1] == "_" or src.stem == "badges")
                 rows = MORE_ROWS[kind] if is_more else ROWS[kind]
                 catalog[kind][src.stem] = build(src, OUT / kind / f"{src.stem}.png", rows, not is_more and kind != "items")
 (OUT / "catalog.js").write_text(
