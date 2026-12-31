@@ -205,7 +205,7 @@ Crisp pixel art, clean readable edges between floor, furniture and wall.
 No characters, no people, no animals, no text, no letters, no numbers, no labels, no UI, no border frame, no perspective tilt, no blur.
 ```
 
-### Needed for step 026: Mumble, the Guild mascot
+### Built in step 026: Mumble, the Guild mascot
 Attach `assets/heroes_map/explorer.jpg`. Save as `assets/heroes_map/mumble.jpg`. No second sheet: he never fights.
 ```text
 Pixel art sprite sheet for a top-down 2.5D game, same style, pixel size, outline and camera angle as the attached hero, but a different character: Mumble, the friendly mascot of an adventurers' guild. A small, round, chubby mole standing on two legs, soft dark brown fur, big pink nose, tiny happy eyes, round copper goggles pushed up on his forehead, a teal guild vest with gold trim and one round copper medal with a plain star, a little lantern on his belt, big digging paws. No weapon. Cute and funny, an original design. He is shorter and wider than the hero, about 60% of the cell height.
