@@ -37,6 +37,7 @@ Single index of docs, scripts, and key files so you don't need to search the rep
 - [site/server.ts](../site/server.ts) — single Bun production server for the home page, `/game/*`, `/health`, login and saves (checked by `bun run test` in `site/`)
 - [site/src/rooms/lobby.ts](../site/src/rooms/lobby.ts) — party rooms: code, places, Ready, countdown and all limits; [room.ts](../site/src/rooms/room.ts) walks the players, checked by `bun run test` in `site/`
 - [game/web/party.js](../game/web/party.js) — the question at the dungeon gate, the room window and walking with friends (styles in `party.css`, drawing in [room_view.js](../game/web/room_view.js), also used by `room_test.html`)
+- [site/src/routes/about.tsx](../site/src/routes/about.tsx) — public `/about` page ("About the game"); its numbers are in [site/src/data/game_data.ts](../site/src/data/game_data.ts), checked against the Blood code by `web/account.test.mjs`; see [tasks/029-about-page.md](../tasks/029-about-page.md)
 - [Dockerfile](../Dockerfile) — multi-stage Bun container image for the site and game
 
 ## Blood repo docs (`~/.local/blood/src/`, outside this repo)
