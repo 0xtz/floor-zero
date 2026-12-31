@@ -4,25 +4,17 @@ import { renderer } from '../render/renderer.ts'
 import type { Frame, Point, Timer } from '../types.ts'
 import { type GameWindow, openWindow } from '../window.ts'
 import {
-  type MaybeFake, clampI32, el, ev, focus, isFocusVisible, isInputElement, isInteractiveOutside,
-  isNavKey, isNodeComposing, isTextTarget, posFinite, setText,
+  clampI32, clampTimeoutMs, el, ev, focus, isFocusVisible, isInputElement, isInteractiveOutside,
+  isNavKey, isNodeComposing, isRootTarget, isTextTarget, posFinite, setText, wheelSteps,
 } from './events.ts'
+import { fail } from './fail.ts'
 import { frameDigest } from './frame_digest.ts'
-import { createAnnouncer, ensureHostStyle, ensureLiveRegions, ensureOverlayCanvases } from './page_parts.ts'
+import { createAnnouncer, dressSurface, ensureHostStyle, ensureLiveRegions, ensureOverlayCanvases } from './page_parts.ts'
 import { type OnUserFocus, semantics } from './semantics.ts'
 
 interface StartOptions { captureScroll?: boolean }
 type Announce = ReturnType<typeof createAnnouncer>['announce']
 export interface Teardown { (): void; announce?: Announce }
-
-// Browsers wrap `setTimeout` delays past signed 32-bit int max to 1 ms.
-export const MAX_TIMEOUT_MS = 2_147_483_647
-
-export function clampTimeoutMs(delayMs: number) {
-  if (typeof delayMs !== 'number' || Number.isNaN(delayMs) || delayMs <= 0) return 0
-  if (!Number.isFinite(delayMs) || delayMs >= MAX_TIMEOUT_MS) return MAX_TIMEOUT_MS
-  return Math.ceil(delayMs)
-}
 
 export async function start(opts: StartOptions = {}): Promise<Teardown> {
   // the check below throws when one is missing
@@ -312,29 +304,7 @@ export async function start(opts: StartOptions = {}): Promise<Teardown> {
   }
 
   try {
-    const hasTabIndex = (typeof surface.getAttribute === 'function'
-      ? surface.getAttribute('tabindex')
-      : (surface as MaybeFake).attrs?.tabindex) != null
-    const addAttrOnce = (node: MaybeFake, name: string, val: string) => {
-      const had = (typeof node.getAttribute === 'function' ? node.getAttribute(name) : node.attrs?.[name]) != null
-      if (!had && typeof node.setAttribute === 'function') {
-        node.setAttribute(name, val)
-        cleanups.push(() => node.removeAttribute?.(name))
-      }
-    }
-    if (!hasTabIndex && typeof surface.setAttribute === 'function') {
-      surface.setAttribute('tabindex', '-1')
-      cleanups.push(() => surface.removeAttribute?.('tabindex'))
-    }
-    addAttrOnce(back, 'aria-hidden', 'true')
-    addAttrOnce(labelsEl, 'aria-hidden', 'true')
-    for (const c of [access, accessOverlay]) {
-      addAttrOnce(c, 'translate', 'no')
-      if (c.classList && !c.classList.contains('notranslate')) {
-        c.classList.add('notranslate')
-        cleanups.push(() => c.classList.remove('notranslate'))
-      }
-    }
+    cleanups.push(...dressSurface(surface, [back, labelsEl], [access, accessOverlay]))
     const resolveFocusMode: OnUserFocus = (node, input, fromTab, ambiguous = false) => {
       const postBlur = blurredSinceInput
       blurredSinceInput = false
@@ -433,20 +403,10 @@ export async function start(opts: StartOptions = {}): Promise<Teardown> {
     listen(surface, 'pointercancel', onPointerCancel)
     listen(surface, 'wheel', (e: WheelEvent) => {
       if (tornDown || ui.dead || e.defaultPrevented || e.ctrlKey || e.metaKey) return
-      if (!Number.isFinite(e.deltaX) || !Number.isFinite(e.deltaY)) return
-      const mult = e.deltaMode === 1 ? 24 : e.deltaMode === 2 ? (height || 600) : 1
-      // EV_SCROLL uses content-motion sign (+a content right, +b content down); DOM wheel is viewport-offset.
-      const dx = -e.deltaX * mult
-      const dy = -e.deltaY * mult
-      if (!Number.isFinite(dx) || !Number.isFinite(dy)) return
-      const sx = clampI32(dx * 16)
-      const sy = clampI32(dy * 16)
-      if ((dx === 0 && dy === 0) || (sx === 0 && sy === 0)) return
-      if (dispatchScroll(readPoint(e), sx, sy)) e.preventDefault()
+      const by = wheelSteps(e, height)
+      if (!by) return
+      if (dispatchScroll(readPoint(e), by[0], by[1])) e.preventDefault()
     }, { passive: false })
-    const isRootTarget = (node: EventTarget | null) => !node || node === window || node === document
-      || (document.body != null && node === document.body)
-      || (document.documentElement != null && node === document.documentElement)
     const inSurface = (node: EventTarget | null) => !!node && (surface.contains(node as Node) || access.contains(node as Node) || accessOverlay.contains(node as Node))
     listen(window, 'keydown', (e: KeyboardEvent) => {
       if (tornDown || ui.dead) return
@@ -543,14 +503,5 @@ export async function start(opts: StartOptions = {}): Promise<Teardown> {
   } catch (err) {
     teardown()
     throw err
-  }
-}
-
-export function fail(err: unknown) {
-  setText('status', 'Preview unavailable')
-  const errEl = el<HTMLDialogElement>('error')
-  if (errEl) {
-    el('error_detail')!.textContent = (err as Error | null)?.message ?? String(err)
-    if (!errEl.open) errEl.showModal()
   }
 }
