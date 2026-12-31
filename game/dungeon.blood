@@ -305,6 +305,8 @@ pub struct Fighter {
     speed: u32 = 0u32
     // time left until his next hit
     hit_wait_ms: u32 = 0u32
+    // total damage dealt to monsters, for balance tests
+    dealt: u32 = 0u32
     path: Path = Path {}
     is_walking: bool = false
     // where he last saw the one he follows, and whether he still has to look there
@@ -1066,6 +1068,7 @@ fn lead(mut a: Fighter) { if !a.is_helper { a.lead_ms = LEAD_MS } }
 fn hurt(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, damage: u32, from: Walker, mut won: Kills) {
     lead(mut d.fighters[who])
     let f = d.foes[i]
+    d.fighters[who].dealt += if damage >= f.hp { f.hp } else { damage }
     f.hurt_ms = HURT_MS
     if damage >= f.hp {
         let monster = monster_of(floor, f.kind)
