@@ -5,7 +5,6 @@ import { get_db_pool } from '../../lib/db'
 import {
   ensure_title_cols,
   is_in_party,
-  is_older_than_party,
   is_party_lock_fresh_db,
   parse_save_words,
   read_save_stats,
@@ -39,6 +38,8 @@ interface RawBoardRow {
 }
 
 const MAX_BODY_BYTES = 8 * 1024
+// the browser then loads the hero of the account again (sync_choice.ts)
+const old_hero_response = () => json_response({ error: 'Your hero went down with friends. Load him again.' }, 409)
 
 function parse_avatar_id(value: unknown): string | null {
   if (typeof value !== 'string') {
@@ -158,9 +159,7 @@ export const Route = createFileRoute('/api/stats')({
 
           const locked_in_mem = is_in_party(session.user.id)
           const locked_in_db = !locked_in_mem && await is_party_lock_fresh_db(session.user.id)
-          if (locked_in_mem || locked_in_db || is_older_than_party(session.user.id, body.based_on)) {
-            return json_response({ error: 'Your hero went down with friends. Load him again.' }, 409)
-          }
+          if (locked_in_mem || locked_in_db) return old_hero_response()
 
           const { level, xp, gold, skills, deepest_floor, chosen_title, best_floor10_tenths } = read_save_stats(save_words)
 
@@ -171,8 +170,9 @@ export const Route = createFileRoute('/api/stats')({
             session.user.id,
             save_words,
             [session.user.id, hero_name, avatar_id, level, deepest_floor, gold, xp, skills, save_words],
-            { clear_party_lock: true, chosen_title, best_floor10_tenths },
+            { from: { based_on: body.based_on }, clear_party_lock: true, chosen_title, best_floor10_tenths },
           )
+          if (!row) return old_hero_response()
 
           return json_response({ stats: row })
         } catch (error) {

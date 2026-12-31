@@ -632,7 +632,7 @@ async function connect() {
   const { url, ticket } = await ask_rooms()
   if (mine !== connection) throw new Error('not wanted any more')
   if (!ticket) throw new Error('no ticket')
-  const address = new URL('/ws/party', url ?? location.href)
+  const address = new URL('/ws/party', new URL(url ?? '/', location.href))
   address.protocol = address.protocol === 'https:' ? 'wss:' : 'ws:'
   address.searchParams.set('ticket', ticket)
   await new Promise<unknown>((resolve, reject) => {
@@ -1281,7 +1281,7 @@ dialog.addEventListener('close', () => {
 
 // ---- the dungeon gate
 
-// without party rooms (the dev server) nobody is asked at the gate
+// there are always party rooms. only when the site has lost its settings for them nobody is asked at the gate, and he can still play alone
 let has_rooms = false
 ask_rooms()
   .then(answer => { has_rooms = answer.has_rooms === true })

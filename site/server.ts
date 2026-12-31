@@ -392,6 +392,8 @@ export async function start_server(options?: {
   }
   // site and rooms in one program: nobody else has to know it
   const rooms_secret = (process.env.ROOMS_SECRET ||= crypto.randomBytes(32).toString('hex'))
+  // read by /api/rooms: the rooms are at the same address as the page
+  if (!is_rooms_only) process.env.ROOMS_URL = '/'
 
   const assets: Map<string, StaticAsset> = is_rooms_only ? new Map() : load_static_assets(real_root)
   const site_app: SiteApp | null = is_rooms_only
@@ -595,8 +597,6 @@ async function close_pg_pool_if_open(): Promise<void> {
 
 // the whole program: listens, and stops cleanly when it is told to
 export async function run_server(options?: Parameters<typeof start_server>[0]): Promise<void> {
-  // read by /api/rooms: this server has the party rooms itself
-  process.env.HAS_ROOMS = '1'
   const { server, stop } = await start_server(options)
   console.log(`listening on http://0.0.0.0:${server.port}`)
 

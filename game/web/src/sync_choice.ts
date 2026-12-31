@@ -333,15 +333,15 @@ export function create_sync_runner({
   }
 
   function mark_local_unsynced() {
-    const marker = read_marker(storage)
-    if (marker) {
-      if (marker.synced) write_marker(storage, { ...marker, synced: false })
+    // what this tab began with, not what another tab wrote here: it may have taken the hero after a party trip,
+    // and then the older one of this tab would count as the newer save
+    if (signed_in && ready && user_id) {
+      write_marker(storage, { user_id, synced: false, updated_at: last_updated_at })
       return
     }
     // not ready = the account's hero was refused, so this one is not his newer save
-    if (signed_in && ready && user_id) {
-      write_marker(storage, { user_id, synced: false, updated_at: last_updated_at })
-    }
+    const marker = read_marker(storage)
+    if (marker?.synced) write_marker(storage, { ...marker, synced: false })
   }
 
   function schedule_save_timer(delay_ms: number) {
@@ -391,6 +391,8 @@ export function create_sync_runner({
           pending_words = null
           clear_save_timer()
           ready = false
+          // so boot takes the hero of the account, and does not send this one again
+          if (user_id) write_marker(storage, { user_id, synced: true, updated_at: last_updated_at })
           void boot()
           return false
         }

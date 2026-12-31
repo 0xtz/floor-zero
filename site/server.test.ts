@@ -91,6 +91,8 @@ beforeAll(async () => {
     }
   }
   clean_env.PORT = '0'
+  // empty and not left out, or bun reads the real one from site/.env
+  clean_env.DATABASE_URL = ''
 
   server_proc = Bun.spawn(['bun', 'server.ts'], {
     cwd: import.meta.dir,

@@ -189,3 +189,5 @@ Free hero switching. Skills not decided, so not changed.
   - Task file: `tasks/030-typescript.md`
 - [~] `031-rooms-on-railway` - party server on Railway, everything else stays on Vercel (user, 2026-12-31)
   - Task file: `tasks/031-rooms-on-railway.md`
+- [~] `032-rooms-always-on` - no HAS_ROOMS switch, an old tab cannot save over a party trip, db:migrate (user, 2026-12-31)
+  - Task file: `tasks/032-rooms-always-on.md`

@@ -38,7 +38,7 @@ cmd_serve() {
   (cd site && ROOMS_ORIGINS=http://localhost:8080 PORT="${rooms_port}" \
     exec bun -e "import { run_server } from './server.ts'; await run_server({ client_dir: 'public' })") &
   trap "kill $! 2>/dev/null || true" EXIT
-  HAS_ROOMS=1 ROOMS_URL="http://localhost:${rooms_port}" bun run --cwd site dev
+  ROOMS_URL="http://localhost:${rooms_port}" bun run --cwd site dev
 }
 
 cmd_online() {
