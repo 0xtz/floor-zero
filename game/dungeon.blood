@@ -290,6 +290,8 @@ pub struct Fighter {
     is_at_chest: bool = false
     // time left in which this hero's helpers attack, see `lead`
     lead_ms: u32 = 0u32
+    // a friend of a party who went home or died. he keeps his place in `fighters`, nobody sees him
+    is_gone: bool = false
     // walks behind a hero and fights beside him, see `move_helpers`
     is_helper: bool = false
     // a helper: who he looks like, a place in LOOKS, and what he does, a place in ROLES
@@ -381,8 +383,8 @@ fn distance(a: Walker, b: Walker) -> f32 {
 // nothing can hurt him
 fn is_guarded(a: Fighter) -> bool { a.guard_ms > 0u32 || a.dash > 0.0 }
 
-// a helper without hp. he keeps his place in `fighters`
-fn is_down(a: Fighter) -> bool { a.is_helper && a.hp == 0u32 }
+// a helper without hp, or a friend who is gone. he keeps his place in `fighters`
+fn is_down(a: Fighter) -> bool { a.is_gone || a.is_helper && a.hp == 0u32 }
 
 // monsters do not see a helper who lies there or who does not fight
 fn is_ignored(a: Fighter) -> bool { is_down(a) || a.is_helper && a.role == NO_ROLE }
@@ -484,7 +486,7 @@ fn spawn(mut d: Dungeon, floor: u32) {
         let is_free = true
         for i in 0u64..d.fighters.len() {
             // only heroes count: a helper near the stone circle must not keep the boss away
-            if !d.fighters[i].is_helper && distance(at, d.fighters[i].hero) <= SPAWN_DISTANCE { is_free = false }
+            if !d.fighters[i].is_helper && !d.fighters[i].is_gone && distance(at, d.fighters[i].hero) <= SPAWN_DISTANCE { is_free = false }
         }
         for i in 0u64..d.foes.len() {
             if distance(at, d.foes[i].at) < SPAWN_APART { is_free = false }
@@ -1348,6 +1350,14 @@ fn pick_up_stones(mut d: Dungeon, who: u64, floor: u32) -> Found {
 fn is_chased(d: Dungeon) -> bool {
     for i in 0u64..d.foes.len() {
         if d.foes[i].state != FOE_WANDER && can_fight(d.foes[i]) { return true }
+    }
+    false
+}
+
+// a monster is after fighter `who` or a helper. alone that is the same as `is_chased`
+fn is_hunted(d: Dungeon, who: u64) -> bool {
+    for f in d.foes {
+        if f.state != FOE_WANDER && can_fight(f) && (f.target == who || d.fighters[f.target].is_helper) { return true }
     }
     false
 }
