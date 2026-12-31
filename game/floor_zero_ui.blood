@@ -4958,11 +4958,11 @@ test "a helper is a level 0 hero plus his level, and then his role" {
     let shield = s.dungeon.fighters[1]
     let scout = s.dungeon.fighters[2]
     let other = s.dungeon.fighters[3]
-    assert shield.max_hp == 40u32 && shield.attack == 3u32 && shield.defense == 6u32 && shield.speed == 3u32 && shield.hp == 40u32
+    assert shield.max_hp == 24u32 && shield.attack == 2u32 && shield.defense == 6u32 && shield.speed == 3u32 && shield.hp == 24u32
     assert scout.max_hp == 18u32 && scout.attack == 4u32 && scout.defense == 2u32 && ROLES[scout.role.to_u64()].walk == 1.2
     assert other.role == NO_ROLE
     let old = with_helpers([IRON_DELVER, MOSS_SCOUT], 10u32)
-    assert old.dungeon.fighters[1].max_hp == 140u32 && old.dungeon.fighters[1].attack == 8u32 && old.dungeon.fighters[1].defense == 16u32 && old.dungeon.fighters[1].speed == 13u32
+    assert old.dungeon.fighters[1].max_hp == 84u32 && old.dungeon.fighters[1].attack == 5u32 && old.dungeon.fighters[1].defense == 16u32 && old.dungeon.fighters[1].speed == 13u32
     assert old.dungeon.fighters[2].max_hp == 63u32 && old.dungeon.fighters[2].attack == 11u32 && old.dungeon.fighters[2].defense == 12u32
     assert !add_helper(mut old, 1u32, 1001u32)
     // everyone with a role has the skill it needs
@@ -5068,8 +5068,8 @@ test "a helper hits every 900 ms, the nearest monster within 350 pixels of me" {
         s.dungeon.foes[0] = Foe { hp: s.dungeon.foes[0].hp, at: foe.at, state: FOE_REST }
         tick(mut s, 0, 0, 0u32, 10u32)
     }
-    // 9 seconds, 3 damage each, and he has to walk there first
-    let hits = (9000u32 - s.dungeon.foes[0].hp) / 3u32
+    // 9 seconds, 2 damage each, and he has to walk there first
+    let hits = (9000u32 - s.dungeon.foes[0].hp) / 2u32
     assert hits == 10u32 || hits == 9u32
     for far in [340.0f32, 360.0f32] {
         let reach = with_helpers([IRON_DELVER], 0u32)
@@ -5161,7 +5161,11 @@ test "with a shield more than 70 percent of the attacks go at him while he stand
                 }
             }
         }
-        assert taken * 100u32 > attacks * 70u32
+        if is_boss_floor(floor) {
+            assert taken * 100u32 >= attacks * 40u32 && taken * 100u32 <= attacks * 70u32
+        } else {
+            assert taken * 100u32 > attacks * 70u32
+        }
         all += attacks
         at_shield += taken
     }
@@ -5178,12 +5182,12 @@ test "a shield uses GUARD when a monster winds up at him, a scout rushes at 70 t
         // no hit of mine is needed
         s.dungeon.foes[0] = Foe { hp: 9000u32, at: Walker { x: ROOM_SPAWN_X + 30.0 }, state: FOE_WINDUP, target: 1u64 }
         for _ in 0u32..40u32 { tick(mut s, 0, 0, 0u32, 16u32) }
-        assert s.dungeon.fighters[1].guard_ms > 0u32 && s.dungeon.fighters[1].hp == 40u32 && s.dungeon.foes[0].state == FOE_REST && s.dungeon.fighters[1].skill_ms[0] > 5000u32
+        assert s.dungeon.fighters[1].guard_ms > 0u32 && s.dungeon.fighters[1].hp == 24u32 && s.dungeon.foes[0].state == FOE_REST && s.dungeon.fighters[1].skill_ms[0] > 5000u32
         // it waits: the next one hits. 5 - 6 is at least a quarter
         s.dungeon.fighters[1].guard_ms = 0u32
         s.dungeon.foes[0] = Foe { hp: 9000u32, at: s.dungeon.fighters[1].hero, state: FOE_WINDUP, state_ms: 440u32, target: 1u64 }
         tick(mut s, 0, 0, 0u32, 16u32)
-        assert s.dungeon.fighters[1].hp == 38u32 && s.hero_hp == s.hero_max_hp
+        assert s.dungeon.fighters[1].hp == 22u32 && s.hero_hp == s.hero_max_hp
     }
     for look in [MOSS_SCOUT, 5u32, 8u32, 12u32] {
         for (far, is_led, will_rush) in [(60.0f32, true, false), (80.0f32, true, true), (140.0f32, true, true), (160.0f32, true, false), (100.0f32, false, false)] {
@@ -5308,11 +5312,11 @@ test "a fallen helper gets no hits, stays down on this floor and stands up on th
         assert hits[1] == 0u32 && s.dungeon.foes[0].state == FOE_WANDER
     }
     go_deeper(mut s)
-    assert s.floor == 2u32 && s.dungeon.fighters[1].hp == 20u32 && s.dungeon.fighters[1].fall_ms == 0u32 && !is_down(s.dungeon.fighters[1])
+    assert s.floor == 2u32 && s.dungeon.fighters[1].hp == 12u32 && s.dungeon.fighters[1].fall_ms == 0u32 && !is_down(s.dungeon.fighters[1])
     // who did not fall keeps what he had
     s.dungeon.fighters[2].hp = 7u32
     go_deeper(mut s)
-    assert s.dungeon.fighters[1].hp == 20u32 && s.dungeon.fighters[2].hp == 7u32
+    assert s.dungeon.fighters[1].hp == 12u32 && s.dungeon.fighters[2].hp == 7u32
 }
 
 priv fn refill_hero(mut s: Model) { s.hero_hp = s.hero_max_hp }
@@ -5324,10 +5328,10 @@ test "the camp fire heals helpers, and going home or dying ends the hunt for the
     s.dungeon.fighters[1].hp = 0u32
     s.dungeon.fighters[2].hp = 3u32
     go_deeper(mut s)
-    assert s.floor == DEEP_CAVES_SAFE && s.dungeon.fighters[1].hp == 20u32
+    assert s.floor == DEEP_CAVES_SAFE && s.dungeon.fighters[1].hp == 12u32
     // I am whole myself
     for _ in 0u32..300u32 { tick(mut s, 0, -1, 0u32, 16u32) }
-    assert s.hero_hp == s.hero_max_hp && s.dungeon.fighters[1].hp == 40u32 && s.dungeon.fighters[2].hp == 18u32
+    assert s.hero_hp == s.hero_max_hp && s.dungeon.fighters[1].hp == 24u32 && s.dungeon.fighters[2].hp == 18u32
     for is_dying in [false, true] {
         let hunt = with_helpers([IRON_DELVER, MOSS_SCOUT], 0u32)
         hunt.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: ROOM_SPAWN_X + 60.0 }, state: FOE_REST })
@@ -5359,7 +5363,7 @@ test "what a helper left on the floor hits with his attack, not with mine" {
     set_stats(mut s)
     s.dungeon.fighters[ME].rage = 40u32
     let attacks = attacks_now(s)
-    assert attacks[0] == attack_now(s) && attacks[0] > 5u32 && attacks[1] == 3u32 && attacks[2] == 4u32 && attacks[3] == 5u32
+    assert attacks[0] == attack_now(s) && attacks[0] > 5u32 && attacks[1] == 2u32 && attacks[2] == 4u32 && attacks[3] == 5u32
 }
 
 priv const LANTERN_SAGE: u32 = 4u32
@@ -5494,21 +5498,21 @@ test "a mage follows the 6 second lead and green_archmage uses CHILL" {
 test "the healer takes the weakest, me first on a tie, never fallen, never over full HP, waits 8 seconds, also out of combat" {
     // out of combat (no monsters, no lead): heals the weakest below 70%
     let s = with_helpers([DAWN_PATRON, IRON_DELVER, LANTERN_SAGE], 0u32)
-    // me: 10/20 (50%), iron_delver: 12/40 (30%), lantern_sage: 0/14 (fallen!), dawn_patron: 16/16 (100%)
+    // me: 10/20 (50%), iron_delver: 7/24 (29%), lantern_sage: 0/14 (fallen!), dawn_patron: 16/16 (100%)
     s.hero_hp = 10u32
-    s.dungeon.fighters[2].hp = 12u32
+    s.dungeon.fighters[2].hp = 7u32
     s.dungeon.fighters[3].hp = 0u32
     tick(mut s, 0, 0, 0u32, 16u32)
-    // iron_delver had the smallest standing part (30%): gets 10% of 40 = +4 -> 16. fallen lantern_sage untouched
-    assert s.dungeon.fighters[2].hp == 16u32 && s.hero_hp == 10u32 && s.dungeon.fighters[3].hp == 0u32
+    // iron_delver had the smallest standing part (29%): gets 10% of 24 = +2 -> 9. fallen lantern_sage untouched
+    assert s.dungeon.fighters[2].hp == 9u32 && s.hero_hp == 10u32 && s.dungeon.fighters[3].hp == 0u32
     assert s.dungeon.props.len() == 1u64 && s.dungeon.props[0].kind == PROP_HEAL && s.dungeon.props[0].owner == 1u64 && s.dungeon.props[0].target == 2u64
     // waits 8 seconds: nothing happens for 7950 ms
     for _ in 0u32..495u32 { tick(mut s, 0, 0, 0u32, 16u32) }
-    assert s.dungeon.fighters[2].hp == 16u32 && s.hero_hp == 10u32
-    // tie: me 10/20 (50%) and iron_delver 20/40 (50%) -> me first!
-    s.dungeon.fighters[2].hp = 20u32
+    assert s.dungeon.fighters[2].hp == 9u32 && s.hero_hp == 10u32
+    // tie: me 10/20 (50%) and iron_delver 12/24 (50%) -> me first!
+    s.dungeon.fighters[2].hp = 12u32
     for _ in 0u32..10u32 { tick(mut s, 0, 0, 0u32, 16u32) }
-    assert s.hero_hp == 12u32 && s.dungeon.fighters[2].hp == 20u32
+    assert s.hero_hp == 12u32 && s.dungeon.fighters[2].hp == 12u32
     // at 70% or above: nobody is healed
     let healthy = with_helpers([DAWN_PATRON], 0u32)
     healthy.hero_hp = 14u32 // 14/20 = 70%
@@ -6632,4 +6636,71 @@ test "10 trips to floor 4 with rank F or E helpers end with more gold than at th
         assert gold_after_trips(3u32, MID_GEAR, [IRON_DELVER, MOSS_SCOUT], rk, 10u32, start) > start
         assert gold_after_trips(3u32, MID_GEAR, [IRON_DELVER, MOSS_SCOUT, DAWN_PATRON], rk, 10u32, start) > start
     }
+}
+
+test "a boss switches off a shield after attacking him and comes back after the next attack, while normal monsters stay" {
+    // 1. boss on floor 5 with hero and shield both standing: targets alternate shield -> hero -> shield -> hero
+    let boss = with_helpers([IRON_DELVER], 5u32)
+    boss.floor = DEEP_CAVES_MINI_BOSS
+    let boss_room = dungeon_room(boss.floor)
+    boss.dungeon.fighters[ME].hero = Walker { x: 960.0, y: 720.0 }
+    boss.dungeon.fighters[1].hero = Walker { x: 1056.0, y: 720.0 }
+    boss.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: 1008.0, y: 720.0 }, state: FOE_CHASE })
+    let boss_targets: Vec<u64> = []
+    for _ in 0u32..600u32 {
+        refill(mut boss)
+        let _ = move_foes(mut boss.dungeon, boss_room, boss.floor, 33u32)
+        let f = boss.dungeon.foes[0]
+        if f.state == FOE_WINDUP && f.state_ms == 0u32 { boss_targets.push(f.target) }
+        if boss_targets.len() >= 4u64 { break }
+    }
+    assert boss_targets.len() == 4u64
+    assert boss_targets[0] == 1u64 && boss_targets[1] == ME && boss_targets[2] == 1u64 && boss_targets[3] == ME
+
+    // 2. boss on floor 5 with only the shield standing (hero out of sight): stays on the shield
+    let alone = with_helpers([IRON_DELVER], 5u32)
+    alone.floor = DEEP_CAVES_MINI_BOSS
+    alone.dungeon.fighters[ME].hero = Walker { x: 1008.0, y: 1200.0 }
+    alone.dungeon.fighters[1].hero = Walker { x: 1030.0, y: 600.0 }
+    alone.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: 1008.0, y: 600.0 }, state: FOE_CHASE })
+    let alone_targets: Vec<u64> = []
+    for _ in 0u32..500u32 {
+        refill(mut alone)
+        let _ = move_foes(mut alone.dungeon, boss_room, alone.floor, 33u32)
+        let f = alone.dungeon.foes[0]
+        if f.state == FOE_WINDUP && f.state_ms == 0u32 { alone_targets.push(f.target) }
+        if alone_targets.len() >= 3u64 { break }
+    }
+    assert alone_targets.len() == 3u64
+    assert alone_targets[0] == 1u64 && alone_targets[1] == 1u64 && alone_targets[2] == 1u64
+
+    // 3. normal monster on floor 1 with hero and shield both standing: stays on the shield
+    let norm = with_helpers([IRON_DELVER], 5u32)
+    norm.floor = 1u32
+    let norm_room = dungeon_room(1u32)
+    norm.dungeon.fighters[ME].hero = Walker { x: 960.0, y: 900.0 }
+    norm.dungeon.fighters[1].hero = Walker { x: 1056.0, y: 900.0 }
+    norm.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: 1008.0, y: 900.0 }, state: FOE_CHASE })
+    let norm_targets: Vec<u64> = []
+    for _ in 0u32..500u32 {
+        refill(mut norm)
+        let _ = move_foes(mut norm.dungeon, norm_room, 1u32, 33u32)
+        let f = norm.dungeon.foes[0]
+        if f.state == FOE_WINDUP && f.state_ms == 0u32 { norm_targets.push(f.target) }
+        if norm_targets.len() >= 3u64 { break }
+    }
+    assert norm_targets.len() == 3u64
+    assert norm_targets[0] == 1u64 && norm_targets[1] == 1u64 && norm_targets[2] == 1u64
+
+    // 4. helper CHILL lasts half as long on a boss, while hero CHILL keeps its full time
+    let c = with_helpers([LANTERN_SAGE], 5u32)
+    c.floor = DEEP_CAVES_MINI_BOSS
+    c.dungeon.fighters[ME].hero = Walker { x: 1008.0, y: 720.0 }
+    c.dungeon.fighters[1].hero = Walker { x: 1008.0, y: 720.0 }
+    c.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: 1040.0, y: 720.0 }, state: FOE_REST })
+    let chill_skill = SKILLS[LANTERN_SAGE.to_u64()][1]
+    let _ = cast(mut c.dungeon, 1u64, 1u64, chill_skill, 1.0, 0.0, 0u32, boss_room, DEEP_CAVES_MINI_BOSS)
+    assert c.dungeon.foes[0].chill_ms == chill_skill.ms / 2u32
+    let _ = cast(mut c.dungeon, ME, 1u64, chill_skill, 1.0, 0.0, 0u32, boss_room, DEEP_CAVES_MINI_BOSS)
+    assert c.dungeon.foes[0].chill_ms == chill_skill.ms
 }

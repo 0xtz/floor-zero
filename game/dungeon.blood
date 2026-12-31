@@ -223,6 +223,8 @@ pub struct Foe {
     hit_by: u32 = 0u32
     // the place in `fighters` of the one it is after
     target: u64 = 0u64
+    // on a boss floor: true after finishing an attack at a shield, so the next attack skips shields
+    skip_shield: bool = false
 }
 
 // a magic stone on the floor. `kind` is the Foe.kind of the monster that dropped it
@@ -926,38 +928,44 @@ fn find_shield(d: Dungeon, room: str, at: Walker, old: u64) -> u64 {
 }
 
 // the fighter a monster at `at` goes for: a shield close by, else the nearest it can see. fighters.len() when it sees nobody
-fn nearest_seen(d: Dungeon, room: str, at: Walker) -> u64 {
-    let shield = find_shield(d, room, at, d.fighters.len())
-    if shield < d.fighters.len() { return shield }
+fn nearest_seen(d: Dungeon, room: str, at: Walker, skip_shield: bool = false) -> u64 {
+    if !skip_shield {
+        let shield = find_shield(d, room, at, d.fighters.len())
+        if shield < d.fighters.len() { return shield }
+    }
     let found = d.fighters.len()
     let nearest = LOSE_SIGHT
     for i in 0u64..d.fighters.len() {
         let a = d.fighters[i]
-        if is_ignored(a) { continue }
+        if is_ignored(a) || (skip_shield && a.role == SHIELD) { continue }
         let far = distance(at, a.hero)
         if far < a.sight && far < nearest && sees(room, at, a.hero) {
             found = i
             nearest = far
         }
     }
-    found
+    if found < d.fighters.len() || !skip_shield { return found }
+    nearest_seen(d, room, at, false)
 }
 
 // a chasing monster changes to a shield close by, and when it lost sight of its fighter or he fell, to another one it sees.
+// on a boss floor, after attacking a shield, it skips shields for the next attack if someone else is standing and seen.
 // when it sees nobody it still follows the old one, but not one who lies there
 fn find_target(d: Dungeon, mut f: Foe, room: str) {
     if d.fighters.len() == 1u64 { return }
     let old = d.fighters[f.target]
-    let seen = find_shield(d, room, f.at, f.target)
+    let seen = if f.skip_shield { d.fighters.len() } else { find_shield(d, room, f.at, f.target) }
     if seen == f.target { return }
     if seen == d.fighters.len() {
-        if !is_down(old) && distance(f.at, old.hero) <= LOSE_SIGHT && sees(room, f.at, old.hero) { return }
-        seen = nearest_seen(d, room, f.at)
+        let keep_old = !is_down(old) && !(f.skip_shield && old.role == SHIELD) && distance(f.at, old.hero) <= LOSE_SIGHT && sees(room, f.at, old.hero)
+        if keep_old { return }
+        seen = nearest_seen(d, room, f.at, f.skip_shield)
     }
     if seen == d.fighters.len() {
         if is_down(old) { set_state(mut f, FOE_WANDER) }
         return
     }
+    if seen == f.target { return }
     f.target = seen
     // the wall it followed was on the way to the old one
     f.path.detour_ms = 0u32
@@ -973,7 +981,7 @@ fn think(mut d: Dungeon, mut f: Foe, room: str, floor: u32, ms: u32) -> bool {
     let step = (50.0 + monster_of(floor, f.kind).speed.to_f32() * 8.0) * PACE * ms.to_f32() / 1000.0
     match f.state {
         FOE_WANDER => {
-            let seen = nearest_seen(d, room, f.at)
+            let seen = nearest_seen(d, room, f.at, f.skip_shield)
             if seen < d.fighters.len() {
                 f.target = seen
                 set_state(mut f, FOE_CHASE)
@@ -1000,6 +1008,7 @@ fn think(mut d: Dungeon, mut f: Foe, room: str, floor: u32, ms: u32) -> bool {
             if f.state_ms >= WINDUP_MS {
                 set_state(mut f, FOE_REST)
                 let a = d.fighters[f.target]
+                if is_boss_floor(floor) { f.skip_shield = a.role == SHIELD }
                 return far < FOE_HIT_REACH && !is_in_air(a) && !is_guarded(a) && !is_down(a) && a.safe_ms == 0u32
             }
         }
@@ -1206,10 +1215,11 @@ fn cast(mut d: Dungeon, who: u64, slot: u64, k: Skill, way_x: f32, way_y: f32, a
         }
         _ => {
             d.props.push(Prop { kind: PROP_CHILL, at: hero, owner: who, reach: k.reach })
+            let chill = if d.fighters[who].is_helper && is_boss_floor(floor) { k.ms / 2u32 } else { k.ms }
             for i in 0u64..d.foes.len() {
                 let f = d.foes[i]
                 if can_fight(f) && distance(hero, f.at) < k.reach && sees(room, hero, f.at) {
-                    d.foes[i].chill_ms = k.ms
+                    d.foes[i].chill_ms = chill
                     lead(mut d.fighters[who])
                 }
             }
