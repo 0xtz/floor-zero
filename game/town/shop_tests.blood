@@ -1,0 +1,169 @@
+/// Tests: the list of the Guild, buying and selling.
+namespace preview
+
+test "walking past the guild opens nothing, X goes in, and X at the shop opens it once and buys nothing" {
+    let s = Model { gold: 500u32 }
+    // on the road below the notice board
+    s.town_hero = Walker { x: TOWN_GUILD_LEFT - 30.0, y: 815.0 }
+    // too far away for X
+    tick(mut s, 0, 0, TAPS_USE, 16u32)
+    assert !s.is_in_guild && !s.is_at_guild && scene_state(s) == 0.0
+    let was_near = false
+    for _ in 0u32..200u32 {
+        tick(mut s, 1, 0, 0u32, 16u32)
+        assert !s.is_in_guild && !s.is_at_guild
+        if scene_state(s) == 2.0 { was_near = true }
+    }
+    assert was_near && s.town_hero.x > TOWN_GUILD_RIGHT && scene_state(s) == 0.0
+    s.town_hero = Walker { x: TOWN_GUILD_X, y: TOWN_GUILD_Y }
+    tick(mut s, 1, 0, TAPS_USE | HOLDS_SWING, 16u32)
+    assert s.is_in_guild && !s.is_at_guild && scene_state(s) == 0.0
+    s.guild_hero = Walker { x: PLACES[1].x, y: PLACES[1].y }
+    tick(mut s, 1, 0, TAPS_USE | HOLDS_SWING, 16u32)
+    assert s.is_at_guild && s.gold == 500u32 && s.choice == POTION && scene_state(s) == 3.0
+    // X and the way are still down: nothing is bought, chosen or walked
+    let at = s.guild_hero.x
+    for _ in 0u32..100u32 { tick(mut s, 1, 0, HOLDS_SWING, 16u32) }
+    assert s.gold == 500u32 && s.choice == POTION && s.guild_hero.x == at
+    tick(mut s, 0, 0, TAPS_ESCAPE, 16u32)
+    for _ in 0u32..100u32 { tick(mut s, 0, 0, 0u32, 16u32) }
+    assert !s.is_at_guild && !s.is_paused
+}
+
+test "the arrows choose at a calm speed, X buys, sells and closes" {
+    let s = at_guild(100u32)
+    s.magic_stones = 2u32
+    s.stones_value = 7u32
+    tick(mut s, 0, 0, TAPS_ESCAPE, 16u32)
+    tick(mut s, 0, 0, TAPS_USE, 16u32)
+    assert s.choice == CHOOSE_SELL
+    tick(mut s, 0, 0, TAPS_USE, 16u32)
+    assert s.gold == 107u32 && s.magic_stones == 0u32 && s.choice == POTION
+    tick(mut s, 1, 0, 0u32, 16u32)
+    assert s.choice == BIG_POTION
+    tick(mut s, 0, 0, 0u32, 16u32)
+    // held for a bit more than a second: down one row, then five more
+    for _ in 0u32..67u32 { tick(mut s, 0, 1, 0u32, 16u32) }
+    // the fang blade is alone in its row, so the frame went on in the first column
+    assert s.choice == BOMB
+    tick(mut s, 1, 0, 0u32, 16u32)
+    assert s.choice == GOLDEN_KEY
+    tick(mut s, 0, 0, TAPS_USE, 16u32)
+    assert s.items[GOLDEN_KEY] == 1u32 && s.gold == 87u32
+    // every place can be reached, also in one and two columns
+    for columns in 1u64..=3u64 {
+        s.shop_columns = columns
+        s.choice = CHOOSE_CLOSE
+        let seen = 0u32
+        for row in shop_rows(columns) {
+            move_choice(mut s, 0, 1)
+            for item in row {
+                assert s.choice == item
+                seen += 1u32
+                move_choice(mut s, 1, 0)
+            }
+            for _ in row { move_choice(mut s, -1, 0) }
+        }
+        assert seen == 19u32
+    }
+    for _ in 0u32..30u32 { move_choice(mut s, 0, -1) }
+    assert s.choice == CHOOSE_CLOSE
+    tick(mut s, 0, 0, TAPS_USE, 16u32)
+    assert !s.is_at_guild
+    // nothing to sell and nothing to pay with
+    assert at_guild(0u32).choice == CHOOSE_CLOSE
+}
+
+test "gear shows the change against what is worn" {
+    let s = Model {}
+    assert change_text(s, 2u64) == "+7 Attack"
+    s.items[1] = 1u32
+    assert change_text(s, 1u64) == "+3 Attack" && change_text(s, 2u64) == "+4 Attack vs now"
+    s.items[7] = 1u32
+    assert change_text(s, 5u64) == "-7 Defense vs now" && change_text(s, POTION) == "H: 50% HP"
+}
+
+test "buying needs gold, wears the best at once and never sells a weaker one" {
+    let s = at_guild(34u32)
+    buy(mut s, 1u64)
+    assert s.gold == 34u32 && s.hero_attack == 5u32
+    s.gold = 2000u32
+    buy(mut s, 1u64)
+    assert s.gold == 1965u32 && s.hero_attack == 8u32
+    buy(mut s, 1u64)
+    buy(mut s, 3u64)
+    buy(mut s, 2u64)
+    assert s.gold == 865u32 && s.hero_attack == 17u32
+    buy(mut s, 6u64)
+    buy(mut s, 8u64)
+    assert s.hero_defense == 7u32 && s.hero_speed == 6u32
+    // both rings work together
+    s.gold = 2000u32
+    buy(mut s, 10u64)
+    buy(mut s, 11u64)
+    assert s.hero_max_hp == 40u32 && s.hero_hp == 40u32 && power_wait(s) == POWER_MS / 2u32
+    for _ in 0u32..9u32 { buy(mut s, BIG_POTION) }
+    assert s.items[BIG_POTION] == 3u32 && s.gold == 2000u32 - 550u32 - 800u32 - 45u32
+}
+
+test "the fang blade needs a fang and gold, takes one of each, and is forged once" {
+    let s = at_guild(1000u32)
+    assert offer(s, FANG_BLADE) == NO_FANG
+    buy(mut s, FANG_BLADE)
+    assert s.gold == 1000u32 && s.items[FANG_BLADE] == 0u32 && s.hero_attack == 5u32
+    s.fangs = 2u32
+    s.fangs_value = 160u32
+    s.gold = 849u32
+    assert offer(s, FANG_BLADE) == TOO_POOR
+    buy(mut s, FANG_BLADE)
+    assert s.gold == 849u32 && s.fangs == 2u32 && s.items[FANG_BLADE] == 0u32
+    // it is better than the Magic Sword
+    s.items[3] = 1u32
+    s.gold = 851u32
+    s.choice = FANG_BLADE
+    tick(mut s, 0, 0, TAPS_USE, 16u32)
+    assert s.message == "Forged Fang Blade" && s.gold == 1u32 && s.fangs == 1u32 && s.fangs_value == 80u32 && s.items[FANG_BLADE] == 1u32 && s.hero_attack == 19u32
+    s.gold = 1000u32
+    buy(mut s, FANG_BLADE)
+    assert s.gold == 1000u32 && s.fangs == 1u32 && offer(s, FANG_BLADE) == HAS_MOST && offer(s, 2u64) == HAS_BETTER
+}
+
+test "the lists open only at their counters, the reception sells and has nothing to buy" {
+    let y: f32 = 340.0
+    while y < GUILD_OUT_Y {
+        let x: f32 = 150.0
+        while x < 1872.0 {
+            if feet_fit(guild_room(), x, y) {
+                let s = in_guild()
+                s.guild_hero = Walker { x, y }
+                let place = place_near(s.guild_hero)
+                assert (scene_state(s) == 2.0) == (place != NO_PLACE)
+                tick(mut s, 0, 0, TAPS_USE, 16u32)
+                assert s.is_at_guild == (place != NO_PLACE && place != NOTICE_BOARD)
+                assert !s.is_at_guild || s.counter == place
+                if place == NOTICE_BOARD { assert s.message == "No quests yet" }
+                assert s.is_in_guild && s.gold == 70u32 && s.magic_stones == 3u32
+            }
+            x += 48.0
+        }
+        y += 24.0
+    }
+    let s = Model { gold: 500u32, magic_stones: 1u32, stones_value: 2u32 }
+    go_to_counter(mut s, RECEPTION)
+    assert s.choice == CHOOSE_SELL
+    // nothing below the stones
+    for _ in 0u32..4u32 {
+        tick(mut s, 0, 1, 0u32, 16u32)
+        tick(mut s, 0, 0, 0u32, 16u32)
+    }
+    assert s.choice == CHOOSE_SELL
+    tick(mut s, 0, 0, TAPS_USE, 16u32)
+    assert s.gold == 502u32 && s.magic_stones == 0u32 && s.choice == CHOOSE_CLOSE
+    tick(mut s, 0, 0, TAPS_USE, 16u32)
+    assert !s.is_at_guild && s.is_in_guild
+    // outside the room no list opens, whoever asks
+    let out = Model {}
+    open_list(mut out, RECEPTION, 0, 0)
+    open_list(mut out, SHOP_CORNER, 0, 0)
+    assert !out.is_at_guild
+}

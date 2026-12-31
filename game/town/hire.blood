@@ -1,0 +1,168 @@
+/// The helpers for hire: who stands there, their price, hiring and sending away.
+namespace preview
+
+// one of the three for hire. `rank` is a place in RANKS
+@derive(Copy, Eq)
+struct Offer {
+    look: u32 = 0u32
+    rank: u32 = 0u32
+}
+
+priv fn plate_of(place: u32) -> u64 { (place - FIRST_PLATE).to_u64() }
+priv fn plate_bit(plate: u64) -> u32 { 1u32 << plate.to_u32() }
+
+// numbers that only depend on where `dice` began. not `roll`: a reload must bring the same three
+priv fn next_dice(mut dice: u64, below: u64) -> u64 {
+    dice = dice * 48271u64 % 2147483647u64
+    dice % below
+}
+
+priv fn can_protect(look: u32) -> bool {
+    let role = LOOKS[look.to_u64()].role
+    role == SHIELD || role == HEALER
+}
+
+// the three helpers of an offer number, always with a shield or a healer. where my own hero would stand is another one,
+// of the same role when there is one. his rank stays, so the price does not depend on who I am
+priv fn offers_of(number: u32, my_look: u32) -> [Offer; 3] {
+    let dice = number.to_u64()
+    // small numbers begin close to each other
+    for _ in 0u32..3u32 { let _ = next_dice(mut dice, 1u64) }
+    let offers = [Offer {}; 3]
+    for plate in 0u64..PLATE_COUNT {
+        let left = next_dice(mut dice, 100u64).to_u32()
+        while left >= RANKS[offers[plate].rank.to_u64()].chance {
+            left -= RANKS[offers[plate].rank.to_u64()].chance
+            offers[plate].rank += 1u32
+        }
+    }
+    let looks: Vec<u32> = []
+    for look in 0u32..LOOK_COUNT { if LOOKS[look.to_u64()].role != NO_ROLE { looks.push(look) } }
+    for i in 0u64..looks.len() {
+        let j = i + next_dice(mut dice, looks.len() - i)
+        let look = looks[i]
+        looks[i] = looks[j]
+        looks[j] = look
+    }
+    if !can_protect(looks[0]) && !can_protect(looks[1]) && !can_protect(looks[2]) {
+        let plate = next_dice(mut dice, PLATE_COUNT)
+        for look in looks { if can_protect(look) { looks[plate] = look; break } }
+    }
+    for plate in 0u64..PLATE_COUNT {
+        offers[plate].look = looks[plate]
+        if looks[plate] != my_look { continue }
+        let other = my_look
+        for look in looks {
+            if look == looks[0] || look == looks[1] || look == looks[2] { continue }
+            if LOOKS[look.to_u64()].role == LOOKS[my_look.to_u64()].role { other = look; break }
+            // all shields or healers are here already: the other kind protects too
+            if other == my_look && can_protect(look) { other = look }
+        }
+        offers[plate].look = other
+    }
+    offers
+}
+
+priv fn my_offers(s: Model) -> [Offer; 3] { offers_of(s.offers, s.look) }
+
+priv const NEW_OFFERS_AFTER: u32 = 4u32
+priv const MOST_OFFER_NUMBER: u32 = 999983u32
+
+// other helpers wait here after some kills, never just by coming back or loading again
+priv fn make_offers(mut s: Model) {
+    if s.offers > 0u32 && (s.hired > 0u32 || s.fights_won < s.offers_at + NEW_OFFERS_AFTER) { return }
+    s.offers = ((s.offers.to_u64() * 48271u64 + s.fights_won.to_u64()) % MOST_OFFER_NUMBER.to_u64()).to_u32() + 1u32
+    s.offers_at = s.fights_won
+}
+
+priv fn is_hired(s: Model, plate: u64) -> bool { s.hired & plate_bit(plate) != 0u32 }
+
+priv fn count_hired(s: Model) -> u32 {
+    let count = 0u32
+    for plate in 0u64..PLATE_COUNT { if is_hired(s, plate) { count += 1u32 } }
+    count
+}
+
+priv fn can_hire(s: Model, plate: u64) -> bool {
+    !is_hired(s, plate) && count_hired(s) < MOST_HELPERS && s.gold >= RANKS[my_offers(s)[plate].rank.to_u64()].price
+}
+
+// nobody carries me: he holds back when he is much better than I am
+priv fn work_level(s: Model, rank: u32) -> u32 {
+    let level = RANKS[rank.to_u64()].level
+    if level > s.hero_level + HELPER_AHEAD { s.hero_level + HELPER_AHEAD } else { level }
+}
+
+// the button on his card: pays and takes him along, or sends him away and brings all gold back.
+// only here, so after the gate the gold is gone
+priv fn hire(mut s: Model) {
+    if !s.in_town || !s.is_at_guild || !is_plate(s.counter) { return }
+    let plate = plate_of(s.counter)
+    let offer = my_offers(s)[plate]
+    let price = RANKS[offer.rank.to_u64()].price
+    let name = LOOKS[offer.look.to_u64()].name
+    if is_hired(s, plate) {
+        s.hired -= plate_bit(plate)
+        add_gold(mut s, price)
+        s.message = "$name stays here. +$price gold"
+    } else if can_hire(s, plate) {
+        s.gold -= price
+        s.hired += plate_bit(plate)
+        s.message = "$name comes with you"
+    } else {
+        return
+    }
+    s.note = ""
+    s.choice = CHOOSE_CLOSE
+    s.toast_ms = TOAST_MS
+    s.ui_rev += 1u32
+}
+
+// through the gate, or back in the dungeon after a reload: who is hired stands beside me
+priv fn bring_hired(mut s: Model) {
+    let offers = my_offers(s)
+    for plate in 0u64..PLATE_COUNT {
+        if !is_hired(s, plate) { continue }
+        let level = work_level(s, offers[plate].rank)
+        if !add_helper(mut s, offers[plate].look, level) { continue }
+        let last = s.dungeon.fighters.len() - 1u64
+        s.dungeon.fighters[last].hired = plate + 1u64
+        s.dungeon.fighters[last].has_second = RANKS[offers[plate].rank.to_u64()].has_second
+    }
+}
+
+// my hero is another one now. the account answers only after a reload brought the helpers back, so they are looked up again
+priv fn match_hired(mut s: Model) {
+    let offers = my_offers(s)
+    for i in 0u64..s.dungeon.fighters.len() {
+        let old = s.dungeon.fighters[i]
+        if old.hired == 0u64 || old.look == offers[old.hired - 1u64].look { continue }
+        let offer = offers[old.hired - 1u64]
+        let a = helper_of(offer.look, work_level(s, offer.rank))
+        a.hero = old.hero
+        a.hired = old.hired
+        a.has_second = old.has_second
+        a.hp = a.max_hp * old.hp / old.max_hp
+        if a.hp == 0u32 && old.hp > 0u32 { a.hp = 1u32 }
+        a.fall_ms = old.fall_ms
+        a.skill_ms = old.skill_ms
+        s.dungeon.fighters[i] = a
+    }
+}
+
+// who is hired, and who of them lies on this floor
+priv fn hired_bits(s: Model) -> u32 {
+    // a falling hero is saved as dead: they are gone, or a reload would bring the gold back
+    if !s.in_town && s.hero_hp == 0u32 { return 0u32 }
+    let bits = s.hired
+    if s.in_town { return bits }
+    for a in s.dungeon.fighters { if a.hired > 0u64 && is_down(a) { bits += (plate_bit(a.hired - 1u64) << 3u32) } }
+    bits
+}
+
+// what my helpers get of the trip's XP
+priv fn helper_share(s: Model) -> u32 {
+    let count = 0u32
+    for a in s.dungeon.fighters { if a.hired > 0u64 && !a.is_gone { count += 1u32 } }
+    s.trip_xp * HELPER_SHARE * count / 100u32
+}
