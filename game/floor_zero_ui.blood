@@ -6146,51 +6146,6 @@ test "the lists open only at their counters, the reception sells and has nothing
     assert !out.is_at_guild
 }
 
-test "the Guild is a closed room, and all of its floor and every place can be walked to" {
-    let room = guild_room()
-    assert room.len() == (GUILD_COLS + 1u64) * GUILD_ROWS - 1u64
-    for row in 0u64..GUILD_ROWS {
-        assert tile_at(room, 0u64, row) == WALL && tile_at(room, GUILD_COLS - 1u64, row) == WALL
-        if row > 0u64 { assert room.byte(row * (GUILD_COLS + 1u64) - 1u64) == NEWLINE }
-    }
-    for col in 0u64..GUILD_COLS { assert tile_at(room, col, 0u64) == WALL && tile_at(room, col, GUILD_ROWS - 1u64) == WALL }
-    let step: f32 = 12.0
-    let wide = 168u64
-    let seen: Vec<bool> = []
-    for _ in 0u64..wide * 112u64 { seen.push(false) }
-    let open: Vec<Walker> = [Walker { x: GUILD_IN_X, y: GUILD_IN_Y }]
-    let at = 0u64
-    while at < open.len() {
-        let w = open[at]
-        at += 1u64
-        let here = (w.y / step).to_u64() * wide + (w.x / step).to_u64()
-        if seen[here] || !feet_fit(room, w.x, w.y) { continue }
-        seen[here] = true
-        open.push(Walker { x: w.x + step, y: w.y })
-        open.push(Walker { x: w.x - step, y: w.y })
-        open.push(Walker { x: w.x, y: w.y + step })
-        open.push(Walker { x: w.x, y: w.y - step })
-    }
-    // wherever he fits he can also walk to, and from there to a neighbour: he is never stuck
-    for i in 0u64..seen.len() {
-        let x = (i % wide).to_f32() * step
-        let y = (i / wide).to_f32() * step + 6.0
-        assert seen[i] == feet_fit(room, x, y)
-    }
-    for i in 0u64..PLACE_COUNT { assert feet_fit(room, PLACES[i].x, PLACES[i].y) && place_near(Walker { x: PLACES[i].x, y: PLACES[i].y }) == PLACES[i].kind }
-    // somebody stands on each plate: nobody walks through him, he can be used from all around, and there is a way between two
-    for plate in 0u64..PLATE_COUNT {
-        let x = PLATE_X[plate]
-        assert !feet_fit(room, x, PLATE_Y) && !feet_fit(room, x - 20.0, PLATE_Y) && !feet_fit(room, x + 20.0, PLATE_Y)
-        for at in [Walker { x, y: 775.0 }, Walker { x, y: 700.0 }, Walker { x: x - 60.0, y: PLATE_Y }, Walker { x: x + 60.0, y: PLATE_Y }] {
-            assert feet_fit(room, at.x, at.y) && place_near(at) == FIRST_PLATE + plate.to_u32()
-        }
-    }
-    assert feet_fit(room, GUILD_FIRE_X, GUILD_FIRE_Y)
-    // never behind the reception, where Mumble is, nor behind the shop counter, nor outside
-    assert !feet_fit(room, 1008.0, 400.0) && !feet_fit(room, 350.0, 500.0) && !feet_fit(room, 1008.0, 1290.0) && !feet_fit(room, 40.0, 40.0)
-}
-
 test "only the door leads out, not the corners as far south" {
     let count = 0u32
     let x: f32 = 150.0

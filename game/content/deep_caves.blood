@@ -1,0 +1,98 @@
+/// The Deep Caves: which monsters wait on each floor, how many, how fast, and its picture.
+namespace preview
+
+// dungeons: which monsters wait on each floor. floor 5 is the mini boss, 6 the safe floor, 10 the boss.
+// a monster listed by only one dungeon is unique to it
+
+const DEEP_CAVES_FLOORS: u32 = 10u32
+const DEEP_CAVES_MINI_BOSS: u32 = 5u32
+// no monsters, a camp fire to rest at
+const DEEP_CAVES_SAFE: u32 = 6u32
+
+fn is_boss_floor(floor: u32) -> bool {
+    floor == DEEP_CAVES_MINI_BOSS || floor == DEEP_CAVES_FLOORS
+}
+
+// main monster (2 of 3). none come on the safe floor, but map.js still looks up the art
+fn deep_caves(floor: u32) -> Monster {
+    match floor {
+        1u32 => cave_slime()
+        2u32 => tunnel_goblin()
+        3u32 => kobold()
+        4u32 => crystal_beetle()
+        5u32 => horn_brute()
+        6u32 => frog_shooter()
+        7u32 => war_shadow()
+        8u32 => stone_golem()
+        9u32 => silver_ape()
+        _ => deep_wraith()
+    }
+}
+
+// other monster (1 of 3); boss floors have only the boss
+fn deep_caves_other(floor: u32) -> Monster {
+    match floor {
+        1u32 => bone_rat()
+        2u32 => low_level_slime()
+        3u32 => dungeon_lizard()
+        4u32 => cave_bat()
+        5u32 => horn_brute()
+        6u32 => killer_ant()
+        7u32 => frog_shooter()
+        8u32 => killer_ant()
+        9u32 => stone_golem()
+        _ => deep_wraith()
+    }
+}
+
+// the painting of each floor: assets/maps/NAME.jpg. its walls are in map.blood
+fn deep_caves_map(floor: u32) -> str {
+    if is_boss_floor(floor) { "deep_caves_boss" } else { "deep_caves" }
+}
+
+// how many kills open the stairs (alone; party and helpers scale this in dungeon.blood)
+fn deep_caves_kills(floor: u32) -> u32 {
+    match floor {
+        1u32 => 5u32
+        2u32 => 6u32
+        3u32 => 7u32
+        4u32 => 8u32
+        5u32 => 1u32
+        6u32 => 0u32
+        7u32 => 10u32
+        8u32 => 11u32
+        9u32 => 12u32
+        _ => 1u32
+    }
+}
+
+// suggested hero level shown in the floor toast (hint only, nothing is locked)
+fn deep_caves_level(floor: u32) -> u32 {
+    match floor {
+        1u32 => 0u32
+        2u32 => 1u32
+        3u32 => 2u32
+        4u32 => 3u32
+        5u32 => 4u32
+        6u32 => 4u32
+        7u32 => 5u32
+        8u32 => 6u32
+        9u32 => 7u32
+        _ => 8u32
+    }
+}
+
+// deeper is faster and in larger packs. the safe floor needs no pace
+fn deep_caves_pace(floor: u32) -> Pace {
+    match floor {
+        1u32 => Pace { spawn_ms: 2600u32, pack: 2u32, most: 3u32, wave_ms: 6000u32 }
+        2u32 => Pace { spawn_ms: 2400u32, pack: 2u32, most: 4u32, wave_ms: 5500u32 }
+        3u32 => Pace { spawn_ms: 2200u32, pack: 3u32, most: 4u32, wave_ms: 5000u32 }
+        4u32 => Pace { spawn_ms: 2000u32, pack: 3u32, most: 5u32, wave_ms: 4500u32 }
+        5u32 => Pace { spawn_ms: 1500u32, pack: 1u32, most: 1u32, wave_ms: 0u32 }
+        7u32 => Pace { spawn_ms: 1800u32, pack: 3u32, most: 6u32, wave_ms: 4000u32 }
+        8u32 => Pace { spawn_ms: 1650u32, pack: 4u32, most: 6u32, wave_ms: 3500u32 }
+        9u32 => Pace { spawn_ms: 1500u32, pack: 4u32, most: 7u32, wave_ms: 3000u32 }
+        _ => Pace { spawn_ms: 1500u32, pack: 1u32, most: 1u32, wave_ms: 0u32 }
+    }
+}

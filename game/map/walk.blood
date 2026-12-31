@@ -1,0 +1,154 @@
+/// How anyone walks: tiles, walls, and sliding around corners.
+namespace preview
+
+const WALL: u8 = 0x23u8 // '#'
+const STONE: u8 = 0x6fu8 // 'o'
+const FIRE: u8 = 0x66u8 // 'f'
+const NEWLINE: u8 = 0x0au8
+
+// all sizes are screen pixels
+const TILE: f32 = 48.0
+// smaller, so the walls fit the painted houses. web/map.js has both numbers too
+const TOWN_TILE: f32 = 24.0
+// the feet are what bumps into walls: half their width, and their depth
+const FEET_HALF: f32 = 15.0
+const FEET_DEPTH: f32 = 14.0
+
+const FACE_DOWN: u32 = 0u32
+const FACE_UP: u32 = 1u32
+const FACE_RIGHT: u32 = 2u32
+const FACE_LEFT: u32 = 3u32
+
+// x and y are the point between the feet
+@derive(Copy)
+pub struct Walker {
+    x: f32 = ROOM_SPAWN_X
+    y: f32 = ROOM_SPAWN_Y
+    facing: u32 = 0u32
+    // the way still to go back around a post, see `leave_nook`
+    back_x: f32 = 0.0
+    back_y: f32 = 0.0
+}
+
+fn room_cols(room: str) -> u64 {
+    let i = 0u64
+    while i < room.len() && room.byte(i) != NEWLINE { i += 1u64 }
+    i
+}
+
+fn room_rows(room: str, cols: u64) -> u64 {
+    (room.len() + 1u64) / (cols + 1u64)
+}
+
+// the town and the Guild are told apart by their width
+fn tile_size(cols: u64) -> f32 { if cols == TOWN_COLS || cols == GUILD_COLS { TOWN_TILE } else { TILE } }
+
+fn tile_at(room: str, col: u64, row: u64) -> u8 {
+    let cols = room_cols(room)
+    room.byte(row * (cols + 1u64) + col)
+}
+
+// anything outside the room counts as wall
+fn is_wall(room: str, x: f32, y: f32) -> bool {
+    if x < 0.0 || y < 0.0 { return true }
+    let cols = room_cols(room)
+    let rows = room_rows(room, cols)
+    let col = (x / tile_size(cols)).to_u64()
+    let row = (y / tile_size(cols)).to_u64()
+    if col >= cols || row >= rows { return true }
+    let tile = room.byte(row * (cols + 1u64) + col)
+    tile == WALL || tile == STONE || tile == FIRE
+}
+
+fn feet_fit(room: str, x: f32, y: f32) -> bool {
+    let left = x - FEET_HALF
+    let right = x + FEET_HALF
+    let back = y - FEET_DEPTH
+    !is_wall(room, left, y) && !is_wall(room, right, y) && !is_wall(room, left, back) && !is_wall(room, right, back)
+}
+
+// x and y are tried apart, so whoever moves slides along walls
+fn slide(mut w: Walker, room: str, step_x: f32, step_y: f32) {
+    if feet_fit(room, w.x + step_x, w.y) { w.x += step_x }
+    if feet_fit(room, w.x, w.y + step_y) { w.y += step_y }
+}
+
+// moves toward dx, dy (-1, 0 or 1 each), `step` pixels far
+fn walk(mut w: Walker, room: str, dx: i32, dy: i32, step: f32) {
+    // a frame without time moves nobody, which is not the same as being blocked
+    if dx == 0 && dy == 0 || step <= 0.0 { return }
+    w.facing = if dx > 0 { FACE_RIGHT } else if dx < 0 { FACE_LEFT } else if dy < 0 { FACE_UP } else { FACE_DOWN }
+    let straight = if dx != 0 && dy != 0 { step * 0.7071 } else { step }
+    if dx == 0 || dy == 0 {
+        w.back_x = 0.0
+        w.back_y = 0.0
+    } else if w.back_x != 0.0 || w.back_y != 0.0 {
+        step_back(mut w, room, dx.to_f32() * straight, dy.to_f32() * straight)
+        return
+    }
+    let from = w
+    slide(mut w, room, dx.to_f32() * straight, dy.to_f32() * straight)
+    if w.x != from.x || w.y != from.y { return }
+    if dx == 0 || dy == 0 { round_corner(mut w, room, dx.to_f32() * straight, dy.to_f32() * straight) } else { leave_nook(mut w, room, dx.to_f32(), dy.to_f32()) }
+}
+
+// how far beside a blocked walker an opening may be: as wide as his feet
+const CORNER_REACH: f32 = 30.0
+// and how deep it must be, or he would slide into every small corner along a wall
+const CORNER_DEPTH: f32 = 48.0
+
+fn is_way_open(room: str, x: f32, y: f32, way_x: f32, way_y: f32) -> bool {
+    let far: f32 = 12.0
+    while far <= CORNER_DEPTH {
+        if !feet_fit(room, x + way_x * far, y + way_y * far) { return false }
+        far += 12.0
+    }
+    true
+}
+
+// walking straight at a corner slides sideways to the nearest opening, so narrow roads are easy to enter
+fn round_corner(mut w: Walker, room: str, step_x: f32, step_y: f32) {
+    let step = step_x.abs() + step_y.abs()
+    let beside: f32 = 2.0
+    while beside <= CORNER_REACH {
+        for side in [-1.0f32, 1.0f32] {
+            let off_x = if step_x == 0.0 { side } else { 0.0 }
+            let off_y = if step_x == 0.0 { 0.0 } else { side }
+            if is_way_open(room, w.x + off_x * beside, w.y + off_y * beside, step_x / step, step_y / step) {
+                let move_by = if step < beside { step } else { beside }
+                slide(mut w, room, off_x * move_by, off_y * move_by)
+                return
+            }
+        }
+        beside += 2.0
+    }
+}
+
+// walking diagonally into a nook, between a wall and a lamp post, blocks both ways.
+// then he goes back a little on one of them and past the post on the other
+fn leave_nook(mut w: Walker, room: str, way_x: f32, way_y: f32) {
+    let beside: f32 = 2.0
+    while beside <= CORNER_REACH {
+        if is_way_open(room, w.x - way_x * beside, w.y, 0.0, way_y) {
+            w.back_x = 0.0 - way_x * beside
+            return
+        }
+        if is_way_open(room, w.x, w.y - way_y * beside, way_x, 0.0) {
+            w.back_y = 0.0 - way_y * beside
+            return
+        }
+        beside += 2.0
+    }
+}
+
+fn step_back(mut w: Walker, room: str, step_x: f32, step_y: f32) {
+    let is_x = w.back_x != 0.0
+    let left = if is_x { w.back_x.abs() } else { w.back_y.abs() }
+    let step = if step_x.abs() < left { step_x.abs() } else { left }
+    let rest = if step < left { (left - step) / left } else { 0.0 }
+    slide(mut w, room, if is_x { w.back_x / left * step } else { 0.0 }, if is_x { 0.0 } else { w.back_y / left * step })
+    w.back_x *= rest
+    w.back_y *= rest
+    // beside the post at once, or he would slide back into the nook
+    if rest == 0.0 { slide(mut w, room, if is_x { 0.0 } else { step_x }, if is_x { step_y } else { 0.0 }) }
+}
