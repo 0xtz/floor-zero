@@ -1,6 +1,7 @@
 // draws the players who walk together on floor 6, from the numbers of site/src/rooms/room.ts.
 // used by party.js and room_test.js, the styles are in party.css
 import catalog from './art/catalog.js'
+import { get_zoom } from './zoom.js'
 
 export const MSG_WELCOME = 0
 export const MSG_STATE = 2
@@ -156,7 +157,7 @@ export function create_room_view({ viewport_el, world_el, get_look }) {
     draw(now) {
       for (const player of players.values()) draw_player(player, now)
       const me = players.get(view.my_id)
-      const zoom = Math.max(viewport_el.clientWidth / 1920, viewport_el.clientHeight / WORLD_HEIGHT, 0.96)
+      const zoom = Math.max(viewport_el.clientWidth / 1920, viewport_el.clientHeight / WORLD_HEIGHT, 0.96) * (get_zoom() / 100)
       const cam_x = camera(me?.drawn_x ?? WORLD_WIDTH / 2, viewport_el.clientWidth / zoom, WORLD_WIDTH)
       const cam_y = camera(me?.drawn_y ?? 840, viewport_el.clientHeight / zoom, WORLD_HEIGHT)
       world_el.style.transform = `scale(${zoom}) translate(${-cam_x}px, ${-cam_y}px)`

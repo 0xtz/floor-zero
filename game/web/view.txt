@@ -24,6 +24,7 @@ pub enum Msg {
     Ask { what: u32 },
     SetSound { percent: u32 },
     SetMusic { percent: u32 },
+    SetZoom { percent: u32 },
     ToggleMute,
     CloseVictory,
     UseSkill { slot: u64 },
@@ -121,6 +122,8 @@ pub struct Model {
     sound: u32 = 60u32
     music: u32 = 40u32
     is_muted: bool = false
+    // percent (100 to 200 in steps of 25). web/zoom.js keeps it in this browser
+    zoom: u32 = ZOOM_MIN
     show_victory: bool = false
     // the hero as he left town, and whether the sheet shows what grew since then
     before: Status = Status {}
@@ -594,15 +597,25 @@ priv fn save_look(mut s: Model) {
     if s.has_account && s.picked_look != s.look && s.look_state != LOOK_SAVING { s.look_state = LOOK_SAVING }
 }
 
-// what web/window.js reads after each step: the look to save + 1 or 0, sound, music, muted, ASK_ or 0
+priv const ZOOM_MIN: u32 = 100u32
+priv const ZOOM_MAX: u32 = 200u32
+priv const ZOOM_STEP: u32 = 25u32
+
+priv fn clamp_zoom(percent: u32) -> u32 {
+    let clamped = if percent < ZOOM_MIN { ZOOM_MIN } else if percent > ZOOM_MAX { ZOOM_MAX } else { percent }
+    ZOOM_MIN + (clamped - ZOOM_MIN) / ZOOM_STEP * ZOOM_STEP
+}
+
+// what web/window.js reads after each step: the look to save + 1 or 0, sound, music, muted, ASK_ or 0, zoom
 priv fn write_settings(s: Model, mut out: [u32]) -> u32 {
-    if out.len() < 5u64 { return 0u32 }
+    if out.len() < 6u64 { return 0u32 }
     out[0] = if s.look_state == LOOK_SAVING { s.picked_look + 1u32 } else { 0u32 }
     out[1] = s.sound
     out[2] = s.music
     out[3] = if s.is_muted { 1u32 } else { 0u32 }
     out[4] = s.asked
-    5u32
+    out[5] = s.zoom
+    6u32
 }
 
 // from the web side: how the saving goes, a line break, the player's name
@@ -616,9 +629,10 @@ priv fn read_account(mut s: Model, data: [u8]) -> bool {
     true
 }
 
-// from the web side: the look of the account, LOOK_ state, has an account, sound, music, muted
+// from the web side: the look of the account, LOOK_ state, has an account, sound, music, muted, and optionally zoom
 priv fn read_settings(mut s: Model, data: [u32]) -> bool {
-    if data.len() != 6u64 || data[0] >= LOOK_COUNT || data[1] > LOOK_FAILED || data[3] > 100u32 || data[4] > 100u32 { return false }
+    if (data.len() != 6u64 && data.len() != 7u64) || data[0] >= LOOK_COUNT || data[1] > LOOK_FAILED || data[3] > 100u32 || data[4] > 100u32 { return false }
+    if data.len() == 7u64 && (data[6] < ZOOM_MIN || data[6] > ZOOM_MAX) { return false }
     if data[0] != s.look {
         s.look = data[0]
         s.picked_look = data[0]
@@ -632,6 +646,7 @@ priv fn read_settings(mut s: Model, data: [u32]) -> bool {
     s.sound = data[3]
     s.music = data[4]
     s.is_muted = data[5] != 0u32
+    if data.len() == 7u64 { s.zoom = clamp_zoom(data[6]) }
     s.ui_rev += 1u32
     true
 }
@@ -2977,7 +2992,7 @@ priv const LOOK_GAP: f32 = 6.0
 
 priv const VOLUME_STEP: u32 = 10u32
 
-priv fn volume_row(mut v: ui.View<Msg>, key: str, label: str, percent: u32, is_muted: bool, width: f32, move less_msg: Msg, move more_msg: Msg) {
+priv fn range_row(mut v: ui.View<Msg>, key: str, label: str, filled: u32, text: str, width: f32, move less_msg: Msg, move more_msg: Msg) {
     let label_style = shop_text(mut v, col_text(), 13.0, ui.FACE_BOLD, ui.TextAlign.Left)
     let value_style = shop_text(mut v, col_gold_light(), 12.0, ui.FACE_MONO, ui.TextAlign.Right)
     // what the label, both buttons, the number and the gaps leave
@@ -2985,10 +3000,14 @@ priv fn volume_row(mut v: ui.View<Msg>, key: str, label: str, percent: u32, is_m
     v.row(key, ui.Box { w: .Fill, gap: 8.0, align: ui.Align.Center }, |mut v| {
         v.text_box("label", label, .Fill, .Fixed { pt: 18.0 }, label_style)
         pixel_button(mut v, "less", "-", 42.0, false, move less_msg)
-        hud_bar(mut v, "bar", bar_w, 14.0, if is_muted { 0u32 } else { percent }, 100u32, col_inset(), col_copper(), col_gold())
+        hud_bar(mut v, "bar", bar_w, 14.0, filled, 100u32, col_inset(), col_copper(), col_gold())
         pixel_button(mut v, "more", "+", 42.0, false, move more_msg)
-        v.text_box("value", if is_muted { "Off" } else { "${percent}%" }, .Fixed { pt: 40.0 }, .Fixed { pt: 18.0 }, value_style)
+        v.text_box("value", text, .Fixed { pt: 40.0 }, .Fixed { pt: 18.0 }, value_style)
     })
+}
+
+priv fn volume_row(mut v: ui.View<Msg>, key: str, label: str, percent: u32, is_muted: bool, width: f32, move less_msg: Msg, move more_msg: Msg) {
+    range_row(mut v, key, label, if is_muted { 0u32 } else { percent }, if is_muted { "Off" } else { "${percent}%" }, width, move less_msg, move more_msg)
 }
 
 // tells a screen reader which one of a row of buttons is chosen
@@ -3113,6 +3132,7 @@ priv fn settings_page(s: Model, mut v: ui.View<Msg>, width: f32, per_row: u32) {
         TAB_GAME => v.col("game_page", ui.Box { w: .Fill, gap: 14.0 }, |mut v| {
             volumes(s, mut v, width)
             setting_line(mut v, "mute", "All sound", if s.is_muted { "Off" } else { "On" }, if s.is_muted { "Unmute" } else { "Mute" }, Msg.ToggleMute)
+            range_row(mut v, "zoom_row", "Zoom", s.zoom - ZOOM_MIN, "${s.zoom}%", width, Msg.SetZoom { percent: less(s.zoom, ZOOM_STEP) }, Msg.SetZoom { percent: s.zoom + ZOOM_STEP })
             setting_line(mut v, "full_screen", "Full screen", "Press again to leave", "Switch", Msg.Ask { what: ASK_FULL_SCREEN })
         })
         TAB_ACCOUNT => v.col("account_page", ui.Box { w: .Fill, gap: 14.0 }, |mut v| {
@@ -3193,8 +3213,8 @@ priv fn settings_panel(s: Model, mut v: ui.View<Msg>, inset_style: ui.StyleId, p
                     } else {
                         look_preview(s, mut v, small_look, false)
                         settings_tabs(s, mut v, width - SETTINGS_PAD)
-                        // every tab is as high as the heroes, so the window does not jump
-                        v.col("settings_page", ui.Box { w: .Fill, h: .Fixed { pt: if width < 420.0 { 210.0 } else { 250.0 } } }, |mut v| {
+                        // every tab is as high as the tallest one, so the window does not jump
+                        v.col("settings_page", ui.Box { w: .Fill, h: .Fixed { pt: 260.0 } }, |mut v| {
                             settings_page(s, mut v, width - SETTINGS_PAD, 6u32)
                         })
                     }
@@ -4088,7 +4108,7 @@ test "the settings stop the game in town and dungeon, and a look is only saved o
     tick(mut s, 0, 0, TAPS_ESCAPE, 16u32)
     assert !s.show_settings && !s.is_paused
     s = Model {}
-    let words: [u32; 5] = [0u32; 5]
+    let words: [u32; 6] = [0u32; 6]
     // a guest can look at another one but not save it
     tick(mut s, 0, 0, TAPS_SETTINGS, 16u32)
     let x = s.town_hero.x
@@ -4101,9 +4121,9 @@ test "the settings stop the game in town and dungeon, and a look is only saved o
     pick_look(mut s, LOOK_COUNT - 1u32)
     pick_look(mut s, LOOK_COUNT)
     assert s.picked_look == LOOK_COUNT - 1u32 && s.look == 2u32
-    assert write_settings(s, mut words[0u64..5u64]) == 5u32 && words[0] == 0u32 && words[1] == 25u32
+    assert write_settings(s, mut words[0u64..6u64]) == 6u32 && words[0] == 0u32 && words[1] == 25u32 && words[5] == 100u32
     save_look(mut s)
-    let _ = write_settings(s, mut words[0u64..5u64])
+    let _ = write_settings(s, mut words[0u64..6u64])
     assert words[0] == LOOK_COUNT
     // it failed: still picked, so Save can be tried again
     account[1] = LOOK_FAILED
@@ -4114,7 +4134,17 @@ test "the settings stop the game in town and dungeon, and a look is only saved o
     account[0] = LOOK_COUNT
     assert !read_settings(mut s, account[0u64..6u64])
     s.asked = ASK_LOG_OUT
-    assert write_settings(s, mut words[0u64..5u64]) == 5u32 && words[4] == ASK_LOG_OUT
+    assert write_settings(s, mut words[0u64..6u64]) == 6u32 && words[4] == ASK_LOG_OUT
+    // zoom stays between 100 and 200 in steps of 25, and leaves volumes unchanged
+    let with_zoom: [u32; 7] = [2u32, LOOK_IDLE, 1u32, 25u32, 40u32, 0u32, 150u32]
+    assert read_settings(mut s, with_zoom[0u64..7u64]) && s.zoom == 150u32 && s.sound == 25u32 && s.music == 40u32
+    assert clamp_zoom(0u32) == 100u32 && clamp_zoom(99u32) == 100u32 && clamp_zoom(137u32) == 125u32 && clamp_zoom(250u32) == 200u32
+    with_zoom[6] = 99u32
+    assert !read_settings(mut s, with_zoom[0u64..7u64]) && s.zoom == 150u32
+    with_zoom[6] = 201u32
+    assert !read_settings(mut s, with_zoom[0u64..7u64]) && s.zoom == 150u32
+    let _ = write_settings(s, mut words[0u64..6u64])
+    assert words[1] == 25u32 && words[2] == 40u32 && words[5] == 150u32
     let text = "Saved to your account\nVey"
     assert read_account(mut s, std.bytes.of_str(text).view_of()) && s.account_name == "Vey" && s.account_status == "Saved to your account"
 }
@@ -5038,6 +5068,7 @@ pub fn on(mut s: Model, move change: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Ms
         // turning a volume while muted means the player wants to hear it
         Msg.SetSound { percent } => { s.sound = if percent > 100u32 { 100u32 } else { percent }; s.is_muted = false }
         Msg.SetMusic { percent } => { s.music = if percent > 100u32 { 100u32 } else { percent }; s.is_muted = false }
+        Msg.SetZoom { percent } => { s.zoom = clamp_zoom(percent) }
         Msg.ToggleMute => { s.is_muted = !s.is_muted }
         Msg.CloseVictory => { s.show_victory = false }
         Msg.UseSkill { slot } => use_skill(mut s, slot, 0, 0)
