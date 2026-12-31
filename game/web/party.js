@@ -4,7 +4,7 @@
 import catalog from './art/catalog.js'
 import { KEY_BITS } from './room_view.js'
 
-export const PARTY_VERSION = 3
+export const PARTY_VERSION = 4
 
 const CODE = /^[A-HJKMNP-Z2-9]{5}$/
 const PLACES = 3
@@ -148,6 +148,14 @@ const HTML = `
       <button class="party_button" type="button" data-do="copy">Copy link</button>
     </div>
     <ol class="party_places"></ol>
+    <div class="party_offers" hidden>
+      <div class="party_offers_top">
+        <p class="party_offers_title">Hire a helper</p>
+        <p class="party_offers_gold"></p>
+        <button class="party_button is_quiet" type="button" data-do="cancel_hire">Cancel</button>
+      </div>
+      <ul class="party_offer_list"></ul>
+    </div>
     <fieldset class="party_heroes">
       <legend>Your hero for this room</legend>
       <div></div>
@@ -313,6 +321,9 @@ const message_el = find('.party_message')
 const status_el = find('.party_status')
 const ready_button = find('[data-do="ready"]')
 const heroes_el = find('.party_heroes > div')
+const offers_el = find('.party_offers')
+const offer_list_el = find('.party_offer_list')
+const offers_gold_el = find('.party_offers_gold')
 
 let view = ''
 let account = null
@@ -331,6 +342,7 @@ let heroes = []
 let is_playing = false
 let is_watching = false
 let is_leaving = false
+let is_picking_helper = false
 let is_other_tab = false
 let is_reconnecting = false
 let reconnect_code = ''
@@ -582,6 +594,8 @@ function forget_room() {
   room = null
   is_playing = false
   is_watching = false
+  is_picking_helper = false
+  offers_el.hidden = true
   watch_who = 0
   playing_bar.hidden = true
   down_banner.hidden = true
@@ -714,6 +728,15 @@ function receive(data) {
     }
   }
   if (message.t === 'room') show_room(message)
+  if (message.t === 'notice' && message.text) show_party_toast(message.text)
+  if (message.t === 'helper_skip') {
+    const why = message.why === 'gold'
+      ? `${message.owner_name} could not pay`
+      : message.why === 'changed'
+        ? 'offers changed'
+        : 'room is full'
+    show_party_toast(`${message.name} stayed behind: ${why}`)
+  }
   if (message.t === 'done') {
     if (message.why === 'updated') {
       stop_reconnect()
@@ -817,7 +840,18 @@ function show_room(next) {
   if (room.is_playing) return start_playing()
 
   const me = room.seats.find(({ seat }) => seat === room.me)
-  find('.party_places').replaceChildren(...Array.from({ length: PLACES }, (_, i) => build_place(room.seats.find(({ seat }) => seat === i + 1))))
+  const room_helpers = room.helpers ?? []
+  const filled = room.seats.length + room_helpers.length
+  const has_empty = filled < PLACES
+  if (!has_empty) is_picking_helper = false
+  let helper_cursor = 0
+  find('.party_places').replaceChildren(...Array.from({ length: PLACES }, (_, i) => {
+    const player = room.seats.find(({ seat }) => seat === i + 1)
+    if (player) return build_place(player, null, false)
+    const helper = room_helpers[helper_cursor++] ?? null
+    return build_place(null, helper, has_empty)
+  }))
+  render_offers(has_empty)
   heroes_el.querySelector(`[value="${me.hero}"]`).checked = true
   ready_button.textContent = me.is_ready ? 'Not ready' : 'Ready'
   ready_button.classList.toggle('is_primary', !me.is_ready)
@@ -830,12 +864,40 @@ function show_room(next) {
   show_view('room')
 }
 
-function build_place(player) {
+function build_place(player, helper, can_add_helper) {
   const make = (tag, name, text) => Object.assign(document.createElement(tag), { className: name, textContent: text })
   const li = make('li', 'party_place', '')
+  if (helper) {
+    const is_mine = helper.owner_seat === room.me
+    li.classList.add('is_helper')
+    if (is_mine) li.classList.add('is_me')
+    const picture = make('span', 'party_picture', '')
+    picture.setAttribute('aria-hidden', 'true')
+    show_picture(picture, helper.hero)
+    li.append(
+      picture,
+      make('bdi', 'party_name', helper.name),
+      make('span', 'party_label', `${helper.role} · Rank ${helper.rank} · Lv ${helper.level}`),
+      make('span', 'party_numbers', `${helper.price} gold`),
+      make('span', 'party_payer', is_mine ? 'Paid by you' : `Paid by ${helper.owner_name}`),
+    )
+    if (is_mine) {
+      const btn = make('button', 'party_button is_small is_quiet', 'Remove')
+      btn.type = 'button'
+      btn.dataset.removePlate = String(helper.plate)
+      li.append(btn)
+    }
+    return li
+  }
   if (!player) {
     li.classList.add('is_empty')
-    li.textContent = 'Free'
+    li.append(make('span', '', 'Free'))
+    if (can_add_helper && room?.my_offers?.offers?.length) {
+      const btn = make('button', 'party_button is_small', 'Hire a helper')
+      btn.type = 'button'
+      btn.dataset.do = 'open_hire'
+      li.append(btn)
+    }
     return li
   }
   li.classList.toggle('is_ready', player.is_ready)
@@ -852,6 +914,33 @@ function build_place(player) {
     make('span', 'party_ready', player.is_ready ? 'Ready' : 'Not ready'),
   )
   return li
+}
+
+function render_offers(has_empty) {
+  const mine = room?.my_offers
+  offers_el.hidden = !is_picking_helper || !mine || !has_empty
+  if (offers_el.hidden) return
+  const make = (tag, name, text) => Object.assign(document.createElement(tag), { className: name, textContent: text })
+  offers_gold_el.textContent = `Gold: ${mine.gold}`
+  offer_list_el.replaceChildren(...mine.offers.map((offer) => {
+    const li = make('li', 'party_offer', '')
+    const picture = make('span', 'party_picture', '')
+    picture.setAttribute('aria-hidden', 'true')
+    show_picture(picture, offer.hero)
+    const can_afford = mine.gold >= offer.price
+    const btn = make('button', 'party_button is_small', offer.taken ? 'In room' : !can_afford ? 'Not enough gold' : 'Hire')
+    btn.type = 'button'
+    btn.disabled = offer.taken || !can_afford
+    btn.dataset.hirePlate = String(offer.plate)
+    li.append(
+      picture,
+      make('span', 'party_name', offer.name),
+      make('span', 'party_label', `${offer.role} · Rank ${offer.rank}`),
+      make('span', 'party_numbers', `Works at level ${offer.level} · ${offer.price} gold`),
+      btn,
+    )
+    return li
+  }))
 }
 
 function build_heroes() {
@@ -1029,6 +1118,12 @@ function tick_party(dx, dy, actions, ms) {
 // capture on window and before map.js: keys stay in the lobby dialog while open
 addEventListener('keydown', e => {
   if (!dialog.open) return
+  if (e.code === 'Escape' && is_picking_helper) {
+    e.preventDefault()
+    is_picking_helper = false
+    render_offers(true)
+    find('[data-do="open_hire"]')?.focus()
+  }
   e.stopImmediatePropagation()
 }, { capture: true })
 
@@ -1052,11 +1147,35 @@ const ACTIONS = {
   friends: () => account.getState() === 'guest' ? show_login('') : show_friends(),
   new: () => { void enter('') },
   copy: () => { void copy_link() },
+  open_hire: () => {
+    is_picking_helper = true
+    render_offers((room?.seats.length ?? 0) + (room?.helpers?.length ?? 0) < PLACES)
+    offer_list_el.querySelector('button:not(:disabled)')?.focus()
+  },
+  cancel_hire: () => {
+    is_picking_helper = false
+    render_offers(true)
+    find('[data-do="open_hire"]')?.focus()
+  },
   ready: () => send({ t: 'ready', on: !room.seats.find(({ seat }) => seat === room.me).is_ready }),
   reload: () => location.reload(),
   close: () => dialog.close(),
 }
-dialog.addEventListener('click', e => ACTIONS[e.target.closest('[data-do]')?.dataset.do]?.())
+dialog.addEventListener('click', e => {
+  const hire_btn = e.target.closest('[data-hire-plate]')
+  if (hire_btn && !hire_btn.disabled) {
+    send({ t: 'helper_add', plate: Number(hire_btn.dataset.hirePlate) })
+    is_picking_helper = false
+    render_offers(true)
+    return
+  }
+  const remove_btn = e.target.closest('[data-remove-plate]')
+  if (remove_btn) {
+    send({ t: 'helper_remove', plate: Number(remove_btn.dataset.removePlate) })
+    return
+  }
+  ACTIONS[e.target.closest('[data-do]')?.dataset.do]?.()
+})
 heroes_el.addEventListener('change', e => send({ t: 'hero', id: e.target.value }))
 code_input.addEventListener('input', () => {
   code_input.removeAttribute('aria-invalid')

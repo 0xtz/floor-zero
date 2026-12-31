@@ -244,8 +244,10 @@ const HELPER_SHARE: u32 = 10u32
 const PARTY_HP_PCT: [u32; 4] = [100u32, 135u32, 160u32, 185u32]
 const PARTY_KILLS_PCT: [u32; 4] = [100u32, 135u32, 165u32, 195u32]
 const PARTY_BOSS_HP_PCT: [u32; 4] = [100u32, 180u32, 260u32, 340u32]
-// each active helper adds about half a player's extra monsters, and no extra HP or boss HP
+// each active helper adds about half a player's extra monsters, and no extra HP or boss HP in solo
 const HELPER_KILLS_PCT: u32 = 15u32
+// in a party each active helper adds this percent monster HP on top of party strength (0% when playing alone)
+const PARTY_HELPER_HP_PCT: u32 = 30u32
 const PARTY_EXTRA_MOST: u32 = 2u32
 const PARTY_EXTRA_PACK: u32 = 1u32
 

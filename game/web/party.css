@@ -181,8 +181,104 @@
 
 .party_place.is_empty {
   align-content: center;
+  gap: 8px;
   border-style: dashed;
   color: var(--color_muted);
+}
+
+.party_place.is_helper {
+  border-style: dashed;
+}
+
+.party_payer {
+  margin-top: 2px;
+  color: var(--color_muted);
+  overflow-wrap: anywhere;
+}
+
+.party_button.is_small {
+  min-height: 32px;
+  margin-top: 4px;
+  padding: 4px 10px;
+  font-size: 11px;
+}
+
+.party_button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.party_offers {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  background: var(--color_inset);
+  border: 1px solid var(--color_copper);
+}
+
+.party_offers_top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.party_offers_top > .party_offers_title {
+  color: var(--color_gold);
+  font-weight: 700;
+}
+
+.party_offers_top > .party_offers_gold {
+  margin-left: auto;
+  color: var(--color_gold);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.party_offers_top > .party_button {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 11px;
+}
+
+.party_offer_list {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.party_offer {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px;
+  background: var(--color_panel);
+  border: 1px solid #354c4a;
+  font-size: 11px;
+  text-align: center;
+}
+
+.party_offer .party_picture {
+  width: 48px;
+  height: 48px;
+}
+
+.party_panel:has(.party_offers:not([hidden])) {
+  gap: 10px;
+  padding: 16px 20px;
+}
+
+.party_panel:has(.party_offers:not([hidden])) .party_place {
+  min-height: 140px;
+}
+
+.party_panel:has(.party_offers:not([hidden])) .party_hero .party_picture {
+  width: 44px;
+  height: 44px;
 }
 
 .party_place.is_me {

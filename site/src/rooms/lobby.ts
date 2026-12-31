@@ -3,7 +3,7 @@
 import crypto from 'node:crypto'
 import { AVATAR_OPTIONS, VALID_AVATAR_IDS } from '../lib/avatars'
 import { MAX_CLIENT_MSG_BYTES, MAX_PLAYERS, type RoomSocket } from './room'
-import { PARTY_VERSION, PartyGame } from './party_game'
+import { PARTY_VERSION, PartyGame, read_party_offers, type PlayerOffers } from './party_game'
 
 export { PARTY_VERSION }
 
@@ -59,6 +59,8 @@ export type ClientMessage =
   | { t: 'hero'; id: string }
   | { t: 'ready'; on: boolean }
   | { t: 'leave' }
+  | { t: 'helper_add'; plate: number }
+  | { t: 'helper_remove'; plate: number }
 
 // why somebody could not come in
 export type Refusal = 'code' | 'full' | 'wait' | 'rooms' | 'hero'
@@ -69,12 +71,32 @@ interface Member {
   seat: number
   hero: PartyHero
   is_ready: boolean
+  offers: PlayerOffers | null
+}
+
+interface RoomHelper {
+  id: number
+  owner_account_id: string
+  owner_seat: number
+  owner_name: string
+  plate: number
+  offer_num: number
+  look: number
+  hero: string
+  name: string
+  role: string
+  rank: string
+  level: number
+  price: number
 }
 
 interface PartyRoom {
   code: string
   // by seat, 1 to 3
   members: Map<number, Member>
+  // hired helpers waiting in empty places, in the order they were placed (last one makes room for a friend)
+  helpers: RoomHelper[]
+  next_helper_id: number
   game: PartyGame | null
   // the heroes are on their way from the database
   is_starting: boolean
@@ -110,7 +132,7 @@ export function parse_message(raw: string): ClientMessage | null {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     return null
   }
-  const { t, code, id, on } = value as Record<string, unknown>
+  const { t, code, id, on, plate } = value as Record<string, unknown>
   const has_extra = Object.keys(value).length !== (t === 'new' || t === 'leave' ? 1 : 2)
   if (has_extra) {
     return null
@@ -129,6 +151,9 @@ export function parse_message(raw: string): ClientMessage | null {
   }
   if (t === 'ready' && typeof on === 'boolean') {
     return { t, on }
+  }
+  if ((t === 'helper_add' || t === 'helper_remove') && typeof plate === 'number' && Number.isInteger(plate) && plate >= 0 && plate <= 2) {
+    return { t, plate }
   }
   return null
 }
@@ -259,10 +284,68 @@ export class Lobby {
       this.leave(socket, true)
       return
     }
-    // both only count before the trip starts
+    // these only count before the trip starts
     if (!room || !member || room.game) return
-    if (message.t === 'hero') member.hero.avatar_id = message.id
-    else member.is_ready = message.on
+    if (message.t === 'hero') {
+      member.hero.avatar_id = message.id
+      member.offers = this.load_offers(member.hero)
+      // refresh any helper placed by this player so it never matches his new hero look
+      if (member.offers) {
+        for (const h of room.helpers) {
+          if (h.owner_seat !== member.seat) continue
+          const fresh = member.offers.offers[h.plate]
+          if (fresh) {
+            h.offer_num = member.offers.offer_num
+            h.look = fresh.look
+            h.hero = fresh.hero
+            h.name = fresh.name
+            h.role = fresh.role
+            h.rank = fresh.rank
+            h.level = fresh.level
+            h.price = fresh.price
+          }
+        }
+      }
+    } else if (message.t === 'helper_add') {
+      if (room.members.size + room.helpers.length >= MAX_PLAYERS) {
+        send(socket, { t: 'notice', text: 'The room is full.' })
+        return
+      }
+      if (room.helpers.some((h) => h.owner_seat === member.seat && h.plate === message.plate)) {
+        return
+      }
+      const offer = member.offers?.offers[message.plate]
+      if (!member.offers || !offer) {
+        return
+      }
+      if (member.offers.gold < offer.price) {
+        send(socket, { t: 'notice', text: 'Not enough gold for that helper.' })
+        return
+      }
+      room.helpers.push({
+        id: room.next_helper_id++,
+        owner_account_id: member.account.id,
+        owner_seat: member.seat,
+        owner_name: member.hero.name,
+        plate: message.plate,
+        offer_num: member.offers.offer_num,
+        look: offer.look,
+        hero: offer.hero,
+        name: offer.name,
+        role: offer.role,
+        rank: offer.rank,
+        level: offer.level,
+        price: offer.price,
+      })
+      room.count_ends_ms = null
+    } else if (message.t === 'helper_remove') {
+      const idx = room.helpers.findIndex((h) => h.owner_seat === member.seat && h.plate === message.plate)
+      if (idx < 0) return
+      room.helpers.splice(idx, 1)
+      room.count_ends_ms = null
+    } else {
+      member.is_ready = message.on
+    }
     this.check_ready(room)
     this.show(room)
   }
@@ -311,6 +394,7 @@ export class Lobby {
             deepest_floor: seat_info?.floor ?? 0,
           },
           is_ready: true,
+          offers: null,
         }
         active_room.members.set(rejoined.seat, member)
         active_room.empty_since_ms = null
@@ -376,6 +460,8 @@ export class Lobby {
       room = {
         code,
         members: new Map(),
+        helpers: [],
+        next_helper_id: 1,
         game: null,
         is_starting: false,
         count_ends_ms: null,
@@ -389,16 +475,23 @@ export class Lobby {
 
     let seat = 1
     while (room.members.has(seat)) seat += 1
+    const clean_hero: PartyHero = {
+      ...hero,
+      name: [...hero.name].slice(0, MAX_NAME_SIGNS).join(''),
+      avatar_id: VALID_AVATAR_IDS.has(hero.avatar_id) ? hero.avatar_id : AVATAR_OPTIONS[0].id,
+    }
     const member: Member = {
       socket,
       account,
       seat,
-      hero: {
-        ...hero,
-        name: [...hero.name].slice(0, MAX_NAME_SIGNS).join(''),
-        avatar_id: VALID_AVATAR_IDS.has(hero.avatar_id) ? hero.avatar_id : AVATAR_OPTIONS[0].id,
-      },
+      hero: clean_hero,
       is_ready: false,
+      offers: this.load_offers(clean_hero),
+    }
+    // a real friend always gets a place: the helper hired last makes room (no gold was taken yet)
+    let bumped: RoomHelper | null = null
+    if (room.members.size + room.helpers.length >= MAX_PLAYERS && room.helpers.length > 0) {
+      bumped = room.helpers.pop() ?? null
     }
     room.members.set(seat, member)
     room.empty_since_ms = null
@@ -407,6 +500,20 @@ export class Lobby {
     connection.member = member
     this.check_ready(room)
     this.show(room)
+    if (bumped) {
+      for (const other of room.members.values()) {
+        send(other.socket, { t: 'notice', text: `${clean_hero.name} took ${bumped.name}'s place.` })
+      }
+    }
+  }
+
+  private load_offers(hero: PartyHero): PlayerOffers | null {
+    try {
+      return read_party_offers(this.module, hero.save_words ?? null, hero.avatar_id)
+    } catch (error) {
+      console.error('lobby:offers', error)
+      return null
+    }
   }
 
   // null when there is such a room, else how long this account must wait before the next try
@@ -444,6 +551,9 @@ export class Lobby {
     connection.waiting_since_ms = this.now()
     // an old socket may close long after he came back with a new one
     if (room.members.get(member.seat) === member) room.members.delete(member.seat)
+    if (!room.game) {
+      room.helpers = room.helpers.filter((h) => h.owner_seat !== member.seat)
+    }
     if (is_explicit) room.game?.leave_player(socket)
     else room.game?.remove_player(socket)
     // whoever is left counts from 3 again
@@ -469,7 +579,7 @@ export class Lobby {
     }
   }
 
-  // everybody gets the whole room after each change
+  // everybody gets the whole room after each change (each player's own offers stay private to his socket)
   private show(room: PartyRoom): void {
     const seats = [...room.members.values()]
       .sort((a, b) => a.seat - b.seat)
@@ -481,15 +591,38 @@ export class Lobby {
         floor: hero.deepest_floor,
         is_ready,
       }))
-    for (const { socket, seat } of room.members.values()) {
-      send(socket, {
+    const helpers = room.helpers.map((h) => ({
+      id: h.id,
+      owner_seat: h.owner_seat,
+      owner_name: h.owner_name,
+      plate: h.plate,
+      look: h.look,
+      hero: h.hero,
+      name: h.name,
+      role: h.role,
+      rank: h.rank,
+      level: h.level,
+      price: h.price,
+    }))
+    for (const member of room.members.values()) {
+      send(member.socket, {
         t: 'room',
         code: room.code,
-        me: seat,
+        me: member.seat,
         is_playing: room.game !== null,
         is_walking: false,
         count: room.count,
         seats,
+        helpers,
+        my_offers: member.offers
+          ? {
+              gold: member.offers.gold,
+              offers: member.offers.offers.map((o) => ({
+                ...o,
+                taken: room.helpers.some((h) => h.owner_seat === member.seat && h.plate === o.plate),
+              })),
+            }
+          : null,
       })
     }
   }
@@ -557,6 +690,14 @@ export class Lobby {
         {
           now: this.now,
           refresh_locks: this.refresh_locks,
+          helpers: room.helpers.map((h) => ({
+            owner_account_id: h.owner_account_id,
+            owner_seat: h.owner_seat,
+            owner_name: h.owner_name,
+            plate: h.plate,
+            offer_num: h.offer_num,
+            name: h.name,
+          })),
           on_empty: () => {
             if (room.game === game) room.game = null
             if (room.members.size === 0) this.rooms.delete(room.code)
@@ -565,6 +706,11 @@ export class Lobby {
       )
       room.game = game
       this.games.add(game)
+      for (const skip of game.skipped_helpers) {
+        for (const member of room.members.values()) {
+          send(member.socket, { t: 'helper_skip', name: skip.name, owner_name: skip.owner_name, why: skip.why })
+        }
+      }
       this.show(room)
     } catch (error) {
       console.error('lobby:start_party', error)

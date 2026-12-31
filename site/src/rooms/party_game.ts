@@ -5,7 +5,7 @@ import crypto from 'node:crypto'
 import { AVATAR_OPTIONS } from '../lib/avatars'
 import { MAX_CATCHUP_STEPS, STEP_MS, type RoomSocket } from './room'
 
-export const PARTY_VERSION = 3
+export const PARTY_VERSION = 4
 
 export const MSG_PARTY_KEYS = 3
 export const MSG_PARTY_STATE = 4
@@ -68,6 +68,16 @@ interface PartyWasmExports {
   blood_alloc: (size: number, align: number) => number
   blood_free: (ptr: number, size: number) => void
   read_surface_party_open: (seed: number) => bigint
+  read_surface_party_offers: (
+    save_ptr: number,
+    save_len: number,
+    look: number,
+    out_ptr: number,
+    out_len: number,
+    text_ptr: number,
+    text_len: number,
+  ) => number
+  read_surface_party_hire: (handle: bigint, who: number, plate: number, want_offer: number) => number
   read_surface_party_join: (handle: bigint, ptr: number, len: number, look: number) => number
   read_surface_party_keys: (handle: bigint, who: number, dx: number, dy: number, held: number) => number
   read_surface_party_step: (handle: bigint, ms: number) => number
@@ -105,11 +115,105 @@ export interface PartyPlayerInput {
   unlock_account: () => void
 }
 
+export interface PartyOffer {
+  plate: number
+  look: number
+  hero: string
+  name: string
+  role: string
+  rank: string
+  level: number
+  price: number
+}
+
+export interface PlayerOffers {
+  gold: number
+  offer_num: number
+  hero_level: number
+  offers: PartyOffer[]
+}
+
+export interface PartyHelperInput {
+  owner_account_id: string
+  owner_seat: number
+  owner_name: string
+  plate: number
+  offer_num: number
+  name: string
+}
+
+export interface SkippedHelper {
+  owner_seat: number
+  owner_name: string
+  name: string
+  why: 'gold' | 'changed' | 'full'
+}
+
 export interface PartyGameOptions {
   seed?: number
   now?: () => number
   on_empty?: () => void
   refresh_locks?: (account_ids: string[]) => Promise<void>
+  helpers?: readonly PartyHelperInput[]
+}
+
+const OFFER_WORDS_OUT = 19
+const offer_instances = new WeakMap<
+  WebAssembly.Module,
+  { exports: PartyWasmExports; save_ptr: number; out_ptr: number; text_ptr: number }
+>()
+
+// asks surface.wasm directly for a player's Guild offers and available gold (never recomputed in TS)
+export function read_party_offers(
+  module: WebAssembly.Module,
+  save_words: readonly number[] | null | undefined,
+  avatar_id: string,
+): PlayerOffers | null {
+  let cached = offer_instances.get(module)
+  if (!cached) {
+    const instance = new WebAssembly.Instance(module, {})
+    const e = instance.exports as unknown as PartyWasmExports
+    if (typeof e.__wasm_call_ctors === 'function') e.__wasm_call_ctors()
+    const save_ptr = e.blood_alloc(SAVE_CAP * 4, 16) >>> 0
+    const out_ptr = e.blood_alloc(OFFER_WORDS_OUT * 4, 16) >>> 0
+    const text_ptr = e.blood_alloc(256, 16) >>> 0
+    if (!save_ptr || !out_ptr || !text_ptr) return null
+    cached = { exports: e, save_ptr, out_ptr, text_ptr }
+    offer_instances.set(module, cached)
+  }
+  const { exports: e, save_ptr, out_ptr, text_ptr } = cached
+  const words = save_words && save_words.length >= 13 ? save_words : [...DEFAULT_SAVE_WORDS]
+  if (words.length > SAVE_CAP) return null
+  new Uint32Array(e.memory.buffer, save_ptr, words.length).set(words)
+  const look = look_index_for(avatar_id)
+  const count = e.read_surface_party_offers(save_ptr, words.length, look, out_ptr, OFFER_WORDS_OUT, text_ptr, 256) >>> 0
+  if (count !== OFFER_WORDS_OUT) return null
+  const out = new Uint32Array(e.memory.buffer, out_ptr, OFFER_WORDS_OUT)
+  const text_len = out[2] ?? 0
+  const raw_text = new TextDecoder().decode(new Uint8Array(e.memory.buffer, text_ptr, text_len))
+  const lines = raw_text.trimEnd().split('\n')
+  const offers: PartyOffer[] = []
+  for (let plate = 0; plate < 3; plate += 1) {
+    const at = 4 + plate * 5
+    const o_look = out[at] ?? 0
+    const [name = '', role = '', rank = ''] = (lines[plate] ?? '').split('\t')
+    offers.push({
+      plate,
+      look: o_look,
+      hero: AVATAR_OPTIONS[o_look]?.id ?? AVATAR_OPTIONS[0].id,
+      name,
+      role,
+      rank,
+      level: out[at + 3] ?? 0,
+      price: out[at + 4] ?? 0,
+    })
+  }
+  return {
+    gold: out[0] ?? 0,
+    offer_num: out[1] ?? 0,
+    hero_level: out[3] ?? 0,
+    offers,
+  }
 }
 
 // returns null if the message is invalid, too long, not binary, or has unknown key bits
@@ -230,6 +334,7 @@ export class PartyGame {
   private last_floor = 0
   private is_closed = false
   private is_finished = false
+  public readonly skipped_helpers: SkippedHelper[] = []
 
   constructor(module: WebAssembly.Module, inputs: readonly PartyPlayerInput[], options: PartyGameOptions = {}) {
     if (inputs.length === 0) {
@@ -310,12 +415,45 @@ export class PartyGame {
         this.players.push(player)
         this.players_by_socket.set(input.socket, player)
       }
+      // hire placed helpers from freshly loaded saves before starting the dungeon
+      const paid_owners = new Set<PartyPlayerState>()
+      let hired_count = 0
+      const words_by_account = new Map(sorted.map((input) => [input.account_id, input.save_words]))
+      for (const helper of options.helpers ?? []) {
+        const owner = this.players.find((p) => p.account_id === helper.owner_account_id)
+        if (!owner) {
+          this.skipped_helpers.push({ owner_seat: helper.owner_seat, owner_name: helper.owner_name, name: helper.name, why: 'full' })
+          continue
+        }
+        const ok = Boolean(e.read_surface_party_hire(handle, owner.who, helper.plate, helper.offer_num))
+        if (ok) {
+          hired_count += 1
+          paid_owners.add(owner)
+          continue
+        }
+        let why: 'gold' | 'changed' | 'full' = 'gold'
+        if (this.players.length + hired_count >= 3) {
+          why = 'full'
+        } else {
+          const fresh_offers = read_party_offers(module, words_by_account.get(owner.account_id), owner.avatar_id)
+          if (!fresh_offers || fresh_offers.offer_num !== helper.offer_num) why = 'changed'
+          else {
+            const target = fresh_offers.offers[helper.plate]
+            why = target && fresh_offers.gold < target.price ? 'gold' : 'changed'
+          }
+        }
+        this.skipped_helpers.push({ owner_seat: owner.seat, owner_name: helper.owner_name, name: helper.name, why })
+      }
       // first step starts the trip on floor 1
       const alive = e.read_surface_party_step(handle, 0)
       if (!alive) {
         throw new Error('Blood party did not start')
       }
       this.broadcast_and_check_saves()
+      // persist deducted gold immediately so a floor 1 crash cannot refund a hired helper
+      for (const owner of paid_owners) {
+        if (!owner.is_done) this.queue_save(owner)
+      }
     } catch (error) {
       this.close_wasm()
       throw error
