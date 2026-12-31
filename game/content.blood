@@ -240,66 +240,75 @@ const MOST_HELPERS: u32 = 2u32
 // percent of the trip's XP each of them takes
 const HELPER_SHARE: u32 = 10u32
 
+// party scaling by living real players (1..=4). 2 players = 1.35 * 1.35 = 1.82x, 3 = 1.60 * 1.65 = 2.64x
+const PARTY_HP_PCT: [u32; 4] = [100u32, 135u32, 160u32, 185u32]
+const PARTY_KILLS_PCT: [u32; 4] = [100u32, 135u32, 165u32, 195u32]
+const PARTY_BOSS_HP_PCT: [u32; 4] = [100u32, 180u32, 260u32, 340u32]
+// each active helper adds about half a player's extra monsters, and no extra HP or boss HP
+const HELPER_KILLS_PCT: u32 = 15u32
+const PARTY_EXTRA_MOST: u32 = 2u32
+const PARTY_EXTRA_PACK: u32 = 1u32
+
 // monsters, each written once. any dungeon may use any of them
 
 fn cave_slime() -> Monster {
-    Monster { art: "cave_slime", name: "Cave Slime", max_hp: 12u32, attack: 5u32, speed: 3u32, xp: 5u32, stone_value: 1u32, crack_ms: 1200u32 }
+    Monster { art: "cave_slime", name: "Cave Slime", max_hp: 13u32, attack: 5u32, speed: 3u32, xp: 5u32, stone_value: 1u32, crack_ms: 1200u32 }
 }
 
 fn bone_rat() -> Monster {
-    Monster { art: "bone_rat", name: "Bone Rat", max_hp: 20u32, attack: 8u32, speed: 5u32, xp: 9u32, stone_value: 2u32, crack_ms: 900u32 }
+    Monster { art: "bone_rat", name: "Bone Rat", max_hp: 20u32, attack: 8u32, speed: 5u32, xp: 8u32, stone_value: 2u32, crack_ms: 900u32 }
 }
 
 fn low_level_slime() -> Monster {
-    Monster { art: "low_level_slime", name: "Cinder Slime", max_hp: 26u32, attack: 9u32, speed: 3u32, xp: 12u32, stone_value: 2u32, crack_ms: 1200u32 }
+    Monster { art: "low_level_slime", name: "Cinder Slime", max_hp: 28u32, attack: 9u32, speed: 3u32, xp: 8u32, stone_value: 2u32, crack_ms: 1200u32 }
 }
 
 fn tunnel_goblin() -> Monster {
-    Monster { art: "tunnel_goblin", name: "Tunnel Goblin", max_hp: 32u32, attack: 11u32, speed: 7u32, xp: 15u32, stone_value: 3u32, crack_ms: 1000u32 }
+    Monster { art: "tunnel_goblin", name: "Tunnel Goblin", max_hp: 34u32, attack: 11u32, speed: 7u32, xp: 10u32, stone_value: 3u32, crack_ms: 1000u32 }
 }
 
 fn kobold() -> Monster {
-    Monster { art: "kobold", name: "Kobold", max_hp: 42u32, attack: 13u32, speed: 7u32, xp: 20u32, stone_value: 4u32, crack_ms: 900u32 }
+    Monster { art: "kobold", name: "Kobold", max_hp: 44u32, attack: 13u32, speed: 7u32, xp: 12u32, stone_value: 4u32, crack_ms: 900u32 }
 }
 
 fn dungeon_lizard() -> Monster {
-    Monster { art: "dungeon_lizard", name: "Cave Lizard", max_hp: 48u32, attack: 14u32, speed: 9u32, xp: 23u32, stone_value: 4u32, crack_ms: 700u32 }
+    Monster { art: "dungeon_lizard", name: "Cave Lizard", max_hp: 50u32, attack: 14u32, speed: 9u32, xp: 14u32, stone_value: 4u32, crack_ms: 700u32 }
 }
 
 fn cave_bat() -> Monster {
-    Monster { art: "cave_bat", name: "Echo Bat", max_hp: 52u32, attack: 16u32, speed: 12u32, xp: 27u32, stone_value: 5u32, crack_ms: 600u32 }
+    Monster { art: "cave_bat", name: "Echo Bat", max_hp: 56u32, attack: 16u32, speed: 12u32, xp: 15u32, stone_value: 5u32, crack_ms: 600u32 }
 }
 
 fn crystal_beetle() -> Monster {
-    Monster { art: "crystal_beetle", name: "Crystal Beetle", max_hp: 70u32, attack: 17u32, speed: 4u32, xp: 31u32, stone_value: 6u32, crack_ms: 1200u32 }
+    Monster { art: "crystal_beetle", name: "Crystal Beetle", max_hp: 76u32, attack: 17u32, speed: 4u32, xp: 16u32, stone_value: 6u32, crack_ms: 1200u32 }
 }
 
 fn horn_brute() -> Monster {
-    Monster { art: "horn_brute", name: "Horn Brute", max_hp: 260u32, attack: 22u32, speed: 9u32, xp: 120u32, stone_value: 60u32, crack_ms: 1500u32 }
+    Monster { art: "horn_brute", name: "Horn Brute", max_hp: 700u32, attack: 32u32, speed: 9u32, xp: 100u32, stone_value: 60u32, crack_ms: 1500u32 }
 }
 
 fn killer_ant() -> Monster {
-    Monster { art: "killer_ant", name: "Crimson Ant", max_hp: 80u32, attack: 21u32, speed: 10u32, xp: 38u32, stone_value: 7u32, crack_ms: 700u32 }
+    Monster { art: "killer_ant", name: "Crimson Ant", max_hp: 92u32, attack: 22u32, speed: 10u32, xp: 34u32, stone_value: 7u32, crack_ms: 700u32 }
 }
 
 fn frog_shooter() -> Monster {
-    Monster { art: "frog_shooter", name: "Bog Frog", max_hp: 88u32, attack: 22u32, speed: 6u32, xp: 41u32, stone_value: 8u32, crack_ms: 900u32 }
+    Monster { art: "frog_shooter", name: "Bog Frog", max_hp: 100u32, attack: 23u32, speed: 6u32, xp: 32u32, stone_value: 8u32, crack_ms: 900u32 }
 }
 
 fn war_shadow() -> Monster {
-    Monster { art: "war_shadow", name: "Claw Shade", max_hp: 100u32, attack: 26u32, speed: 14u32, xp: 50u32, stone_value: 10u32, crack_ms: 600u32 }
+    Monster { art: "war_shadow", name: "Claw Shade", max_hp: 115u32, attack: 27u32, speed: 14u32, xp: 38u32, stone_value: 10u32, crack_ms: 600u32 }
 }
 
 fn stone_golem() -> Monster {
-    Monster { art: "stone_golem", name: "Stone Golem", max_hp: 140u32, attack: 27u32, speed: 5u32, xp: 60u32, stone_value: 12u32, crack_ms: 1300u32 }
+    Monster { art: "stone_golem", name: "Stone Golem", max_hp: 160u32, attack: 28u32, speed: 5u32, xp: 45u32, stone_value: 12u32, crack_ms: 1300u32 }
 }
 
 fn silver_ape() -> Monster {
-    Monster { art: "silver_ape", name: "Silver Ape", max_hp: 160u32, attack: 30u32, speed: 9u32, xp: 72u32, stone_value: 14u32, crack_ms: 1000u32 }
+    Monster { art: "silver_ape", name: "Silver Ape", max_hp: 185u32, attack: 32u32, speed: 9u32, xp: 54u32, stone_value: 14u32, crack_ms: 1000u32 }
 }
 
 fn deep_wraith() -> Monster {
-    Monster { art: "deep_wraith", name: "Deep Wraith", max_hp: 700u32, attack: 36u32, speed: 12u32, xp: 300u32, stone_value: 200u32, crack_ms: 1800u32 }
+    Monster { art: "deep_wraith", name: "Deep Wraith", max_hp: 2800u32, attack: 57u32, speed: 12u32, xp: 250u32, stone_value: 200u32, crack_ms: 1800u32 }
 }
 
 // dungeons: which monsters wait on each floor. floor 5 is the mini boss, 6 the safe floor, 10 the boss.
@@ -351,18 +360,18 @@ fn deep_caves_map(floor: u32) -> str {
     if is_boss_floor(floor) { "deep_caves_boss" } else { "deep_caves" }
 }
 
-// how many kills open the stairs
+// how many kills open the stairs (alone; party and helpers scale this in dungeon.blood)
 fn deep_caves_kills(floor: u32) -> u32 {
     match floor {
-        1u32 => 4u32
-        2u32 => 5u32
-        3u32 => 6u32
-        4u32 => 6u32
+        1u32 => 5u32
+        2u32 => 6u32
+        3u32 => 7u32
+        4u32 => 8u32
         5u32 => 1u32
         6u32 => 0u32
-        7u32 => 8u32
-        8u32 => 8u32
-        9u32 => 8u32
+        7u32 => 10u32
+        8u32 => 11u32
+        9u32 => 12u32
         _ => 1u32
     }
 }
@@ -372,39 +381,41 @@ fn deep_caves_level(floor: u32) -> u32 {
     match floor {
         1u32 => 0u32
         2u32 => 1u32
-        3u32 => 1u32
-        4u32 => 2u32
-        5u32 => 3u32
-        6u32 => 3u32
-        7u32 => 4u32
-        8u32 => 4u32
-        9u32 => 5u32
-        _ => 6u32
+        3u32 => 2u32
+        4u32 => 3u32
+        5u32 => 4u32
+        6u32 => 4u32
+        7u32 => 5u32
+        8u32 => 6u32
+        9u32 => 7u32
+        _ => 8u32
     }
 }
 
-// how fast monsters come out of the walls on a floor
+// how fast monsters come out on a floor, in small packs with a short breath
 struct Pace {
-    // from one monster to the next
+    // breath between packs
     spawn_ms: u32
-    // how many at the same time
+    // monsters in one pack (alone)
+    pack: u32
+    // how many at the same time (alone)
     most: u32
     // from an emptied floor to a fresh wave. boss floors stay empty
     wave_ms: u32
 }
 
-// deeper is faster. the safe floor needs no pace
+// deeper is faster and in larger packs. the safe floor needs no pace
 fn deep_caves_pace(floor: u32) -> Pace {
     match floor {
-        1u32 => Pace { spawn_ms: 1500u32, most: 3u32, wave_ms: 8000u32 }
-        2u32 => Pace { spawn_ms: 1350u32, most: 3u32, wave_ms: 7500u32 }
-        3u32 => Pace { spawn_ms: 1200u32, most: 4u32, wave_ms: 7000u32 }
-        4u32 => Pace { spawn_ms: 1050u32, most: 4u32, wave_ms: 6500u32 }
-        5u32 => Pace { spawn_ms: 1500u32, most: 1u32, wave_ms: 0u32 }
-        7u32 => Pace { spawn_ms: 850u32, most: 5u32, wave_ms: 5500u32 }
-        8u32 => Pace { spawn_ms: 750u32, most: 5u32, wave_ms: 5000u32 }
-        9u32 => Pace { spawn_ms: 650u32, most: 5u32, wave_ms: 4500u32 }
-        _ => Pace { spawn_ms: 1500u32, most: 1u32, wave_ms: 0u32 }
+        1u32 => Pace { spawn_ms: 2600u32, pack: 2u32, most: 3u32, wave_ms: 6000u32 }
+        2u32 => Pace { spawn_ms: 2400u32, pack: 2u32, most: 4u32, wave_ms: 5500u32 }
+        3u32 => Pace { spawn_ms: 2200u32, pack: 3u32, most: 4u32, wave_ms: 5000u32 }
+        4u32 => Pace { spawn_ms: 2000u32, pack: 3u32, most: 5u32, wave_ms: 4500u32 }
+        5u32 => Pace { spawn_ms: 1500u32, pack: 1u32, most: 1u32, wave_ms: 0u32 }
+        7u32 => Pace { spawn_ms: 1800u32, pack: 3u32, most: 6u32, wave_ms: 4000u32 }
+        8u32 => Pace { spawn_ms: 1650u32, pack: 4u32, most: 6u32, wave_ms: 3500u32 }
+        9u32 => Pace { spawn_ms: 1500u32, pack: 4u32, most: 7u32, wave_ms: 3000u32 }
+        _ => Pace { spawn_ms: 1500u32, pack: 1u32, most: 1u32, wave_ms: 0u32 }
     }
 }
 
@@ -448,26 +459,26 @@ const FANG_BLADE: u64 = 20u64
 
 const SHOP: [Item; 21] = [
     Item { name: "Potion", kind: POTIONS, price: 5u32, amount: 50u32, most: 5u32 },
-    Item { name: "Iron Sword", kind: SWORDS, price: 30u32, amount: 3u32, most: 1u32 },
-    Item { name: "Steel Sword", kind: SWORDS, price: 80u32, amount: 7u32, most: 1u32 },
-    Item { name: "Magic Sword", kind: SWORDS, price: 200u32, amount: 12u32, most: 1u32 },
+    Item { name: "Iron Sword", kind: SWORDS, price: 35u32, amount: 3u32, most: 1u32 },
+    Item { name: "Steel Sword", kind: SWORDS, price: 280u32, amount: 7u32, most: 1u32 },
+    Item { name: "Magic Sword", kind: SWORDS, price: 1100u32, amount: 12u32, most: 1u32 },
     Item { name: "Big Potion", kind: POTIONS, price: 15u32, amount: 100u32, most: 3u32 },
-    Item { name: "Leather Armor", kind: ARMOR, price: 25u32, amount: 2u32, most: 1u32 },
-    Item { name: "Iron Armor", kind: ARMOR, price: 70u32, amount: 5u32, most: 1u32 },
-    Item { name: "Dragon Armor", kind: ARMOR, price: 180u32, amount: 9u32, most: 1u32 },
-    Item { name: "Light Boots", kind: BOOTS, price: 40u32, amount: 3u32, most: 1u32 },
-    Item { name: "Wind Boots", kind: BOOTS, price: 120u32, amount: 7u32, most: 1u32 },
-    Item { name: "Life Ring", kind: LIFE_RINGS, price: 100u32, amount: 20u32, most: 1u32 },
-    Item { name: "Power Ring", kind: POWER_RINGS, price: 150u32, amount: 50u32, most: 1u32 },
+    Item { name: "Leather Armor", kind: ARMOR, price: 30u32, amount: 2u32, most: 1u32 },
+    Item { name: "Iron Armor", kind: ARMOR, price: 240u32, amount: 5u32, most: 1u32 },
+    Item { name: "Dragon Armor", kind: ARMOR, price: 1000u32, amount: 9u32, most: 1u32 },
+    Item { name: "Light Boots", kind: BOOTS, price: 50u32, amount: 3u32, most: 1u32 },
+    Item { name: "Wind Boots", kind: BOOTS, price: 600u32, amount: 7u32, most: 1u32 },
+    Item { name: "Life Ring", kind: LIFE_RINGS, price: 550u32, amount: 20u32, most: 1u32 },
+    Item { name: "Power Ring", kind: POWER_RINGS, price: 800u32, amount: 50u32, most: 1u32 },
     Item { name: "Bomb", kind: TOOLS, price: 10u32, amount: 0u32, most: 5u32 },
     Item { name: "Golden Key", kind: TOOLS, price: 20u32, amount: 0u32, most: 3u32 },
     Item { name: "Chest", kind: NOT_SOLD, price: 0u32, amount: 0u32, most: 0u32 },
-    Item { name: "Spell Book", kind: TOOLS, price: 150u32, amount: 0u32, most: 1u32 },
+    Item { name: "Spell Book", kind: TOOLS, price: 300u32, amount: 0u32, most: 1u32 },
     Item { name: "Blue Potion", kind: TOOLS, price: 10u32, amount: 0u32, most: 3u32 },
     Item { name: "Lantern", kind: TOOLS, price: 60u32, amount: 0u32, most: 1u32 },
     Item { name: "Scroll", kind: TOOLS, price: 15u32, amount: 0u32, most: 2u32 },
     Item { name: "Purple Crystal", kind: NOT_SOLD, price: 0u32, amount: 25u32, most: 0u32 },
-    Item { name: "Fang Blade", kind: SWORDS, price: 150u32, amount: 14u32, most: 1u32 },
+    Item { name: "Fang Blade", kind: SWORDS, price: 850u32, amount: 14u32, most: 1u32 },
 ]
 
 // towns

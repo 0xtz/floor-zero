@@ -15,7 +15,7 @@ export const MAX_PARTY_CLIENT_BYTES = 16
 export const PARTY_STATE_HEADER_BYTES = 16
 
 export const PARTY_SAVE_WORDS = 53
-export const PARTY_HEADER = 48
+export const PARTY_HEADER = 50
 export const PARTY_PLACES_AT = 39
 export const PARTY_FLOOR_OFFSET = PARTY_HEADER + 10
 export const PARTY_HP_OFFSET = 3

@@ -8,7 +8,7 @@ const STEP_MS = 50
 const STEPS = 36000
 const KEY = { swing: 1, power: 2, v: 32768, z: 65536 }
 // see write_party in party.blood
-const PARTY_HEADER = 48, PLACES_AT = 39, TICK_HEADER = 25, FOE = 7
+const PARTY_HEADER = 50, PLACES_AT = 39, TICK_HEADER = 25, FOE = 7
 const OUT_WORDS = 1200, TEXT_BYTES = 1024
 
 const module = new WebAssembly.Module(readFileSync(new URL('./surface.wasm', import.meta.url)))
@@ -62,7 +62,7 @@ function open_party(seed, levels) {
   assert(e.read_surface_party_step(party, 0xffffffff))
   assert.equal(join(party, make_save(1), 0), -1)
   assert.equal(state_of(party, 0)[PLACES_AT + 2], 1)
-  assert.equal(text_of(state_of(party, 1))[0], 'Floor 1 · defeat 4 · level 0+')
+  assert.equal(text_of(state_of(party, 1))[0], 'Floor 1 · defeat 7 · level 0+')
   assert.equal(save_of(party, 1)[1], 3)
   assert(e.read_surface_party_close(party) && !e.read_surface_party_close(party) && !e.read_surface_party_step(party, STEP_MS))
 }
