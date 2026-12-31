@@ -16,8 +16,7 @@ Playing together is fair, and nobody has to fight over anything.
 - **Going down:** the stairs open for all when the floor is cleared, or when even the weakest of the party has cleared it before. Everybody standing
   must be within 150 px, or 10 seconds pass after the first one is there. Then all go. Nobody goes down while a friend lies on the floor
 - **Going home:** the south door and the scroll are for me alone, and I keep my trip. The others go on
-- **Monsters:** same attack and speed. HP 160% for 2, 220% for 3 heroes. One more monster at the same time for each friend. The number of kills
-  goes up by 25% for each friend, bosses stay one. When somebody leaves, the new numbers count from the next monster on
+- **Monsters:** done in 028, as the user asked: 1.8 times as hard for 2 heroes, 2.6 times for 3, bosses stay one. Do not change these numbers here
 - The victory window does not stop the others
 
 ## Files
