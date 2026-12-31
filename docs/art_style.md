@@ -119,6 +119,36 @@ No characters, no monsters, no items, no chests, no text, no letters, no labels,
 [OBSTACLES] in `deep_caves`: Four L-shaped low broken stone walls, one near each corner,
 about a quarter of the way in from the sides. One square block of rock in the center.
 
+## Prompt: more pictures of the Deep Caves (big floors)
+A big floor is several pictures joined to one map, see tasks/037. These have no doors: the game cuts the ways between
+them into the middle of the walls itself, so any picture fits beside any other. The first picture and the one with the
+stairs stay `deep_caves`. Always attach `assets/maps/deep_caves.jpg`. Save as `assets/maps/NAME.jpg`.
+```text
+Top-down 3/4 orthogonal 2D pixel-art RPG cave room, same pixel-art style, pixel size, outlines, floor slab size and camera angle as the attached room. It is another part of the same cave: [PLACE]. 3:2 wide landscape, biggest size. One single closed room filling the whole image edge to edge.
+
+Layout, seen from above:
+- The outer rock walls have exactly the same shape, place and thickness as in the attached image, on all 4 sides.
+- REMOVE both archways of the attached image: no stairs in the north wall, no door in the south wall. The rock wall simply goes on there. No doors, gates, stairs or openings anywhere.
+- The middle third of each of the 4 walls is plain rock: no torches, crystals or decoration there.
+- [OBSTACLES]
+- Keep a wide empty cross of floor: from the middle of each wall straight to the room center, nothing stands on it. The room center is empty.
+- Everything else is open flat walkable floor: the same square stone slabs, same size and same grid as in the attached image, [FLOOR].
+
+Mood and colors: same dark teal stone as the attached image, [COLORS]. A few copper torches on the outer walls near the corners. Floor darker and calmer than the walls, so characters stand out clearly. Even light over the whole floor.
+
+Crisp pixel art, clean readable edges between floor, walls and obstacles.
+No characters, no monsters, no items, no chests, no text, no letters, no labels, no UI, no border frame, no perspective tilt, no blur.
+```
+
+| Name | [PLACE] | [OBSTACLES] | [FLOOR] | [COLORS] |
+|---|---|---|---|---|
+| `deep_caves_crystals` | a crystal cave | Four big clusters of tall cyan crystals growing out of the floor, one in each quarter of the room | with a few tiny flat crystal splinters | with bright cyan and pale blue crystal light |
+| `deep_caves_pools` | a wet cave with still water | Four dark pools with a low stone rim, one in each quarter of the room, different rounded shapes, clearly not walkable | slightly wet, with a few thin flat puddles | with deep blue water and soft blue reflections |
+| `deep_caves_ruins` | the ruins of an old underground hall | Broken stone columns and short pieces of low brick wall, two or three in each quarter of the room, some columns fallen over | with worn carved borders and a few missing slabs | with warm pale sandstone and a little old gold |
+| `deep_caves_mushrooms` | a cave full of giant mushrooms | Four groups of giant mushrooms with thick stems and round caps, one in each quarter of the room, different sizes | with flat patches of moss and tiny flat glowing spores | with soft green glow and dusty violet caps |
+| `deep_caves_bones` | the old resting place of giant beasts | Four large pieces of ancient beast skeletons lying on the floor, one in each quarter of the room: a huge skull, a curved rib cage, a long spine, a pile of big bones | dusty, with a few flat claw scratches | with pale bone white and a dim amber light |
+| `deep_caves_mine` | an abandoned mine | Wooden support beams, broken mine carts, stacks of old crates and heaps of rock, one or two in each quarter of the room | with short pieces of flat broken rail that never block the way | with brown old wood, rusty iron and copper ore glinting in the walls |
+
 ## Prompt: boss room
 The dungeon room prompt, attach that dungeon's own room, and change:
 - [OBSTACLES]: Four thick round broken stone pillars, one near each corner of the room,
