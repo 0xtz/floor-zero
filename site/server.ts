@@ -4,6 +4,7 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import { Lobby, type Account, type PartyHero } from './src/rooms/lobby'
 import { compile_surface_wasm, STEP_MS, WalkRoom } from './src/rooms/room'
+import { mark_in_party, save_hero_words, unmark_in_party } from './src/lib/save-hero'
 
 interface SiteApp {
   fetch: (request: Request) => Response | Promise<Response>
@@ -359,7 +360,15 @@ async function find_account(site_app: SiteApp, request: Request): Promise<Accoun
   if (typeof id !== 'string' || !id) {
     return null
   }
-  return { id, load_hero: () => load_hero(site_app, new URL('/api/stats', url), cookie) }
+  return {
+    id,
+    load_hero: () => load_hero(site_app, new URL('/api/stats', url), cookie),
+    save_hero: async (name, avatar_id, words) => {
+      await save_hero_words(id, name, avatar_id, words)
+    },
+    lock_account: () => mark_in_party(id),
+    unlock_account: () => unmark_in_party(id),
+  }
 }
 
 async function load_hero(site_app: SiteApp, target: URL, cookie: string): Promise<PartyHero | null> {
@@ -367,12 +376,14 @@ async function load_hero(site_app: SiteApp, target: URL, cookie: string): Promis
   if (!data?.signed_in) {
     return null
   }
+  const raw_words = data.stats?.save_words
   // no row yet: a new hero who was never saved
   return {
     name: String(data.user?.name ?? '').trim() || 'Adventurer',
     avatar_id: String(data.stats?.avatar_id ?? ''),
     level: Number(data.stats?.level ?? 0),
     deepest_floor: Number(data.stats?.deepest_floor ?? 0),
+    save_words: Array.isArray(raw_words) ? raw_words : null,
   }
 }
 
@@ -563,7 +574,7 @@ export async function start_server(options?: {
     async stop(): Promise<void> {
       clearInterval(lobby_timer)
       clearInterval(ping_timer)
-      lobby.stop()
+      await lobby.stop_and_save()
       test_room?.stop()
       await server.stop(false)
     },

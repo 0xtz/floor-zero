@@ -5,7 +5,7 @@ import net from 'node:net'
 import { after, before, describe, test } from 'node:test'
 import { start_server } from './server'
 import { CLOSE_BAD_MESSAGE, CLOSE_STOPPING } from './src/rooms/lobby'
-import { MSG_STATE } from './src/rooms/room'
+import { MSG_PARTY_STATE } from './src/rooms/party_game'
 
 // a site with logins and heroes but without a database: the cookie is the id of the account
 const FAKE_SITE = `{
@@ -169,7 +169,7 @@ describe('/ws/party of site/server.ts', () => {
       const { code } = await clients[0].wait_for(is_room_of(1))
       say(clients[1], { t: 'join', code })
       for (const client of clients) say(client, { t: 'ready', on: true })
-      await clients[1].wait_for((message) => message.t === 'bytes' && message.data[0] === MSG_STATE)
+      await clients[1].wait_for((message) => message.t === 'bytes' && message.data[0] === MSG_PARTY_STATE)
 
       const exited = new Promise((resolve) => proc.once('exit', resolve))
       const started_at = performance.now()

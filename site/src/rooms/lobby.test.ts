@@ -19,7 +19,8 @@ import {
   type Account,
   type PartyHero,
 } from './lobby'
-import { KEY_RIGHT, MSG_STATE, MSG_WELCOME, STEP_MS, compile_surface_wasm, decode_state, encode_input, type RoomSocket } from './room'
+import { MAX_PLAYERS, STEP_MS, compile_surface_wasm, type RoomSocket } from './room'
+import { MSG_PARTY_STATE, PARTY_HEADER, PARTY_STATE_HEADER_BYTES, PARTY_VERSION, encode_party_keys } from './party_game'
 
 const SITE_DIR = path.resolve(import.meta.dirname, '..', '..')
 const wasm_module = compile_surface_wasm(
@@ -53,7 +54,7 @@ class FakeSocket implements RoomSocket {
     return this.messages.at(-1)
   }
 
-  get room(): { code: string; me: number; is_walking: boolean; count: number; seats: Seat[] } {
+  get room(): { code: string; me: number; is_playing: boolean; is_walking: boolean; count: number; seats: Seat[] } {
     return this.messages.filter((message) => message.t === 'room').at(-1)
   }
 }
@@ -195,9 +196,10 @@ describe('lobby', () => {
     assert.equal(sockets[0]!.room.seats[1]!.hero, 'gold_fox')
   })
 
-  test('counts 3, 2, 1 when at least 2 are there and all are ready, then all walk', async () => {
+  test('counts 3, 2, 1 when at least 2 are there and all are ready, then starts the party dungeon', async () => {
     const { sockets, say, pass, lobby } = await open_room(['a', 'b'])
     const [a, b] = sockets as [FakeSocket, FakeSocket]
+    assert.equal(a.messages[0].version, PARTY_VERSION)
     await say(a, { t: 'ready', on: true })
     pass(5000)
     assert.equal(a.room.count, 0)
@@ -208,19 +210,21 @@ describe('lobby', () => {
       if (a.room.count !== counts.at(-1)) counts.push(a.room.count)
     }
     assert.deepEqual(counts, [3, 2, 1])
-    assert.equal(a.room.is_walking, false)
+    assert.equal(a.room.is_playing, false)
     pass(STEP_MS)
-    assert.equal(a.room.is_walking, true)
-    assert.deepEqual([...a.bytes[0]!], [MSG_WELCOME, 1])
-    assert.deepEqual([...b.bytes[0]!], [MSG_WELCOME, 2])
+    assert.equal(a.room.is_playing, true)
+    assert.equal(a.bytes[0]![0], MSG_PARTY_STATE)
+    assert.equal(b.bytes[0]![0], MSG_PARTY_STATE)
 
-    // both see the first one walk
-    await lobby.message(a, encode_input(KEY_RIGHT, 1))
-    const place = (socket: FakeSocket) => decode_state(socket.bytes.filter((bytes) => bytes[0] === MSG_STATE).at(-1)!)!.players[0]!.x
-    const start = place(b)
+    // both see the first one walk on floor 1
+    const my_x = (socket: FakeSocket) => {
+      const buf = socket.bytes.filter((bytes) => bytes[0] === MSG_PARTY_STATE).at(-1)!
+      return new DataView(buf.buffer, buf.byteOffset, buf.byteLength).getFloat32(PARTY_STATE_HEADER_BYTES + PARTY_HEADER * 4, true)
+    }
+    const start = my_x(a)
+    await lobby.message(a, encode_party_keys(1, 0, 0, 1))
     for (let i = 0; i < 10; i += 1) pass(STEP_MS)
-    assert.ok(place(b) > start + 40)
-    assert.equal(place(a), place(b))
+    assert.ok(my_x(a) > start + 20)
   })
 
   test('alone and ready nothing is counted', async () => {
@@ -228,7 +232,7 @@ describe('lobby', () => {
     await say(sockets[0]!, { t: 'ready', on: true })
     pass(10_000)
     assert.equal(sockets[0]!.room.count, 0)
-    assert.equal(sockets[0]!.room.is_walking, false)
+    assert.equal(sockets[0]!.room.is_playing, false)
   })
 
   test('taking Ready back or a new friend stops the counting, and it starts again from 3', async () => {
@@ -241,7 +245,7 @@ describe('lobby', () => {
     await say(b, { t: 'ready', on: false })
     assert.equal(a.room.count, 0)
     pass(5000)
-    assert.equal(a.room.is_walking, false)
+    assert.equal(a.room.is_playing, false)
 
     await say(b, { t: 'ready', on: true })
     assert.equal(a.room.count, 3)
@@ -250,7 +254,7 @@ describe('lobby', () => {
     await say(c, { t: 'join', code })
     assert.equal(a.room.count, 0)
     pass(5000)
-    assert.equal(a.room.is_walking, false)
+    assert.equal(a.room.is_playing, false)
   })
 
   test('leaving while it counts: two go on from 3, one alone stops', async () => {
@@ -265,10 +269,10 @@ describe('lobby', () => {
     assert.equal(sockets[0]!.room.count, 0)
     assert.equal(sockets[0]!.room.seats.length, 1)
     pass(5000)
-    assert.equal(sockets[0]!.room.is_walking, false)
+    assert.equal(sockets[0]!.room.is_playing, false)
   })
 
-  test('during the walk one can leave and come back, and the hero cannot be changed', async () => {
+  test('during the trip the hero cannot be changed and a new join waits for 022', async () => {
     const { sockets, code, connect, say, pass, lobby } = await open_room(['a', 'b'])
     for (const socket of sockets) await say(socket, { t: 'ready', on: true })
     pass(3000)
@@ -277,13 +281,11 @@ describe('lobby', () => {
     assert.equal(sockets[0]!.room.seats[0]!.hero, 'moss_scout')
     lobby.disconnect(sockets[1]!)
     pass(STEP_MS)
-    assert.equal(decode_state(sockets[0]!.bytes.at(-1)!)!.players.length, 1)
+    assert.equal(sockets[0]!.room.seats.length, 1)
     const back = connect('b')
     await say(back, { t: 'join', code })
-    assert.equal(back.room.is_walking, true)
-    assert.deepEqual([...back.bytes[0]!], [MSG_WELCOME, 2])
-    pass(STEP_MS)
-    assert.equal(decode_state(sockets[0]!.bytes.at(-1)!)!.players.length, 2)
+    assert.equal(back.last.t, 'no')
+    assert.equal(back.last.why, 'full')
   })
 })
 

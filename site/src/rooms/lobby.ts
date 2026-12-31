@@ -2,7 +2,10 @@
 // No server and no timers in here, so the tests run it with a fake clock. site/server.ts connects it.
 import crypto from 'node:crypto'
 import { AVATAR_OPTIONS, VALID_AVATAR_IDS } from '../lib/avatars'
-import { MAX_CLIENT_MSG_BYTES, MAX_PLAYERS, WalkRoom, type RoomSocket } from './room'
+import { MAX_CLIENT_MSG_BYTES, MAX_PLAYERS, type RoomSocket } from './room'
+import { PARTY_VERSION, PartyGame } from './party_game'
+
+export { PARTY_VERSION }
 
 export const MAX_ROOMS = 20
 export const MIN_PLAYERS = 2
@@ -32,12 +35,18 @@ export interface PartyHero {
   avatar_id: string
   level: number
   deepest_floor: number
+  // kept on the server only; never sent to any browser
+  save_words?: number[] | null
 }
 
 export interface Account {
   id: string
   // from the database, never from the browser. null when the account is signed out
   load_hero: () => Promise<PartyHero | null>
+  // optional hooks used when a real party dungeon runs (site/server.ts provides DB-backed ones)
+  save_hero?: (name: string, avatar_id: string, words: number[]) => Promise<void>
+  lock_account?: () => void
+  unlock_account?: () => void
 }
 
 export type ClientMessage =
@@ -61,7 +70,7 @@ interface PartyRoom {
   code: string
   // by seat, 1 to 3
   members: Map<number, Member>
-  walk: WalkRoom | null
+  game: PartyGame | null
   count_ends_ms: number | null
   // 3, 2, 1, or 0 when nothing is counted
   count: number
@@ -173,7 +182,7 @@ export class Lobby {
       return
     }
     this.connections.set(socket, { account, room: null, member: null, is_loading: false, waiting_since_ms: this.now() })
-    send(socket, { t: 'hello', heroes: AVATAR_OPTIONS.map(({ id, label }) => ({ id, label })) })
+    send(socket, { t: 'hello', version: PARTY_VERSION, heroes: AVATAR_OPTIONS.map(({ id, label }) => ({ id, label })) })
   }
 
   disconnect(socket: RoomSocket): void {
@@ -189,13 +198,13 @@ export class Lobby {
     }
     const { room, member } = connection
     if (typeof raw !== 'string') {
-      // the held keys, checked by the walking room. one may still be on its way when the walk is over
-      if (!room?.walk) {
+      // the held keys, checked by the party game. one may still be on its way when the trip is over
+      if (!room?.game) {
         if (raw.byteLength > MAX_CLIENT_MSG_BYTES) this.close_bad(socket)
         return
       }
       room.last_active_ms = this.now()
-      if (!room.walk.handle_message(socket, raw)) this.disconnect(socket)
+      if (!room.game.handle_message(socket, raw)) this.disconnect(socket)
       return
     }
 
@@ -219,8 +228,8 @@ export class Lobby {
       }
       return
     }
-    // both only count before the walk
-    if (!room || !member || room.walk) return
+    // both only count before the trip starts
+    if (!room || !member || room.game) return
     if (message.t === 'hero') member.hero.avatar_id = message.id
     else member.is_ready = message.on
     this.check_ready(room)
@@ -254,6 +263,11 @@ export class Lobby {
         send(socket, { t: 'no', why: 'code' satisfies Refusal })
         return
       }
+      if (room.game) {
+        // step 022 adds rejoining mid-trip; for now a started party cannot take new players
+        send(socket, { t: 'no', why: 'full' satisfies Refusal })
+        return
+      }
       if (room.members.size >= MAX_PLAYERS && old?.[1].room !== room) {
         send(socket, { t: 'no', why: 'full' satisfies Refusal })
         return
@@ -278,7 +292,7 @@ export class Lobby {
       room = {
         code,
         members: new Map(),
-        walk: null,
+        game: null,
         count_ends_ms: null,
         count: 0,
         last_active_ms: 0,
@@ -308,8 +322,6 @@ export class Lobby {
     connection.member = member
     this.check_ready(room)
     this.show(room)
-    // the others are walking already: this one comes after them, also after a reload
-    if (room.walk && room.walk.add_player(socket, seat) === null) this.break_room(room)
   }
 
   // null when there is such a room, else how long this account must wait before the next try
@@ -346,11 +358,13 @@ export class Lobby {
     connection.member = null
     connection.waiting_since_ms = this.now()
     room.members.delete(member.seat)
-    room.walk?.remove_player(socket)
+    room.game?.remove_player(socket)
     // whoever is left counts from 3 again
     room.count_ends_ms = null
     if (room.members.size === 0) {
-      room.walk = null
+      if (room.game && !room.game.has_pending_saves) {
+        room.game = null
+      }
       room.empty_since_ms = this.now()
       room.last_account_id = account.id
     }
@@ -361,7 +375,7 @@ export class Lobby {
   // starts or stops 3, 2, 1
   private check_ready(room: PartyRoom): void {
     const is_everybody_ready =
-      !room.walk && room.members.size >= MIN_PLAYERS && [...room.members.values()].every((member) => member.is_ready)
+      !room.game && room.members.size >= MIN_PLAYERS && [...room.members.values()].every((member) => member.is_ready)
     if (!is_everybody_ready) {
       room.count_ends_ms = null
       room.count = 0
@@ -384,18 +398,50 @@ export class Lobby {
         is_ready,
       }))
     for (const { socket, seat } of room.members.values()) {
-      send(socket, { t: 'room', code: room.code, me: seat, is_walking: room.walk !== null, count: room.count, seats })
+      send(socket, {
+        t: 'room',
+        code: room.code,
+        me: seat,
+        is_playing: room.game !== null,
+        is_walking: false,
+        count: room.count,
+        seats,
+      })
     }
   }
 
-  private start_walk(room: PartyRoom): void {
+  private start_party(room: PartyRoom): void {
     room.count_ends_ms = null
     room.count = 0
-    room.walk = new WalkRoom(this.module, this.now, Infinity)
+    const inputs = [...room.members.values()].map((member) => {
+      member.account.lock_account?.()
+      return {
+        account_id: member.account.id,
+        seat: member.seat,
+        socket: member.socket,
+        name: member.hero.name,
+        avatar_id: member.hero.avatar_id,
+        save_words: member.hero.save_words ?? null,
+        save_hero: async (words: number[]) => {
+          if (member.account.save_hero) {
+            await member.account.save_hero(member.hero.name, member.hero.avatar_id, words)
+          }
+        },
+        unlock_account: () => {
+          member.account.unlock_account?.()
+        },
+      }
+    })
+    const game = new PartyGame(this.module, inputs, {
+      now: this.now,
+      on_empty: () => {
+        if (!room.game?.has_pending_saves) {
+          room.game = null
+        }
+      },
+    })
+    room.game = game
     this.show(room)
-    for (const { socket, seat } of [...room.members.values()]) {
-      if (room.walk.add_player(socket, seat) === null) throw new Error('surface.wasm did not start')
-    }
   }
 
   private close_room(room: PartyRoom, code: number, reason: string): void {
@@ -415,7 +461,9 @@ export class Lobby {
     const now = this.now()
     for (const room of [...this.rooms.values()]) {
       if (room.empty_since_ms !== null) {
-        if (now - room.empty_since_ms >= EMPTY_ROOM_MS) this.rooms.delete(room.code)
+        room.game?.advance(now)
+        if (room.game && !room.game.has_pending_saves && room.game.is_over) room.game = null
+        if (!room.game && now - room.empty_since_ms >= EMPTY_ROOM_MS) this.rooms.delete(room.code)
         continue
       }
       if (now - room.last_active_ms >= IDLE_ROOM_MS) {
@@ -426,13 +474,13 @@ export class Lobby {
       try {
         if (room.count_ends_ms !== null) {
           const count = Math.ceil((room.count_ends_ms - now) / 1000)
-          if (count <= 0) this.start_walk(room)
+          if (count <= 0) this.start_party(room)
           else if (count !== room.count) {
             room.count = count
             this.show(room)
           }
         }
-        room.walk?.advance(now)
+        room.game?.advance(now)
       } catch (error) {
         console.error('lobby:advance', error)
         this.break_room(room)
@@ -448,7 +496,24 @@ export class Lobby {
     }
   }
 
-  // before the server stops: it waits until every socket is closed
+  // before the server stops: save active party heroes, then close every socket
+  async stop_and_save(): Promise<void> {
+    this.is_stopped = true
+    const saves: Promise<void>[] = []
+    for (const room of this.rooms.values()) {
+      if (room.game) {
+        saves.push(room.game.stop_and_save())
+      }
+    }
+    await Promise.allSettled(saves)
+    for (const socket of [...this.connections.keys()]) {
+      this.disconnect(socket)
+      close(socket, CLOSE_STOPPING, 'Server stopping')
+    }
+    this.rooms.clear()
+  }
+
+  // synchronous stop helper for tests
   stop(): void {
     this.is_stopped = true
     for (const socket of [...this.connections.keys()]) {
