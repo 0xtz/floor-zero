@@ -1,7 +1,7 @@
 // self-checks for safe cloud saves (no DOM)
 // run: bun game/web/src/account.test.ts
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import {
   KEPT_KEY,
   SAVE_KEY,
@@ -590,14 +590,21 @@ const flush_microtasks = () => new Promise(resolve => setImmediate(resolve))
   runner.close()
 }
 
+// the Blood code of the game without its tests, all folders in one text
+function game_code(): string {
+  const game = new URL('../../', import.meta.url)
+  const files = readdirSync(game, { recursive: true, encoding: 'utf8' }).filter(file => file.endsWith('.blood') && !file.endsWith('_tests.blood'))
+  return files.sort().map(file => readFileSync(new URL(file, game), 'utf8')).join('\n')
+}
+
 // 12. the game, the menu and the site know the same heroes in the same order
 {
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
   const ids = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].map(match => match[1])
   const in_menu = ids(read('./account.ts').split('const AVATARS = {')[1].split('\n}')[0], /^  (\w+): \[/gm)
-  const looks = read('../../content.blood')
+  const looks = game_code()
   assert.ok(in_menu.length > 5)
-  assert.deepEqual(ids(looks, /Look \{ art: "(\w+)"/g), in_menu, 'LOOKS in content.blood')
+  assert.deepEqual(ids(looks, /Look \{ art: "(\w+)"/g), in_menu, 'LOOKS in content/heroes.blood')
   assert.equal(Number(looks.match(/LOOK_COUNT: u32 = (\d+)/)![1]), in_menu.length)
   assert.deepEqual(ids(read('../../../site/src/lib/avatars.ts'), /^    id: '(\w+)'/gm), in_menu, 'site/src/lib/avatars.ts')
   // and the same skills
@@ -616,8 +623,7 @@ const flush_microtasks = () => new Promise(resolve => setImmediate(resolve))
 // 13. the About page and the home page print numbers from site/src/data/game_data.ts: they are the numbers of the game
 {
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
-  const content = read('../../content.blood')
-  const code = ['../../content.blood', '../../dungeon.blood', '../../floor_zero_ui.blood', '../../party.blood'].map(read).join('\n')
+  const content = game_code()
   const site_code = ['lobby', 'party_game', 'room'].map(name => read(`../../../site/src/rooms/${name}.ts`)).join('\n')
   const site = await import('../../../site/src/data/game_data.ts')
   const rows = (pattern: RegExp) => [...content.matchAll(pattern)].map(match => match.slice(1))
@@ -686,13 +692,13 @@ const flush_microtasks = () => new Promise(resolve => setImmediate(resolve))
     'hero.defense + s.hero_level + s.spent_defense', 'hero.speed + s.hero_level + s.spent_speed',
     '50u32 * (level + 1u32) * (level + 1u32) + 100u32 * level * level * level',
     'block = if had_skill { s.hero_defense + 2u32 }', 'attack_now(s) * 2u32', 'speed * 1.2',
-  ]) assert.ok(code.includes(text), text)
+  ]) assert.ok(content.includes(text), text)
   assert.equal(site.xp_needed(3), 3500)
   assert.equal(site.xp_needed(8), 55250)
 
   // every other number of a sentence
   const value_of = (name: string) => {
-    const found = code.match(new RegExp(`const ${name}: [^=]+= (\\[[^\\]]*\\]|[\\d.]+)`)) ?? site_code.match(new RegExp(`const ${name} = ([\\d_]+)`))
+    const found = content.match(new RegExp(`const ${name}: [^=]+= (\\[[^\\]]*\\]|[\\d.]+)`)) ?? site_code.match(new RegExp(`const ${name} = ([\\d_]+)`))
     assert.ok(found, `no constant ${name}`)
     const numbers = found[1].replace(/u(32|64)|_/g, '').match(/[\d.]+/g)!.map(Number)
     return found[1].startsWith('[') ? numbers : numbers[0]
