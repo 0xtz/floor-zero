@@ -34,6 +34,11 @@ priv fn hud_bar(
     })
 }
 
+// green is fine, orange from 60% down says heal, red from 30% down says run
+priv fn hp_rgb(hp: u32, max_hp: u32) -> u32 {
+    if hp * 10u32 <= max_hp * 3u32 { 0xe5483du32 } else if hp * 10u32 <= max_hp * 6u32 { 0xf0913au32 } else { 0x62d18cu32 }
+}
+
 priv fn top_buttons(s: Model, mut v: ui.View<Msg>) {
     let is_open = !s.in_town && is_floor_open(s)
     let has_deeper = is_open && s.floor < LAST_FLOOR

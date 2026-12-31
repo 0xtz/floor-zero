@@ -44,3 +44,11 @@ test "the numbers for the map fit TICK_CAP in web/src/window/map_game.ts on the 
     let most = TICK_HEADER + most_foes.to_u64() * 7u64 + MAX_FLOOR_STONES * 3u64 + MOST_FIGHTERS * 13u64 * 5u64 + (MOST_FIGHTERS - 1u64) * HELPER_SIZE
     assert most == 587u64 && most <= 1024u64
 }
+
+test "the hp bar is green, orange when it is time to heal, red when it is time to run" {
+    let green = hp_rgb(100u32, 100u32)
+    let orange = hp_rgb(60u32, 100u32)
+    let red = hp_rgb(30u32, 100u32)
+    assert green != orange && orange != red && green != red
+    assert hp_rgb(61u32, 100u32) == green && hp_rgb(31u32, 100u32) == orange && hp_rgb(0u32, 100u32) == red
+}

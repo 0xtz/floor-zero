@@ -26,7 +26,8 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
 
     let lv_label_style = shop_text(mut v, col_rivet(), 9.0, ui.FACE_BOLD, ui.TextAlign.Center)
     let lv_num_style = shop_text(mut v, col_gold(), 16.0, ui.FACE_BOLD, ui.TextAlign.Center)
-    let hp_text_style = shop_text(mut v, col_hp(), 11.0, ui.FACE_MONO, ui.TextAlign.Right)
+    let hp_col = ui.Color.from_rgb(hp_rgb(s.hero_hp, s.hero_max_hp), 1.0)
+    let hp_text_style = shop_text(mut v, hp_col, 11.0, ui.FACE_MONO, ui.TextAlign.Right)
     let xp_text_style = shop_text(mut v, col_gold_light(), 10.0, ui.FACE_MONO, ui.TextAlign.Right)
     let bar_tag_style = shop_text(mut v, col_text(), 10.0, ui.FACE_BOLD, ui.TextAlign.Left)
     let hud_gold_style = shop_text(mut v, col_gold(), 12.0, ui.FACE_MONO, ui.TextAlign.Left)
@@ -194,7 +195,7 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
                                     v.text_box("hp_tag", "HP", .Fixed { pt: 28.0 }, .Fixed { pt: 14.0 }, bar_tag_style)
                                     v.text_box("hp_val", "${s.hero_hp}/${s.hero_max_hp}", .Fill, .Fixed { pt: 14.0 }, hp_text_style)
                                 })
-                                hud_bar(mut v, "hp_bar", 214.0, 12.0, s.hero_hp, s.hero_max_hp, col_hp_bg(), col_hp_border(), col_hp())
+                                hud_bar(mut v, "hp_bar", 214.0, 12.0, s.hero_hp, s.hero_max_hp, col_inset(), col_copper(), hp_col)
                                 v.row("xp_head", ui.Box { w: .Fill, align: ui.Align.Center }, |mut v| {
                                     v.text_box("xp_tag", "XP", .Fixed { pt: 28.0 }, .Fixed { pt: 13.0 }, bar_tag_style)
                                     v.text_box("xp_val", xp_label, .Fill, .Fixed { pt: 13.0 }, xp_text_style)
