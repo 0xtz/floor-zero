@@ -26,7 +26,13 @@ From rank C he also uses his second skill when it is one of his role's kinds, or
 - **No free new offers:** the offers come from a number in the save. A reload shows the same three. New ones come in town
   after at least 4 more kills
 - A reload in the dungeon keeps them: who had fallen is still down, the others have half HP
-- Window: a second tab in the Guild, "Shop" and "Helpers". Keys as in the shop. Cards use the big hero pictures
+- **On the rug, not in a tab** (changed 2026-12-31, the Guild is a room since 026): the three offers stand on the three plates.
+  I walk to one, the prompt shows his name, X opens his card: big hero picture, role badge, rank, level, price, Hire or Close.
+  A hired one shows it on his card and in the room, and the card has "Send away" instead. The rest of the room works as before
+- An empty plate is fine only when no offer exists. Not enough gold: the button says so and does nothing
+- Looks without a role (`NO_ROLE`) are never offered
+- Remove the `?helper=` test switch from `window.js` only if the tests in `helper.test.mjs` keep their own way in
+- Laptop only: no phone or touch work
 
 ## Save, 50 -> 53 words
 - 50: the offer number, 1 to 999983. 0 = not made yet
@@ -40,6 +46,15 @@ Next number: `(number * 48271 + fights_won) % 999983 + 1`, counted in `u64`. No 
 ## Files
 `game/content.blood`, `game/floor_zero_ui.blood`, `game/web/icons.js`, `site/src/routes/api/stats.ts` (length 53), `game/web/account.test.mjs`, `docs/blood-ui.md`.
 Picture: `badges.jpg`, prompt in `docs/art_style.md`. Until it is there, show the role as a word.
+
+Also, for the rug: `game/map.blood`, `game/web/map.js`, `game/web/window.js`, `game/web/style.css`.
+
+## From 026
+- Feet on the plates: x 1355, 1525, 1695, y 733. The rug is one entry in `PLACES` in `map.blood`: give each plate its own entry,
+  and a word in `PLACES` in `map.js`
+- The tick leaves helpers out in town. Write the offers behind the old numbers, never move an old one
+- Plates are free floor and `find_way` knows only walls, so somebody standing there must block and be walked around
+- `end_hunt` is where helpers are sent away
 
 ## Risks
 - `icons.js` numbers the shop pictures by their order in the catalog. Keep `badges` out of that list and give it its own slots,
