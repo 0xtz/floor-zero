@@ -4,9 +4,11 @@ Since 2026-12-30: https://floor-zero.0xtz.me, also https://floor-zero-eight.verc
 Site, game, login and saves are on Vercel. Party rooms need a server that stays on: that is Railway, and it does nothing else (step 031, below).
 
 ## Release
-`./run.sh vercel --prod` builds on this computer and sends only the finished site (`site/.vercel/output`). No GitHub needed.
-This is the only way to change the real site. A push or a merge to `main` builds nothing on Vercel (`vercel.json`).
+A push or a merge to `main` releases the real site: Vercel builds it (`vercel.json`). Railway does the same for the party rooms.
 A pull request gets its own test page. It has no database and no login, only Production has those variables: play as a guest there.
+Other branches build nothing.
+
+By hand, without GitHub: `./run.sh vercel --prod` builds on this computer and sends only the finished site (`site/.vercel/output`).
 It stops when a secret is in the build. Tests, `view.txt` and the test pages stay out. Without `--prod` it is only a preview,
 and there login does not work, because the settings exist for production only.
 A new checkout first needs `cd site && vercel link --project floor-zero --scope 0xdev-team`.
@@ -61,7 +63,7 @@ Make the secret once, and never put it in git: `openssl rand -hex 32`
 1. Backup: `pg_dump` into `~/floor-zero-backups`
 2. `bun run --cwd site db:migrate`. It takes `DATABASE_URL`, from `site/.env` when it is not set, and first prints which database that is
 3. Railway: release, then look at `https://<railway>/health` (`ok`)
-4. Vercel: `./run.sh vercel --prod`. Changed variables only count from this release on
+4. Vercel: the same push to `main`, or `./run.sh vercel --prod`. Changed variables only count from this release on
 
 The database comes first, because Vercel learns only from it that a hero is in a party (`in_party_since`) or was in one (`party_saved_at`).
 Railway comes before Vercel, so that the trips are already marked when the site starts to look.
