@@ -168,6 +168,8 @@ const CHEST_FLOOR_GOLD: u32 = 10u32
 // one kill in this many drops a purple crystal, next to the stone
 const CRYSTAL_ODDS: u64 = 40u64
 const CRYSTAL_ASIDE: f32 = 14.0
+// further than PICKUP_REACH
+const RUSH_CRYSTAL_ASIDE: f32 = 48.0
 // one non-boss kill in this many drops a rare fang worth 20 times its stone
 const FANG_ODDS: u64 = 60u64
 const FANG_WORTH: u32 = 20u32
@@ -711,22 +713,25 @@ fn alive_foes(d: Dungeon) -> u32 {
     n
 }
 
-// drops a guaranteed purple crystal near the first living hero when a rush is survived
-fn drop_rush_crystal(mut d: Dungeon) {
-    let anchor = spawn_anchor(mut d)
-    let hero = d.fighters[anchor].hero
-    if d.stones.len() >= MAX_FLOOR_STONES {
-        // replace the last regular stone so the survival crystal always fits within TICK_CAP
-        for i in 0u64..d.stones.len() {
-            let idx = d.stones.len() - 1u64 - i
-            if !d.stones[idx].is_crystal && !d.stones[idx].is_fang {
-                d.stones[idx] = Stone { at: hero, is_crystal: true }
-                return
-            }
-        }
-        return
+// the crystal for a survived rush lies one step beside a living hero. at his feet it would be picked up at once,
+// and its message would cover "You survived!"
+fn drop_rush_crystal(mut d: Dungeon, room: str) {
+    let hero = d.fighters[spawn_anchor(mut d)].hero
+    let at = hero
+    for side in [(1.0f32, 0.0f32), (-1.0f32, 0.0f32), (0.0f32, -1.0f32), (0.0f32, 1.0f32)] {
+        let x = hero.x + side.0 * RUSH_CRYSTAL_ASIDE
+        let y = hero.y + side.1 * RUSH_CRYSTAL_ASIDE
+        if !feet_fit(room, x, y) || !sees(room, hero, Walker { x, y }) { continue }
+        at = Walker { x, y }
+        break
     }
-    d.stones.push(Stone { at: hero, is_crystal: true })
+    // on a full floor it takes the place of the last stone
+    let count = d.stones.len()
+    if count >= MAX_FLOOR_STONES {
+        d.stones[count - 1u64] = Stone { at, is_crystal: true }
+    } else {
+        d.stones.push(Stone { at, is_crystal: true })
+    }
 }
 
 // advances the monster rush timer. returns RUSH_EVENT_WARN when it begins, RUSH_EVENT_SURVIVED when it ends
@@ -764,7 +769,7 @@ fn rush_step(mut d: Dungeon, floor: u32, ms: u32) -> u32 {
                 if d.wave_spawned < needed { d.wave_spawned = needed }
                 d.respawn_ms = pace.wave_ms
             }
-            drop_rush_crystal(mut d)
+            drop_rush_crystal(mut d, dungeon_room(floor))
             return RUSH_EVENT_SURVIVED
         }
     }
@@ -2329,7 +2334,9 @@ test "monster rush warns, spawns 70 percent HP without advancing wave, ends with
     assert rush_step(mut d, 2u32, 50u32) == RUSH_EVENT_SURVIVED
     assert d.rush_state == RUSH_DONE && rush_shown(d) == 0.0
     assert d.wave_spawned >= kills_needed(2u32) && d.respawn_ms == pace_of(2u32).wave_ms
-    // guaranteed crystal was dropped, and uncollected rush stone now pays double
+    // the crystal lies beside him, and the rush stone he did not pick up yet pays double
+    assert d.stones.len() == 2u64 && distance(d.stones[1].at, d.fighters[0].hero) > PICKUP_REACH
+    d.stones[1].at = d.fighters[0].hero
     let after = pick_up_stones(mut d, 0u64, 2u32)
     assert after.crystals == 1u32 && after.value == worth * 2u32 + SHOP[CRYSTAL].amount
     // surviving again never fires
