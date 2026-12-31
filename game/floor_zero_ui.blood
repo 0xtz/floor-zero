@@ -247,7 +247,8 @@ priv fn trip_text(s: Model) -> str {
 }
 
 priv fn reset_town_spawn(mut s: Model) {
-    end_hunt(mut s.dungeon)
+    // in a party other players' helpers share the fighters list, so leave them alone and dismiss via is_gone
+    if !s.is_in_party { end_hunt(mut s.dungeon) }
     end_skills(mut s.dungeon.fighters[s.me])
     s.town_hero = Walker { x: TOWN_SPAWN_X, y: TOWN_SPAWN_Y, facing: FACE_DOWN }
     s.town_jump_ms = 0u32
@@ -573,7 +574,7 @@ priv fn hired_bits(s: Model) -> u32 {
 // what my helpers get of the trip's XP
 priv fn helper_share(s: Model) -> u32 {
     let count = 0u32
-    for a in s.dungeon.fighters { if a.hired > 0u64 { count += 1u32 } }
+    for a in s.dungeon.fighters { if a.hired > 0u64 && !a.is_gone { count += 1u32 } }
     s.trip_xp * HELPER_SHARE * count / 100u32
 }
 

@@ -32,7 +32,14 @@ pub struct Party {
     said_no_pause: [bool; 4] = [false; 4]
     // whether each player lost their connection and is played by the computer
     is_lost: [bool; 4] = [false; 4]
+    // ms left in which hired helpers fight, counted from the last hit of any real connected player
+    real_lead_ms: u32 = 0u32
+    // whether this player had a solo helper hired in town before entering the party (keeps offers stable)
+    had_town_hired: [bool; 4] = [false; 4]
 }
+
+// max fighters in a real party room, hired helpers included (Blood still allows 4 for older bot tests)
+priv const MAX_PARTY_FIGHTERS: u64 = 3u64
 
 // fallen friend and stairs rules for a party
 priv const REVIVE_FALL_MS: [u32; 3] = [20000u32, 15000u32, 10000u32]
@@ -55,10 +62,12 @@ priv fn party_join(mut p: Party, data: [u32], look: u32) -> i32 {
     if !read_save(mut s, data) { return -1 }
     // everybody starts in town. who was in a dungeon stands at its south door after loading, so he walks out
     go_town(mut s)
-    // no helpers in a party: who is hired and did not work yet stays here, and the gold comes back as always
+    // no solo helpers in a party: who is hired and did not work yet stays here, and the gold comes back as always
+    let had_town_hired = s.hired > 0u32
     let offers = my_offers(s)
     for plate in 0u64..PLATE_COUNT { if is_hired(s, plate) { add_gold(mut s, RANKS[offers[plate].rank.to_u64()].price) } }
     s.hired = 0u32
+    s.is_in_party = true
     let place = p.players.len()
     let a = s.dungeon.fighters[0]
     a.look = look
@@ -66,9 +75,61 @@ priv fn party_join(mut p: Party, data: [u32], look: u32) -> i32 {
     p.dungeon.fighters.push(a)
     s.dungeon = Dungeon { fighters: [] }
     s.me = place
+    p.had_town_hired[place] = had_town_hired
     p.players.push(move s)
     p.keys.push(PartyKeys {})
     place.to_i32()
+}
+
+// brings a player's save to the exact town offers and gold the party starts with
+priv fn prepare_offers(mut s: Model) {
+    go_town(mut s)
+    let had_hired = s.hired > 0u32
+    let old_offers = my_offers(s)
+    for plate in 0u64..PLATE_COUNT { if is_hired(s, plate) { add_gold(mut s, RANKS[old_offers[plate].rank.to_u64()].price) } }
+    s.hired = 0u32
+    if s.offers == 0u32 || (!had_hired && s.fights_won >= s.offers_at + NEW_OFFERS_AFTER) {
+        make_offers(mut s)
+    }
+}
+
+// hires one of player `who`'s Guild offers before the trip starts. never trusts a price or offer from outside
+priv fn party_hire(mut p: Party, who: u64, plate: u64, want_offer: u32) -> bool {
+    if p.is_started || who >= p.players.len() || plate >= PLATE_COUNT || p.dungeon.fighters.len() >= MAX_PARTY_FIGHTERS { return false }
+    for i in p.players.len()..p.dungeon.fighters.len() {
+        if p.dungeon.fighters[i].is_helper && p.dungeon.fighters[i].owner == who && p.dungeon.fighters[i].hired == plate + 1u64 { return false }
+    }
+    if p.players[who].offers == 0u32 || (!p.had_town_hired[who] && p.players[who].fights_won >= p.players[who].offers_at + NEW_OFFERS_AFTER) {
+        make_offers(mut p.players[who])
+    }
+    if want_offer > 0u32 && p.players[who].offers != want_offer { return false }
+    let offer = my_offers(p.players[who])[plate]
+    let price = RANKS[offer.rank.to_u64()].price
+    if p.players[who].gold < price { return false }
+    p.players[who].gold -= price
+    let a = helper_of(offer.look, work_level(p.players[who], offer.rank))
+    a.hero = p.dungeon.fighters[who].hero
+    a.owner = who
+    a.hired = plate + 1u64
+    a.has_second = RANKS[offer.rank.to_u64()].has_second
+    p.dungeon.fighters.push(a)
+    true
+}
+
+// helpers leave whenever the player who paid for them goes home or dies
+priv fn dismiss_helpers_of(mut p: Party, who: u64) {
+    for i in p.players.len()..p.dungeon.fighters.len() {
+        if p.dungeon.fighters[i].is_helper && p.dungeon.fighters[i].owner == who {
+            p.dungeon.fighters[i].is_gone = true
+            end_skills(mut p.dungeon.fighters[i])
+        }
+    }
+}
+
+priv fn active_helper_share(d: Dungeon, trip_xp: u32) -> u32 {
+    let count = 0u32
+    for a in d.fighters { if a.hired > 0u64 && !a.is_gone { count += 1u32 } }
+    trip_xp * HELPER_SHARE * count / 100u32
 }
 
 // the dungeon goes into the Model of player `i`. only a swap, its lists are not copied
@@ -83,7 +144,9 @@ priv fn give_back(mut p: Party, i: u64) {
     a.is_gone = p.players[i].in_town
     a.is_fallen = !p.players[i].in_town && p.players[i].hero_hp == 0u32
     p.players[i].dungeon.fighters[i] = a
+    let is_home = p.players[i].in_town
     lend(mut p, i)
+    if is_home { dismiss_helpers_of(mut p, i) }
 }
 
 priv fn is_standing(s: Model) -> bool { !s.in_town && s.hero_hp > 0u32 }
@@ -417,6 +480,7 @@ priv fn party_step(mut p: Party, real_ms: u32) -> bool {
     let count = p.players.len()
     if count == 0u64 { return false }
     if !p.is_started {
+        p.dungeon.is_party = count >= 2u64
         for i in 0u64..count { p.players[i].before = status_of(p.players[i]) }
         party_enter_floor(mut p, 1u32)
         p.is_started = true
@@ -426,30 +490,38 @@ priv fn party_step(mut p: Party, real_ms: u32) -> bool {
     if is_empty { return false }
     let ms = if real_ms > MOST_MS { MOST_MS } else { real_ms }
     p.dungeon.luck += ms.to_u64()
+    p.real_lead_ms = less(p.real_lead_ms, ms)
     for i in 0u64..count {
         let keys = p.keys[i]
         p.keys[i].pressed = 0u32
         if p.players[i].in_town { continue }
         if p.is_lost[i] {
             lost_turn(mut p, i, ms)
+            p.dungeon.fighters[i].lead_ms = 0u32
             continue
         }
         let was_cleared = is_cleared(p.dungeon, p.floor)
         let old_xp = p.players[i].trip_xp
+        let old_lead = p.dungeon.fighters[i].lead_ms
         let said = p.said_no_pause[i]
         lend(mut p, i)
         take_turn(mut p.players[i], keys, ms, mut said)
         give_back(mut p, i)
         p.said_no_pause[i] = said
+        if !p.players[i].in_town && p.dungeon.fighters[i].lead_ms > less(old_lead, ms) { p.real_lead_ms = LEAD_MS }
         if !p.players[i].in_town && p.players[i].trip_xp > old_xp { share_xp(mut p, i, p.players[i].trip_xp - old_xp) }
         tell_cleared(mut p, was_cleared, i)
     }
     let room = dungeon_room(p.floor)
     let was_cleared = is_cleared(p.dungeon, p.floor)
     let attacks = [0u32; 4]
-    for i in 0u64..count { attacks[i] = p.dungeon.fighters[i].attack }
+    let old_leads = [0u32; 4]
+    for i in 0u64..p.dungeon.fighters.len() { attacks[i] = p.dungeon.fighters[i].attack }
+    for i in 0u64..count { old_leads[i] = p.dungeon.fighters[i].lead_ms }
     let won = move_props(mut p.dungeon, room, p.floor, attacks, ms)
     for i in 0u64..count {
+        if p.is_lost[i] { p.dungeon.fighters[i].lead_ms = 0u32 }
+        else if is_standing(p.players[i]) && p.dungeon.fighters[i].lead_ms > old_leads[i] { p.real_lead_ms = LEAD_MS }
         if won[i].count == 0u32 { continue }
         if is_standing(p.players[i]) {
             lend(mut p, i)
@@ -458,7 +530,31 @@ priv fn party_step(mut p: Party, real_ms: u32) -> bool {
         }
         share_xp(mut p, i, won[i].xp)
     }
+    // props owned by helpers share full kill XP with all standing players, never Power Strike
+    for i in count..p.dungeon.fighters.len() {
+        if won[i].count > 0u32 { share_xp(mut p, count, won[i].xp) }
+    }
     tell_cleared(mut p, was_cleared, count)
+    if p.dungeon.fighters.len() > count {
+        let steps = [0.0f32; 4]
+        for i in 0u64..count {
+            lend(mut p, i)
+            steps[i] = hero_speed_px(p.players[i]) * ms.to_f32() / 1000.0
+            lend(mut p, i)
+        }
+        let was_cleared_help = is_cleared(p.dungeon, p.floor)
+        let won_help = move_party_helpers(mut p.dungeon, room, p.floor, steps, ms, p.real_lead_ms > 0u32)
+        for i in 0u64..count {
+            if is_standing(p.players[i]) && p.dungeon.fighters[i].hp != p.players[i].hero_hp {
+                p.players[i].hero_hp = p.dungeon.fighters[i].hp
+                p.players[i].ui_rev += 1u32
+            }
+        }
+        if won_help.count > 0u32 {
+            share_xp(mut p, count, won_help.xp)
+            tell_cleared(mut p, was_cleared_help, count)
+        }
+    }
     for i in 0u64..count {
         if !is_standing(p.players[i]) { continue }
         let old_keys = p.players[i].items[GOLDEN_KEY]
@@ -469,6 +565,12 @@ priv fn party_step(mut p: Party, real_ms: u32) -> bool {
         give_back(mut p, i)
         if !is_lost && p.players[i].items[GOLDEN_KEY] < old_keys { share_chest_gold(mut p, i, CHEST_GOLD + p.floor * CHEST_FLOOR_GOLD) }
         share_found(mut p, found)
+    }
+    for i in count..p.dungeon.fighters.len() {
+        let a = p.dungeon.fighters[i]
+        if a.is_helper && a.role == SCOUT && !is_down(a) {
+            share_found(mut p, pick_up_stones(mut p.dungeon, i, p.floor))
+        }
     }
     spawn_some(mut p.dungeon, p.floor, ms)
     let was_fallen = [false; 4]
@@ -485,6 +587,17 @@ priv fn party_step(mut p: Party, real_ms: u32) -> bool {
             p.players[i].toast_ms = 0u32
         }
         give_back(mut p, i)
+    }
+    for i in count..p.dungeon.fighters.len() {
+        let a = p.dungeon.fighters[i]
+        if !a.is_helper || a.is_gone || hits[i] == 0u32 { continue }
+        a.hp = hp_after_hit(a.hp, damage_dealt(hits[i], a.defense))
+        if a.hp == 0u32 {
+            a.fall_ms = 1u32
+            a.is_walking = false
+            end_skills(mut a)
+        }
+        p.dungeon.fighters[i] = a
     }
     let was_cleared_fall = is_cleared(p.dungeon, p.floor)
     tick_fallen(mut p, was_fallen, ms)
@@ -598,6 +711,50 @@ pub fn read_surface_party_open(seed: u32) -> u64 {
     std.hot.try_box_new<Party>(move p).ok() ?? 0u64
 }
 
+priv const OFFER_WORDS_OUT: u64 = 4u64 + PLATE_COUNT * 5u64
+
+// stateless export: reads a player's save and returns his Guild offers and available gold.
+// out: [gold, offer_num, text_len, hero_level, (look, role, rank, work_level, price) * 3]
+// text: 3 lines of "look_name\trole_name\trank_name\n"
+@export("read_surface_party_offers")
+pub fn read_surface_party_offers(data: [u32], look: u32, mut out: [u32], mut text: [u8]) -> u32 {
+    if look >= LOOK_COUNT || out.len() < OFFER_WORDS_OUT { return 0u32 }
+    let s = Model { look, picked_look: look }
+    if !read_save(mut s, data) { return 0u32 }
+    prepare_offers(mut s)
+    let offers = my_offers(s)
+    let lines = ""
+    for plate in 0u64..PLATE_COUNT {
+        let o = offers[plate]
+        let role = LOOKS[o.look.to_u64()].role
+        lines = "${lines}${LOOKS[o.look.to_u64()].name}\t${ROLE_NAMES[role.to_u64()]}\t${RANKS[o.rank.to_u64()].name}\n"
+    }
+    if lines.len() > text.len() { return 0u32 }
+    for i in 0u64..lines.len() { text[i] = lines.byte(i) }
+    out[0] = s.gold
+    out[1] = s.offers
+    out[2] = lines.len().to_u32()
+    out[3] = s.hero_level
+    for plate in 0u64..PLATE_COUNT {
+        let o = offers[plate]
+        let role = LOOKS[o.look.to_u64()].role
+        let at = 4u64 + plate * 5u64
+        out[at] = o.look
+        out[at + 1u64] = role
+        out[at + 2u64] = o.rank
+        out[at + 3u64] = work_level(s, o.rank)
+        out[at + 4u64] = RANKS[o.rank.to_u64()].price
+    }
+    OFFER_WORDS_OUT.to_u32()
+}
+
+@export("read_surface_party_hire")
+pub fn read_surface_party_hire(handle: u64, who: u32, plate: u32, want_offer: u32) -> bool {
+    let .Some(p) = std.hot.try_box_take<Party>(handle) else { return false }
+    defer { std.hot.box_put<Party>(handle, move p) }
+    party_hire(mut p, who.to_u64(), plate.to_u64(), want_offer)
+}
+
 @export("read_surface_party_join")
 pub fn read_surface_party_join(handle: u64, data: [u32], look: u32) -> i32 {
     let .Some(p) = std.hot.try_box_take<Party>(handle) else { return -1 }
@@ -679,6 +836,9 @@ priv fn write_home_save(p: Party, who: u64, mut out: [u32]) -> u32 {
     }
     if is_dead { return write_save(home, mut out) }
     if is_hunted(p.dungeon, who) { home.times_run += 1u32 }
+    let share = active_helper_share(p.dungeon, home.trip_xp)
+    home.trip_xp -= share
+    if share > 0u32 { home.note = "Your helpers took $share XP" }
     return_home(mut home, "Back in town")
     write_save(home, mut out)
 }
@@ -1646,4 +1806,246 @@ test "lost hero can fall and die normally without friends reviving" {
     }
     assert p.players[0].in_town && p.players[0].has_fallen && p.players[0].trip_xp == 0u32
     assert p.players[0].hero_hp == p.players[0].hero_max_hp
+}
+
+// 023: hired helpers in a party
+
+priv fn party_with_helper(level: u32, gold: u32, offer_num: u32, plate: u64) -> Party {
+    let p = Party {}
+    let w0 = party_save(level, MID_GEAR, gold)
+    w0[50] = offer_num
+    w0[51] = POWER_STRIKE_AT
+    let w1 = party_save(level, MID_GEAR, gold)
+    assert party_join(mut p, w0[0u64..53u64], 0u32) == 0
+    assert party_join(mut p, w1[0u64..53u64], 1u32) == 1
+    assert party_hire(mut p, 0u64, plate, offer_num)
+    assert party_step(mut p, 0u32)
+    p.dungeon.props.clear()
+    p.dungeon.wave_spawned = scaled_kills_needed(p.dungeon, 1u32)
+    p.dungeon.respawn_ms = 900000u32
+    p
+}
+
+test "read_surface_party_offers matches Guild offers, refunds unworked town helpers, and refuses bad inputs" {
+    let words = party_save(2u32, [0u32; 21], 100u32)
+    words[50] = 7u32
+    words[51] = POWER_STRIKE_AT
+    words[52] = 1u32 // plate 0 hired in town
+    let out = [0u32; 19]
+    let text = [0u8; 256]
+    assert read_surface_party_offers(words[0u64..53u64], 0u32, mut out[0u64..19u64], mut text[0u64..256u64]) == 19u32
+    let offers = offers_of(7u32, 0u32)
+    let p0_price = RANKS[offers[0].rank.to_u64()].price
+    // town-hired helper is refunded in the available gold
+    assert out[0] == 100u32 + p0_price && out[1] == 7u32 && out[3] == 2u32 && out[2] > 0u32
+    for plate in 0u64..3u64 {
+        let at = 4u64 + plate * 5u64
+        assert out[at] == offers[plate].look
+        assert out[at + 1u64] == LOOKS[offers[plate].look.to_u64()].role
+        assert out[at + 2u64] == offers[plate].rank
+        assert out[at + 4u64] == RANKS[offers[plate].rank.to_u64()].price
+    }
+    // refuses bad look, short output, short save
+    assert read_surface_party_offers(words[0u64..53u64], LOOK_COUNT, mut out[0u64..19u64], mut text[0u64..256u64]) == 0u32
+    assert read_surface_party_offers(words[0u64..53u64], 0u32, mut out[0u64..10u64], mut text[0u64..256u64]) == 0u32
+    assert read_surface_party_offers(words[0u64..49u64], 0u32, mut out[0u64..19u64], mut text[0u64..256u64]) == 0u32
+    // offer number 0 generates deterministic offers matching make_offers
+    words[50] = 0u32
+    words[52] = 0u32
+    let m = Model { look: 0u32 }
+    assert read_save(mut m, words[0u64..53u64])
+    make_offers(mut m)
+    assert read_surface_party_offers(words[0u64..53u64], 0u32, mut out[0u64..19u64], mut text[0u64..256u64]) == 19u32
+    assert out[1] == m.offers
+}
+
+test "party_hire enforces max 3 fighters, gold, duplicate plate, offer match, and keeps Guild offer rules" {
+    let p = Party {}
+    let w0 = party_save(3u32, MID_GEAR, 50u32)
+    w0[50] = 7u32
+    w0[51] = POWER_STRIKE_AT
+    let offers = offers_of(7u32, 0u32)
+    let price0 = RANKS[offers[0].rank.to_u64()].price
+    let w1 = party_save(3u32, MID_GEAR, 1000u32)
+    w1[50] = 7u32
+    w1[51] = POWER_STRIKE_AT
+    assert party_join(mut p, w0[0u64..53u64], 0u32) == 0
+    assert party_join(mut p, w1[0u64..53u64], 1u32) == 1
+    // mismatched offer refused
+    assert !party_hire(mut p, 0u64, 0u64, 999u32)
+    assert p.players[0].gold == 50u32 && p.dungeon.fighters.len() == 2u64
+    // insufficient gold refused
+    p.players[0].gold = price0 - 1u32
+    assert !party_hire(mut p, 0u64, 0u64, 7u32)
+    assert p.players[0].gold == price0 - 1u32 && p.dungeon.fighters.len() == 2u64
+    // exact gold succeeds
+    p.players[0].gold = price0
+    assert party_hire(mut p, 0u64, 0u64, 7u32)
+    assert p.players[0].gold == 0u32 && p.dungeon.fighters.len() == 3u64
+    assert p.dungeon.fighters[2].is_helper && p.dungeon.fighters[2].owner == 0u64 && p.dungeon.fighters[2].hired == 1u64
+    // max 3 fighters total: neither player can add a second helper
+    assert !party_hire(mut p, 0u64, 0u64, 7u32)
+    assert !party_hire(mut p, 1u64, 0u64, 7u32)
+    // cannot hire after start
+    let q = party_of(2u64, 3u32)
+    assert party_step(mut q, 0u32)
+    assert !party_hire(mut q, 0u64, 0u64, 0u32)
+    // save after returning home keeps offer number 7, hired = 0, and rotates only after 4 kills
+    let saved = [0u32; 53]
+    assert write_home_save(p, 0u64, mut saved[0u64..53u64]) == 53u32
+    assert saved[17] == 0u32 && saved[50] == 7u32 && saved[52] == 0u32
+}
+
+test "helper leaves when payer goes home, dies, or is sent home after 60s lost; stays while only lost or fallen" {
+    // 1. payer goes home by scroll: his helper leaves, other player stays
+    let p = party_with_helper(4u32, 1000u32, 7u32, 0u64)
+    assert !p.dungeon.fighters[2].is_gone
+    p.players[0].items[SCROLL] = 1u32
+    p.keys[0].pressed = TAPS_SCROLL
+    assert party_step(mut p, 50u32)
+    assert p.players[0].in_town && p.dungeon.fighters[2].is_gone && !p.players[1].in_town
+    // 2. payer dies: helper leaves
+    let d = party_with_helper(4u32, 1000u32, 7u32, 0u64)
+    kill_player(mut d, 0u64)
+    assert d.players[0].in_town && d.dungeon.fighters[2].is_gone && !d.players[1].in_town
+    // 3. payer is lost (computer plays him): helper stays!
+    let l = party_with_helper(4u32, 1000u32, 7u32, 0u64)
+    l.is_lost[0] = true
+    assert party_step(mut l, 50u32)
+    assert !l.players[0].in_town && !l.dungeon.fighters[2].is_gone
+    // 4. payer is fallen (not dead yet): helper stays!
+    l.is_lost[0] = false
+    l.players[0].hero_hp = 0u32
+    l.falls[0] = 1u32
+    l.dungeon.fighters[0].is_fallen = true
+    assert party_step(mut l, 50u32)
+    assert !l.players[0].in_town && !l.dungeon.fighters[2].is_gone
+    // 5. payer sent home by leave (e.g. 60 s lost timeout): helper leaves
+    let h = std.hot.try_box_new<Party>(move l).ok() ?? 0u64
+    assert h > 0u64 && read_surface_party_leave(h, 0u32)
+    let .Some(after) = std.hot.try_box_take<Party>(h) else { assert false; return }
+    assert after.players[0].in_town && after.dungeon.fighters[2].is_gone && !after.players[1].in_town
+    let _ = std.hot.try_box_drop<Party>(h)
+    // 6. non-payer goes home: payer's helper stays in fighters untouched!
+    let np = party_with_helper(4u32, 1000u32, 7u32, 0u64)
+    np.players[1].items[SCROLL] = 1u32
+    np.keys[1].pressed = TAPS_SCROLL
+    assert party_step(mut np, 50u32)
+    assert np.players[1].in_town && !np.players[0].in_town
+    assert np.dungeon.fighters.len() == 3u64 && !np.dungeon.fighters[2].is_gone
+}
+
+test "helpers follow my lead from connected real players only, never from a lost hero" {
+    // find an offer number with a melee/scout/shield helper on plate 0
+    let pick_num = 1u32
+    for n in 1u32..50u32 {
+        let r = LOOKS[offers_of(n, 0u32)[0].look.to_u64()].role
+        if r == SCOUT || r == SHIELD { pick_num = n; break }
+    }
+    let p = party_with_helper(4u32, 1000u32, pick_num, 0u64)
+    // place player 0 (lost) near a monster within player 1's LEAD_REACH so the computer hits it
+    p.is_lost[0] = true
+    p.dungeon.fighters[0].hero = Walker { x: 800.0, y: 700.0, facing: FACE_RIGHT }
+    p.dungeon.fighters[1].hero = Walker { x: 1100.0, y: 700.0, facing: FACE_RIGHT }
+    p.dungeon.fighters[2].hero = Walker { x: 780.0, y: 700.0, facing: FACE_RIGHT }
+    p.dungeon.foes.push(Foe { kind: 0u32, at: Walker { x: 830.0, y: 700.0 }, hp: 500u32, max_hp: 500u32, state: FOE_REST })
+    for _ in 0u32..20u32 { assert party_step(mut p, 50u32) }
+    // lost hero fought, but real_lead_ms stays 0 so helper dealt 0 damage
+    assert p.dungeon.fighters[0].dealt > 0u32
+    assert p.real_lead_ms == 0u32 && p.dungeon.fighters[2].dealt == 0u32
+    // now connected player 1 hits a monster -> real_lead_ms = 6 s -> helper attacks!
+    p.dungeon.foes.push(Foe { kind: 0u32, at: Walker { x: 1130.0, y: 700.0 }, hp: 500u32, max_hp: 500u32, state: FOE_REST })
+    p.keys[1].pressed = HOLDS_SWING
+    assert party_step(mut p, 50u32)
+    assert p.real_lead_ms == LEAD_MS
+    for _ in 0u32..40u32 { assert party_step(mut p, 50u32) }
+    assert p.dungeon.fighters[2].dealt > 0u32
+}
+
+test "helper never revives, does not hold up stairs, does not stop all-down, and cannot be watched" {
+    let p = party_with_helper(4u32, 1000u32, 7u32, 0u64)
+    // 1. helper stands right on fallen player 0 for 3 s: no revive!
+    p.players[0].hero_hp = 0u32
+    p.falls[0] = 1u32
+    p.dungeon.fighters[0].is_fallen = true
+    p.dungeon.fighters[0].hero = Walker { x: 900.0, y: 700.0 }
+    p.dungeon.fighters[2].hero = Walker { x: 900.0, y: 700.0 }
+    p.dungeon.fighters[1].hero = Walker { x: 1400.0, y: 700.0 }
+    for _ in 0u32..60u32 { assert party_step(mut p, 50u32) }
+    assert p.players[0].hero_hp == 0u32 && p.revive_ms[0] == 0u32
+    // 2. both real players fall while helper is standing: all-down kills everyone immediately!
+    p.players[1].hero_hp = 0u32
+    p.falls[1] = 1u32
+    p.dungeon.fighters[1].is_fallen = true
+    assert party_step(mut p, 50u32)
+    assert p.players[0].in_town && p.players[1].in_town && p.dungeon.fighters[2].is_gone
+    // 3. stairs do not wait for a far-away helper
+    let q = party_with_helper(4u32, 1000u32, 7u32, 0u64)
+    q.players[0].best_floor = 1u32
+    q.players[1].best_floor = 1u32
+    q.dungeon.fighters[0].hero = Walker { x: STAIRS_X, y: STAIRS_Y }
+    q.dungeon.fighters[1].hero = Walker { x: STAIRS_X, y: STAIRS_Y }
+    q.dungeon.fighters[2].hero = Walker { x: 1600.0, y: 1100.0 }
+    assert party_step(mut q, 50u32) && q.floor == 2u32
+    // 4. dead watcher never watches a helper (player 1 dead, player 0 home, only helper left -> watch falls back to self)
+    let w = party_with_helper(4u32, 1000u32, 7u32, 0u64)
+    kill_player(mut w, 0u64)
+    w.players[1].in_town = true
+    let out = [0.0f32; 1024]
+    let text = [0u8; 256]
+    assert write_party(mut w, 0u64, mut out[0u64..1024u64], mut text[0u64..256u64]) > 0u32
+    assert out[PARTY_WATCH_AT].to_u32() == 0u32
+}
+
+test "in a party each helper adds +30% monster HP and takes 10% XP from everybody; solo HP stays unchanged" {
+    // solo HP with helper is unchanged
+    let solo = Dungeon { fighters: [Fighter {}, Fighter { is_helper: true, role: SHIELD }] }
+    assert !solo.is_party
+    assert scaled_max_hp(solo, 1u32, 0u32) == monster_of(1u32, 0u32).max_hp
+    // party of 2 + 1 helper: 135% + 30% = 165% normal, 180% + 30% = 210% boss
+    let p = party_with_helper(4u32, 1000u32, 7u32, 0u64)
+    assert p.dungeon.is_party
+    let base1 = monster_of(1u32, 0u32).max_hp
+    assert scaled_max_hp(p.dungeon, 1u32, 0u32) == part_of(base1, 165u32)
+    let base5 = monster_of(DEEP_CAVES_MINI_BOSS, 0u32).max_hp
+    assert scaled_max_hp(p.dungeon, DEEP_CAVES_MINI_BOSS, 0u32) == part_of(base5, 210u32)
+    // 10% trip XP taken from BOTH players in write_home_save and go_town
+    p.players[0].trip_xp = 100u32
+    p.players[1].trip_xp = 50u32
+    let s0 = [0u32; 53]
+    let s1 = [0u32; 53]
+    assert write_home_save(p, 0u64, mut s0[0u64..53u64]) == 53u32
+    assert write_home_save(p, 1u64, mut s1[0u64..53u64]) == 53u32
+    assert s0[3] == 90u32 && s1[3] == 45u32
+    // non-payer scrolls home first -> pays 10% (5 XP), keeps 45
+    p.players[1].items[SCROLL] = 1u32
+    p.keys[1].pressed = TAPS_SCROLL
+    assert party_step(mut p, 50u32)
+    assert p.players[1].in_town && p.players[1].hero_xp == 45u32
+    // payer scrolls home next -> pays 10% (10 XP), keeps 90, helper dismissed
+    p.players[0].items[SCROLL] = 1u32
+    p.keys[0].pressed = TAPS_SCROLL
+    assert party_step(mut p, 50u32)
+    assert p.players[0].in_town && p.players[0].hero_xp == 90u32 && p.dungeon.fighters[2].is_gone
+}
+
+test "healer helper in a party heals any standing player below 70% HP" {
+    let pick_num = 1u32
+    let pick_plate = 0u64
+    let found = false
+    for n in 1u32..50u32 {
+        let os = offers_of(n, 0u32)
+        for plate in 0u64..3u64 {
+            if LOOKS[os[plate].look.to_u64()].role == HEALER { pick_num = n; pick_plate = plate; found = true; break }
+        }
+        if found { break }
+    }
+    assert found
+    let p = party_with_helper(4u32, 1000u32, pick_num, pick_plate)
+    let start_hp = p.players[1].hero_max_hp / 2u32
+    p.players[1].hero_hp = start_hp
+    p.dungeon.fighters[1].hp = start_hp
+    p.dungeon.fighters[2].skill_ms = [0u32; 2]
+    assert party_step(mut p, 50u32)
+    assert p.players[1].hero_hp > start_hp
 }

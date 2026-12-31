@@ -320,6 +320,8 @@ pub struct Fighter {
     role: u32 = NO_ROLE
     // hired in the Guild: his plate + 1, and gone after the hunt. 0 = one of a test, who stays
     hired: u64 = 0u64
+    // in a party: the place in `fighters` of the real player who hired this helper
+    owner: u64 = 0u64
     // uses both skills of his look, see Rank
     has_second: bool = false
     // the numbers of a hero are in Model. at 0 hp a helper lies there until the next floor
@@ -356,6 +358,8 @@ pub struct Dungeon {
     respawn_ms: u32 = 0u32
     pack_left: u32 = 0u32
     spawn_turn: u64 = 0u64
+    // true in a party of 2+ real players: helpers add +30% monster HP there (0% when playing alone)
+    is_party: bool = false
     luck: u64 = 1u64
 }
 
@@ -416,13 +420,14 @@ fn scaled_pack(d: Dungeon, floor: u32) -> u32 {
     pace.pack + (live_heroes(d) - 1u64).to_u32() * PARTY_EXTRA_PACK
 }
 
-// helpers add no monster HP and no boss HP; real players scale both
+// in solo helpers add no monster HP; in a party each active helper adds +30% monster HP on top of party strength
 fn scaled_max_hp(d: Dungeon, floor: u32, kind: u32) -> u32 {
     let base = monster_of(floor, kind).max_hp
     let heroes = live_heroes(d)
     let idx = if heroes > 4u64 { 3u64 } else { heroes - 1u64 }
     let pct = if is_boss_floor(floor) { PARTY_BOSS_HP_PCT[idx] } else { PARTY_HP_PCT[idx] }
-    part_of(base, pct)
+    let helper_hp = if d.is_party { active_helpers(d).to_u32() * PARTY_HELPER_HP_PCT } else { 0u32 }
+    part_of(base, pct + helper_hp)
 }
 
 fn is_cleared(d: Dungeon, floor: u32) -> bool { d.killed >= scaled_kills_needed(d, floor) }
@@ -517,7 +522,7 @@ fn enter_floor(mut d: Dungeon) {
         d.fighters[i].is_fallen = false
         d.fighters[i].lead_ms = 0u32
         // who fell on the last floor stands up again
-        if is_down(d.fighters[i]) { d.fighters[i].hp = part_of(d.fighters[i].max_hp, 50u32) }
+        if is_down(d.fighters[i]) && !d.fighters[i].is_gone { d.fighters[i].hp = part_of(d.fighters[i].max_hp, 50u32) }
         end_skills(mut d.fighters[i])
     }
 }
@@ -785,15 +790,40 @@ fn move_helpers(mut d: Dungeon, who: u64, room: str, floor: u32, step: f32, ms: 
     won
 }
 
+// in a party: each helper follows the player who paid for him, and "follow my lead" counts from any connected real player
+fn move_party_helpers(mut d: Dungeon, room: str, floor: u32, steps: [f32; 4], ms: u32, is_led: bool) -> Kills {
+    let won = Kills {}
+    if ms == 0u32 { return won }
+    let slots = [0u64; 4]
+    for i in 0u64..d.fighters.len() {
+        if !d.fighters[i].is_helper || d.fighters[i].is_gone { continue }
+        let owner = d.fighters[i].owner
+        if owner >= d.fighters.len() || d.fighters[owner].is_gone { continue }
+        let place = helper_place(d.fighters[owner].hero, slots[owner], room)
+        slots[owner] += 1u64
+        if is_down(d.fighters[i]) {
+            if d.fighters[i].fall_ms < FALL_MS { d.fighters[i].fall_ms += ms }
+            continue
+        }
+        pass_time(mut d.fighters[i], ms)
+        for slot in 0u64..2u64 { d.fighters[i].skill_ms[slot] = less(d.fighters[i].skill_ms[slot], ms) }
+        if d.fighters[i].role != NO_ROLE && helper_acts(mut d, owner, i, room, floor, ms, mut won, true, is_led) { continue }
+        let a = d.fighters[i]
+        follow(mut a, d.fighters[owner].hero, place, room, steps[owner], ms)
+        d.fighters[i] = a
+    }
+    won
+}
+
 // what helper `i` does before he just follows. false when there is nothing to do
-fn helper_acts(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, ms: u32, mut won: Kills) -> bool {
+fn helper_acts(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, ms: u32, mut won: Kills, use_lead: bool = false, led: bool = false) -> bool {
     let hero = d.fighters[who].hero
     let role = ROLES[d.fighters[i].role.to_u64()]
     let skills = SKILLS[d.fighters[i].look.to_u64()]
     let slot = main_slot(d.fighters[i].look)
     let skill_kind = skills[slot].kind
     let is_ready = d.fighters[i].skill_ms[slot] == 0u32
-    let is_led = d.fighters[who].lead_ms > 0u32 && d.fighters[who].fall_ms == 0u32
+    let is_led = if use_lead { led } else { d.fighters[who].lead_ms > 0u32 && d.fighters[who].fall_ms == 0u32 }
     // a rush is an attack too
     if !is_led { d.fighters[i].dash = 0.0 }
     if role.skill == GUARD && is_ready && is_wound_up_at(d, i) {
@@ -946,7 +976,7 @@ fn find_heal_target(d: Dungeon) -> u64 {
     let found = d.fighters.len()
     for j in 0u64..d.fighters.len() {
         let b = d.fighters[j]
-        if b.hp == 0u32 || b.fall_ms > 0u32 || b.max_hp == 0u32 { continue }
+        if b.hp == 0u32 || b.fall_ms > 0u32 || b.max_hp == 0u32 || b.is_gone || b.is_fallen { continue }
         if b.hp * 100u32 >= b.max_hp * HEAL_BELOW { continue }
         if found == d.fighters.len() || b.hp.to_u64() * d.fighters[found].max_hp.to_u64() < d.fighters[found].hp.to_u64() * b.max_hp.to_u64() {
             found = j
