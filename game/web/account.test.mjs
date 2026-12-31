@@ -853,6 +853,7 @@ function storage_with(words, marker = null) {
   const storage = make_storage()
   const timers = make_timers()
   let row = { user_id: 'alice', save_words: old_hero, updated_at: 'T1' }
+  let is_broken = false
   let in_party = false
   const posts = []
   const loaded = []
@@ -867,6 +868,7 @@ function storage_with(words, marker = null) {
     on_profile: () => {},
     on_status: () => {},
     fetch_fn: async (_url, init = {}) => {
+      if (is_broken) throw new Error('no network')
       if (init.method !== 'POST') return json_res({ signed_in: true, in_party, user: { name: 'Alice' }, stats: row })
       const body = JSON.parse(init.body)
       posts.push(body)
@@ -903,6 +905,19 @@ function storage_with(words, marker = null) {
   row = { ...row, save_words: old_hero, updated_at: 'T9' }
   await runner.reload_from_account()
   assert.deepEqual(loaded.at(-1), old_hero)
+
+  // the site does not answer after a trip: he cannot move until it does, so it never waits long between two tries
+  is_broken = true
+  const waiting = runner.reload_from_account()
+  await flush_microtasks()
+  for (let i = 0; i < 8; i++) {
+    assert.ok(timers.pending[0].ms <= 4000, `waits ${timers.pending[0].ms} ms`)
+    timers.run_next()
+    await flush_microtasks()
+  }
+  is_broken = false
+  timers.run_next()
+  assert.equal(await waiting, true)
   runner.close()
 }
 
