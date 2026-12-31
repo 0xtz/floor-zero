@@ -1,3 +1,4 @@
+// what the site tells about the game: monsters, floors, gear, helpers. same_numbers.test.ts checks it against the Blood code
 import { TITLE_NAMES } from '../lib/titles'
 import * as RULES from '../shared/blood_numbers'
 

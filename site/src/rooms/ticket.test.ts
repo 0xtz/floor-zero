@@ -1,3 +1,4 @@
+// tests: the ticket that proves who opens a party socket
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { describe, test } from 'node:test'

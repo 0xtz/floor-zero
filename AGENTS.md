@@ -35,13 +35,16 @@ Town -> dungeon -> fight -> XP and magic stones -> sell at the Guild
 - Blood compiled to WebAssembly for the game rules. Browser code in TypeScript (game/web/src), built with bun
 - Read https://github.com/anomalyco/blood before coding, don't guess syntax
 - Text and buttons, plus pixel art sprites
-- Browser code in folders (game/web/src: host, render, map, party, save), the page they are drawn on in game/web/styles
+- Browser code in folders (game/web/src: window, host, render, map, party, save), the page they are drawn on in game/web/styles
 - Laptop only (keyboard, big screen). No phone testing, no phone features
 - Sounds and music are made in code (game/web/src/sound.ts), no audio files
 - Home page in site/ (TanStack Start), Play opens the game from game/web
 - `./run.sh build` builds the game, `./run.sh serve` starts home page and game on http://localhost:8080, and the party rooms on 8082
 - Online: site, game, login and saves on Vercel, party rooms on Railway (docs/online.md). Both are `site/`, and `server.ts` can also do all in one
 - Party rooms run the same surface.wasm on the server. No second copy of the rules
+- A fixed value has one home. What Blood, browser, site or party server share is in
+  `site/src/shared/` (numbers of Blood, party messages, exports, heroes), with the name it has in Blood.
+  `same_numbers.test.ts` checks it
 - Save words are only added at the end. A new length goes into read_save and
   api/stats.ts in the same change
 - Database changes only add. Never drop or rename in the release that stops using something

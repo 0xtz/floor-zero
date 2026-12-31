@@ -1,3 +1,4 @@
+// tests: one party trip: keys, lost and coming back, saves
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { is_in_party, is_older_than_party, mark_in_party, unmark_in_party } from '../lib/party-lock'

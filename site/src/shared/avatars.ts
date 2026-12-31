@@ -1,3 +1,4 @@
+// the heroes a player can choose: names, colors, pictures and their two skills
 export type AvatarGender = 'any' | 'female' | 'male'
 
 export interface AvatarOption {
