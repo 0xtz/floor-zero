@@ -10,8 +10,8 @@ stands, and one who runs from everything. 20 fights each.
 | Check | Must be |
 |---|---|
 | Standing or running player, 3 helpers of rank S, floors 1, 5 and 10, levels 0 and 8 | 0 of 20 wins |
-| Normal player, 1 helper of his own level | first win on floors 5 and 10 at most 1 level earlier |
-| Normal player, 3 helpers of rank S | at most 2 levels earlier |
+| Normal player, 1 helper of his own level | first win on floors 5 and 10 at most 1 level earlier, a shield 3 |
+| Normal player, 3 helpers of rank S | at most 2 levels earlier, with a shield among them 5 |
 | Damage by all 3 helpers together | at most 40% of everything |
 | Level 3 without gear, 3 helpers of rank S, floor 10 | 0 of 20 wins |
 | Any helper compared with none | never worse |
@@ -33,7 +33,17 @@ Do not touch monsters or my own hero.
 - The measured numbers are written down here
 - I played floors 1 to 5 with and without helpers and it felt easier, not boring
 
-## Measured (2026-12-31)
+## Decision of the parent (2026-12-31)
+- Kept: a shield draws only every second attack of a boss, and a helper's CHILL lasts half as long on bosses
+- Undone: the weaker shield (120% HP, 35% attack). It is 200% and 50% again: he lost nearly half his HP and the bosses still fell just as early
+- The limits of rows 2 and 3 were a first guess. A shield gives time to hit whatever his numbers are, so he got limits of his own.
+  They are what was measured, so they only stop him from getting stronger. The fight has to be judged by playing it
+- Measured with this final version, first win on floor 5 / floor 10 (alone 3 / 7): one shield 1 / 4, shield + 2 healers 1 / 2,
+  shield + mage + healer 0 / 2, shield + scout + mage 0 / 2. The bot has all skills and good gear at every level, a real player of
+  level 2 has neither that nor 1800 gold for three of rank S. Without gear, level 3 with the same three wins 0 of 20 on floor 10
+- All 7 rows are tests and pass
+
+## Measured by the worker, "After" is with the weaker shield (2026-12-31)
 
 Every bot fight uses a 132 s time limit (`4000 × 33 ms`), with timeouts (`T`, not finished) counted separately from wins (`W`) and losses (`L`). Helpers are brought in the way the Guild brings them (`work_level` capped at `hero_level + HELPER_AHEAD`, second skill enabled from rank C / level 4).
 

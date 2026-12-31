@@ -201,7 +201,7 @@ struct Role {
 
 const ROLES: [Role; 5] = [
     Role {},
-    Role { hp: 120u32, attack: 35u32, defense: 4u32, skill: GUARD },
+    Role { hp: 200u32, attack: 50u32, defense: 4u32, skill: GUARD },
     Role { hp: 90u32, attack: 70u32, walk: 1.2, skill: DASH },
     Role { hp: 70u32, attack: 90u32, skill: SHOT },
     Role { hp: 80u32, attack: 40u32, skill: HEAL },

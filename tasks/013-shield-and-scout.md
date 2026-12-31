@@ -9,7 +9,7 @@ No gear and no stat points, so he is about half as strong as I am at the same le
 
 | Role | HP | Attack | More | Skill he uses | Heroes |
 |---|---|---|---|---|---|
-| Shield | 120% (was 200%, tuned in 016) | 35% (was 50%, tuned in 016) | +4 defense | GUARD | iron_delver, axe_bulwark |
+| Shield | 200% | 50% | +4 defense | GUARD | iron_delver, axe_bulwark |
 | Scout | 90% | 70% | +20% walking | DASH | moss_scout, spark_runner, wind_rapier, rose_blade |
 
 One hit every 900 ms (mine takes 380).
