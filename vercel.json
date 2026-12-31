@@ -2,6 +2,6 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "git": { "deploymentEnabled": { "main": false } },
-  "installCommand": "bun install --cwd site --frozen-lockfile",
-  "buildCommand": "./run.sh vercel-build && rm -rf .vercel/output && mkdir -p .vercel && mv site/.vercel/output .vercel/output"
+  "installCommand": "npm install --prefix /tmp/bun bun@1.5.0 && /tmp/bun/node_modules/.bin/bun install --cwd site --frozen-lockfile",
+  "buildCommand": "PATH=/tmp/bun/node_modules/.bin:$PATH ./run.sh vercel-build && rm -rf .vercel/output && mkdir -p .vercel && mv site/.vercel/output .vercel/output"
 }
