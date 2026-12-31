@@ -124,6 +124,13 @@ special items, X and C keys).
   - Depends on: `020`, `028`
   - Update: Merged, not online yet. Waits for the user's test with two browsers
   - Validation: 176 Blood tests, 65 server tests, 4 web tests, playing alone equal in 800,000 steps. Bots: 1, 2 and 3 heroes beat both bosses at about the same level. Two Chromes: fall, help up, die and watch, stairs, going home
+- [~] `022-lost-connection` - Come back after a lost connection, second tab, updates and crashes
+  - Task file: `tasks/022-lost-connection.md`
+  - Depends on: `020`, `021`
+  - Update: Built, checked and merged 2026-12-31. The computer plays a lost friend for 60 s, then he goes home with what he had
+  - Also fixed: after the party died the hero could stand still without a word (closing "Saving your hero" too early)
+  - Blocker: before party rooms go online the owner adds the column `in_party_since` by hand (`docs/online.md`). Without it the game still runs
+
 - [x] `009-go-online` - The game has a real address, on Vercel, for one player
   - Owner: `parent`
   - Depends on: `007`, `008`
