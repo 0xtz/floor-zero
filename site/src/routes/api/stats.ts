@@ -33,7 +33,7 @@ const HISTORY_ROWS = 20
 
 // save lengths the game accepts
 function is_valid_save_length(length: number): boolean {
-  return length === 13 || length === 15 || (length >= 18 && length <= 35) || length === 43 || length === 44 || length === 50
+  return length === 13 || length === 15 || (length >= 18 && length <= 35) || length === 43 || length === 44 || length === 50 || length === 53
 }
 
 function parse_save_words(value: unknown): number[] | null {

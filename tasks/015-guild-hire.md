@@ -67,3 +67,26 @@ Also, for the rug: `game/map.blood`, `game/web/map.js`, `game/web/window.js`, `g
 - Test: send away gives all gold back, but not after the gate. Gold never goes below 0
 - Test: 50 word saves still load, 53 word saves are accepted by game and server, wrong bits are refused or cleaned
 - I see: hire, hunt, come home, they are gone, and there are new offers
+
+## Notes (2026-12-31, built, waits for a check by hand)
+Measured:
+- Blood tests: 142 of 142 (9 new). 15 rules broken on purpose, one at a time in copies: a test failed for each
+- `replay.test.mjs`: fights equal in 800,000 steps. `helper.test.mjs`: 2,000 walks good. `account`, `sound`, site tests (47) and `tsc` good
+- The real API with a throwaway Postgres: 50 and 53 words are accepted, 49, 51, 52 and 54 refused. `schema.sql` has no length limit
+- Chrome 1280x800 at Zoom 100% and 200%: hire, too little gold, send away, reload, hunt, reload in the dungeon, home, they are gone.
+  New offers after 4 kills: only in the Blood tests
+
+Decided here, or different from the text above:
+- A hired one stays on his plate with the sign "Hired" and joins at the gate
+- My own hero is replaced by another one with the same rank, so a change of hero can swap a person but never a price
+- Every new hero sees the same first three, because the number is made from `fights_won`
+- Only my own kills count for new offers, as `fights_won` always did
+- The prompt with the name is under my feet at a plate, over my head it hid the helper
+- `sync_choice.js`: a hero who only visited the Guild still counts as fresh, though his save has an offer number
+- `?helper=` is gone from the address. The tests use `read_surface_helper`
+- `replay.test.mjs` compares the first 50 save words, and in the Guild only the 25 header numbers: the rest is new
+- A save with a number over 1,000,000 is refused as always, wrong bits are cleaned
+
+For 016:
+- Three helpers at my level + 2, from rank C with a second skill, are not measured yet. Look at a shield with two healers first
+- Prices are not measured against the gold of a hunt. A changed `RANKS` or role also changes who is hired in a running save

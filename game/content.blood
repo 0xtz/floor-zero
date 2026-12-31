@@ -207,6 +207,37 @@ const ROLES: [Role; 5] = [
     Role { hp: 80u32, attack: 40u32, skill: HEAL },
 ]
 
+const ROLE_NAMES: [str; 5] = ["", "Shield", "Scout", "Mage", "Healer"]
+// for his card in the Guild
+const ROLE_WORDS: [str; 5] = ["", "Keeps the monsters busy", "Fast, fetches stones", "Shoots from far away", "Heals who is weakest"]
+// where his picture is in badges.jpg, web/icons.js draws it
+const ROLE_BADGES: [u32; 5] = [0u32, 0u32, 3u32, 1u32, 2u32]
+
+// how good a helper for hire is
+struct Rank {
+    name: str
+    // percent of all offers, together 100
+    chance: u32
+    // he works at this level, but at most HELPER_AHEAD above mine
+    level: u32
+    price: u32
+    // he also uses the other skill of his look, when it is a RING, RAGE or CHILL
+    has_second: bool = false
+}
+
+const RANKS: [Rank; 7] = [
+    Rank { name: "F", chance: 35u32, level: 0u32, price: 10u32 },
+    Rank { name: "E", chance: 25u32, level: 1u32, price: 20u32 },
+    Rank { name: "D", chance: 18u32, level: 2u32, price: 40u32 },
+    Rank { name: "C", chance: 12u32, level: 4u32, price: 80u32, has_second: true },
+    Rank { name: "B", chance: 6u32, level: 6u32, price: 150u32, has_second: true },
+    Rank { name: "A", chance: 3u32, level: 8u32, price: 300u32, has_second: true },
+    Rank { name: "S", chance: 1u32, level: 10u32, price: 600u32, has_second: true },
+]
+const HELPER_AHEAD: u32 = 2u32
+// percent of the trip's XP each of them takes
+const HELPER_SHARE: u32 = 10u32
+
 // monsters, each written once. any dungeon may use any of them
 
 fn cave_slime() -> Monster {

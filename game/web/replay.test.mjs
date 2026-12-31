@@ -19,6 +19,7 @@ const HEADER = 25
 const PROP = { bolt: 2, chest: 3, open_chest: 4 }
 const LOOK_COUNT = 18
 const OUT_WORDS = 1024
+const OLD_SAVE_WORDS = 50
 const WORD = { damage_taken: 9, wins: 10, trip_stones: 14, bombs: 30, trip_fangs: 46 }
 
 function make_random(seed) {
@@ -162,7 +163,8 @@ function play(modules, seed, floor) {
     if (view && (view[21] === 1 && random.chance(0.2) || view[21] === 3 && random.chance(0.01))) held |= KEY.escape
     script.push({ dx, dy, held, ms })
     const states = games.map(game => game.tick(dx, dy, held, ms))
-    const words = same(games.map(game => game.save()), 'the save')
+    // since 015 a save has 3 words more, for the helpers for hire. every old word must be the same
+    const words = same(games.map(game => game.save().slice(0, OLD_SAVE_WORDS)), 'the save')
     now += ms
     // since 026 the Guild is a room: X at the stall or walking up its steps goes in, older builds opened the list or did nothing.
     // where only one build has the room, the save was equal and new games go on with a new hero
@@ -176,7 +178,8 @@ function play(modules, seed, floor) {
       left = 0
       continue
     }
-    const state = same(states, 'the tick')
+    // and inside the Guild those helpers come behind the numbers of the hero
+    const state = same(states.map(state => see(state)[9] === IN_GUILD ? state.slice(0, HEADER) : state), 'the tick')
     if (step % DRAW_EVERY === 0) same(games.map(game => game.draw(now)), 'the HUD')
 
     const is = see(state)

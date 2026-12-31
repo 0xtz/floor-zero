@@ -171,9 +171,10 @@ Crisp square pixels, dark outline, no blur, no anti-aliasing. Flat solid magenta
 ```
 
 ## Pictures for steps 007 to 025
-Helpers and friends use the hero pictures we have. New pictures: `badges.jpg` for 015, and two for the Guild hall (026).
+Helpers and friends use the hero pictures we have. New pictures: `badges.jpg` for 015 (done), and two for the Guild hall (026).
 
-### Needed for step 015: badges
+### Step 015: badges (done)
+`build_art.py` cuts `items/badges` with a stricter magenta mask, because the glow of the staff is close to magenta. The first four are used now, `ROLE_BADGES` says which role has which.
 Attach `assets/items/shop_2.jpg`. Save as `assets/items/badges.jpg`. Shown small, so big and simple shapes.
 ```text
 Same pixel art style, pixel size and outline as the attached icons. 8 badge icons, 4 columns x 2 rows of equal square cells, wide 2:1 image. One icon centered in each cell, same size, about 70% of the cell. Big simple shapes that are still clear at 24 pixels.

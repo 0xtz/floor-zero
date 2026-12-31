@@ -293,6 +293,10 @@ pub struct Fighter {
     // a helper: who he looks like, a place in LOOKS, and what he does, a place in ROLES
     look: u32 = 0u32
     role: u32 = NO_ROLE
+    // hired in the Guild: his plate + 1, and gone after the hunt. 0 = one of a test, who stays
+    hired: u64 = 0u64
+    // uses both skills of his look, see Rank
+    has_second: bool = false
     // the numbers of a hero are in Model. at 0 hp a helper lies there until the next floor
     hp: u32 = 1u32
     max_hp: u32 = 1u32
@@ -441,8 +445,11 @@ fn enter_floor(mut d: Dungeon) {
     }
 }
 
-// the hero is home or dead. the helpers of the next hunt start whole
+// the hero is home or dead. who was hired goes, the others start the next hunt whole
 fn end_hunt(mut d: Dungeon) {
+    let left: Vec<Fighter> = []
+    for a in d.fighters { if a.hired == 0u64 { left.push(a) } }
+    d.fighters = move left
     for i in 0u64..d.fighters.len() {
         d.fighters[i].lead_ms = 0u32
         if !d.fighters[i].is_helper { continue }
@@ -627,8 +634,8 @@ fn helper_acts(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, ms: u32,
     let hero = d.fighters[who].hero
     let role = ROLES[d.fighters[i].role.to_u64()]
     let skills = SKILLS[d.fighters[i].look.to_u64()]
-    let skill_kind = if d.fighters[i].role == MAGE && skills[0].kind == CHILL { CHILL } else { role.skill }
-    let slot = if skills[0].kind == skill_kind { 0u64 } else { 1u64 }
+    let slot = main_slot(d.fighters[i].look)
+    let skill_kind = skills[slot].kind
     let is_ready = d.fighters[i].skill_ms[slot] == 0u32
     let is_led = d.fighters[who].lead_ms > 0u32 && d.fighters[who].fall_ms == 0u32
     // a rush is an attack too
@@ -661,6 +668,13 @@ fn helper_acts(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, ms: u32,
     if prey < d.foes.len() {
         let foe = d.foes[prey].at
         let far = distance(a.hero, foe)
+        let attack = part_of(a.attack, 100u32 + a.rage)
+        let other = 1u64 - slot
+        if a.has_second && d.fighters[i].skill_ms[other] == 0u32 && helps_now(skills[other], far) && sees(room, a.hero, foe) {
+            d.fighters[i].skill_ms[other] = skills[other].wait_ms
+            add_kills(mut won, cast(mut d, i, other, skills[other], 0.0, 0.0, attack, room, floor))
+            return true
+        }
         if a.role == MAGE {
             // do not drift off-screen while kiting: catch up to the hero before FOLLOW_LOST
             if distance(a.hero, hero) > FOLLOW_FAR { return false }
@@ -687,12 +701,12 @@ fn helper_acts(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, ms: u32,
             let by = (foe.y - d.fighters[i].hero.y) / aim_far
             if skill_kind == CHILL && is_ready && now_far < skills[slot].reach && sees(room, d.fighters[i].hero, foe) {
                 d.fighters[i].skill_ms[slot] = skills[slot].wait_ms
-                add_kills(mut won, cast(mut d, i, slot, skills[slot], bx, by, a.attack, room, floor))
+                add_kills(mut won, cast(mut d, i, slot, skills[slot], bx, by, attack, room, floor))
                 return true
             }
             if skill_kind == SHOT && is_ready && now_far <= MAGE_REACH && sees(room, d.fighters[i].hero, foe) {
                 d.fighters[i].skill_ms[slot] = skills[slot].wait_ms
-                add_kills(mut won, cast(mut d, i, slot, skills[slot], bx, by, a.attack, room, floor))
+                add_kills(mut won, cast(mut d, i, slot, skills[slot], bx, by, attack, room, floor))
                 return true
             }
             if d.fighters[i].hit_wait_ms == 0u32 && now_far <= MAGE_REACH && sees(room, d.fighters[i].hero, foe) {
@@ -703,7 +717,7 @@ fn helper_acts(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, ms: u32,
                     d.fighters[i].swing_ms = SWING_MS
                     d.fighters[i].is_power_swing = false
                 }
-                d.props.push(Prop { kind: PROP_SHOT, at: d.fighters[i].hero, owner: i, way_x: bx, way_y: by, damage: a.attack, bit })
+                d.props.push(Prop { kind: PROP_SHOT, at: d.fighters[i].hero, owner: i, way_x: bx, way_y: by, damage: attack, bit })
             }
             return true
         }
@@ -714,7 +728,7 @@ fn helper_acts(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, ms: u32,
                 let is_hit = a.hit_wait_ms == 0u32 && is_in_swing(a.hero, foe)
                 if is_hit { a.hit_wait_ms = HELPER_HIT_MS }
                 d.fighters[i] = a
-                if is_hit { add_kills(mut won, swing(mut d, i, room, floor, a.attack, false)) }
+                if is_hit { add_kills(mut won, swing(mut d, i, room, floor, attack, false)) }
             }
             return false
         }
@@ -723,7 +737,7 @@ fn helper_acts(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, ms: u32,
             let way_y = (foe.y - a.hero.y) / far
             face(mut d.fighters[i].hero, way_x, way_y)
             d.fighters[i].skill_ms[slot] = skills[slot].wait_ms
-            add_kills(mut won, cast(mut d, i, slot, skills[slot], way_x, way_y, a.attack, room, floor))
+            add_kills(mut won, cast(mut d, i, slot, skills[slot], way_x, way_y, attack, room, floor))
             add_kills(mut won, rush(mut d, i, room, floor, ms))
             return true
         }
@@ -731,7 +745,7 @@ fn helper_acts(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, ms: u32,
         let is_hit = a.hit_wait_ms == 0u32 && is_in_swing(a.hero, foe)
         if is_hit { a.hit_wait_ms = HELPER_HIT_MS }
         d.fighters[i] = a
-        if is_hit { add_kills(mut won, swing(mut d, i, room, floor, a.attack, false)) }
+        if is_hit { add_kills(mut won, swing(mut d, i, room, floor, attack, false)) }
         return true
     }
     if a.role == SCOUT && !is_chased(d) {
@@ -748,6 +762,22 @@ fn helper_acts(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, ms: u32,
         }
     }
     false
+}
+
+// which skill of his look a helper always uses. the other one only from rank C, see `helps_now`
+fn main_slot(look: u32) -> u64 {
+    let role = LOOKS[look.to_u64()].role
+    let first = SKILLS[look.to_u64()][0].kind
+    if first == ROLES[role.to_u64()].skill || role == MAGE && first == CHILL { 0u64 } else { 1u64 }
+}
+
+// a good moment for the second skill, with a monster this far away
+fn helps_now(k: Skill, far: f32) -> bool {
+    match k.kind {
+        RING | CHILL => far < k.reach
+        RAGE => far < RUSH_TO
+        _ => false
+    }
 }
 
 // the standing fighter below 70% HP with the smallest HP part, me (0) first on a tie

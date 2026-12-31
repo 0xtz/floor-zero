@@ -636,8 +636,20 @@ function storage_with(words, marker = null) {
   assert.deepEqual(kept_words(storage), [hero])
   const count = e.read_surface_save(handle, ptr, 128) >>> 0
   const new_hero = [...new Uint32Array(e.memory.buffer, ptr, count)]
-  assert.equal(count, 50)
+  assert.equal(count, 53)
   assert.equal(is_fresh_hero(new_hero), true)
+  // looking who is for hire is no progress yet, hiring one is
+  assert.equal(is_fresh_hero(new_hero.with(50, 7)), true)
+  assert.equal(is_fresh_hero(new_hero.with(50, 7).with(52, 1)), false)
+  // the server takes exactly the save lengths of the game
+  const [, rule] = readFileSync(new URL('../../site/src/routes/api/stats.ts', import.meta.url), 'utf8').match(/is_valid_save_length\(length: number\): boolean \{\s*return (.+)\n/)
+  const server_takes = new Function('length', `return ${rule}`)
+  for (let length = 1; length <= 70; length++) {
+    const words = [...make_save(), ...new Array(20).fill(0)].slice(0, length)
+    assert.equal(server_takes(length), real_game(words), `${length} words`)
+  }
+  assert.ok(server_takes(50) && server_takes(53))
+  real_game(new_hero)
   old_game.write(new_hero)
   assert.deepEqual(kept_words(storage), [hero])
 

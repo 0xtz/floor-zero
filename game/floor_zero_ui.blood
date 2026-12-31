@@ -15,6 +15,8 @@ pub enum Msg {
     OpenGuild,
     LeaveGuild,
     CloseGuild,
+    // hires the helper whose card is open, or sends him away
+    Hire,
     ToggleStats,
     ToggleSettings,
     PickLook { look: u32 },
@@ -91,9 +93,14 @@ pub struct Model {
     has_fallen: bool = false
     // a list is open. the hero stands still meanwhile
     is_at_guild: bool = false
-    // whose list: RECEPTION only sells, SHOP_CORNER has everything
+    // whose list: RECEPTION only sells, SHOP_CORNER has everything. on a plate it is the card of the helper there
     counter: u32 = SHOP_CORNER
-    // what the gold frame is on: a place in SHOP, CHOOSE_SELL, CHOOSE_FANG or CHOOSE_CLOSE
+    // the helpers for hire: the number they come from (0 = none yet), fights_won when they came,
+    // and who is hired, one bit for each plate. all three are saved
+    offers: u32 = 0u32
+    offers_at: u32 = 0u32
+    hired: u32 = 0u32
+    // what the gold frame is on: a place in SHOP, CHOOSE_SELL, CHOOSE_FANG, CHOOSE_HIRE or CHOOSE_CLOSE
     choice: u64 = CHOOSE_CLOSE
     // the choice the list was last scrolled to
     shown_choice: u64 = CHOOSE_CLOSE
@@ -258,6 +265,7 @@ priv fn greeting(s: Model) -> str {
 
 priv fn enter_guild(mut s: Model) {
     if !s.in_town || s.is_in_guild { return }
+    make_offers(mut s)
     s.message = greeting(s)
     s.note = ""
     s.toast_ms = GREET_MS
@@ -301,8 +309,12 @@ priv fn use_place(mut s: Model, place: u32, dx: i32, dy: i32) {
         RECEPTION => open_list(mut s, RECEPTION, dx, dy)
         SHOP_CORNER => open_list(mut s, SHOP_CORNER, dx, dy)
         NOTICE_BOARD => say(mut s, "No quests yet")
-        RUG => say(mut s, "Helpers for hire will stand here soon")
-        _ => {}
+        NO_PLACE => {}
+        _ => {
+            let at = s.guild_hero
+            face(mut s.guild_hero, PLATE_X[plate_of(place)] - at.x, PLATE_Y - at.y)
+            open_list(mut s, place, dx, dy)
+        }
     }
 }
 
@@ -316,11 +328,8 @@ priv fn walk_to(mut s: Model, x: f32, y: f32) -> bool {
         let place = PLACES[i]
         if !is_inside(place.picture, x, y) { continue }
         s.goal_place = place.kind
-        // on the rug every spot is free
-        if place.kind != RUG {
-            to_x = place.x
-            to_y = place.y
-        }
+        to_x = place.x
+        to_y = place.y
     }
     // the open door
     if y > GUILD_IN_Y - 50.0 && x > 836.0 && x < 1180.0 {
@@ -338,7 +347,7 @@ priv fn walk_to(mut s: Model, x: f32, y: f32) -> bool {
 priv fn follow_goal(mut s: Model, step: f32, ms: u32) {
     let old = s.guild_hero
     let far = distance(old, s.goal)
-    let is_near = s.goal_place != NO_PLACE && s.goal_place != RUG && place_near(old) == s.goal_place
+    let is_near = s.goal_place != NO_PLACE && place_near(old) == s.goal_place
     if is_near || far < 2.0 {
         s.goal_ms = 0u32
         if s.goal_place != NO_PLACE {
@@ -386,6 +395,163 @@ priv fn is_near_guild(s: Model) -> bool {
 priv const CHOOSE_SELL: u64 = 100u64
 priv const CHOOSE_CLOSE: u64 = 101u64
 priv const CHOOSE_FANG: u64 = 102u64
+priv const CHOOSE_HIRE: u64 = 103u64
+
+// one of the three for hire. `rank` is a place in RANKS
+@derive(Copy, Eq)
+struct Offer {
+    look: u32 = 0u32
+    rank: u32 = 0u32
+}
+
+priv fn plate_of(place: u32) -> u64 { (place - FIRST_PLATE).to_u64() }
+priv fn plate_bit(plate: u64) -> u32 { 1u32 << plate.to_u32() }
+
+// numbers that only depend on where `dice` began. not `roll`: a reload must bring the same three
+priv fn next_dice(mut dice: u64, below: u64) -> u64 {
+    dice = dice * 48271u64 % 2147483647u64
+    dice % below
+}
+
+priv fn can_protect(look: u32) -> bool {
+    let role = LOOKS[look.to_u64()].role
+    role == SHIELD || role == HEALER
+}
+
+// the three helpers of an offer number, always with a shield or a healer. where my own hero would stand is another one,
+// of the same role when there is one. his rank stays, so the price does not depend on who I am
+priv fn offers_of(number: u32, my_look: u32) -> [Offer; 3] {
+    let dice = number.to_u64()
+    // small numbers begin close to each other
+    for _ in 0u32..3u32 { let _ = next_dice(mut dice, 1u64) }
+    let offers = [Offer {}; 3]
+    for plate in 0u64..PLATE_COUNT {
+        let left = next_dice(mut dice, 100u64).to_u32()
+        while left >= RANKS[offers[plate].rank.to_u64()].chance {
+            left -= RANKS[offers[plate].rank.to_u64()].chance
+            offers[plate].rank += 1u32
+        }
+    }
+    let looks: Vec<u32> = []
+    for look in 0u32..LOOK_COUNT { if LOOKS[look.to_u64()].role != NO_ROLE { looks.push(look) } }
+    for i in 0u64..looks.len() {
+        let j = i + next_dice(mut dice, looks.len() - i)
+        let look = looks[i]
+        looks[i] = looks[j]
+        looks[j] = look
+    }
+    if !can_protect(looks[0]) && !can_protect(looks[1]) && !can_protect(looks[2]) {
+        let plate = next_dice(mut dice, PLATE_COUNT)
+        for look in looks { if can_protect(look) { looks[plate] = look; break } }
+    }
+    for plate in 0u64..PLATE_COUNT {
+        offers[plate].look = looks[plate]
+        if looks[plate] != my_look { continue }
+        let other = my_look
+        for look in looks {
+            if look == looks[0] || look == looks[1] || look == looks[2] { continue }
+            if LOOKS[look.to_u64()].role == LOOKS[my_look.to_u64()].role { other = look; break }
+            // all shields or healers are here already: the other kind protects too
+            if other == my_look && can_protect(look) { other = look }
+        }
+        offers[plate].look = other
+    }
+    offers
+}
+
+priv fn my_offers(s: Model) -> [Offer; 3] { offers_of(s.offers, s.look) }
+
+priv const NEW_OFFERS_AFTER: u32 = 4u32
+priv const MOST_OFFER_NUMBER: u32 = 999983u32
+
+// other helpers wait here after some kills, never just by coming back or loading again
+priv fn make_offers(mut s: Model) {
+    if s.offers > 0u32 && (s.hired > 0u32 || s.fights_won < s.offers_at + NEW_OFFERS_AFTER) { return }
+    s.offers = ((s.offers.to_u64() * 48271u64 + s.fights_won.to_u64()) % MOST_OFFER_NUMBER.to_u64()).to_u32() + 1u32
+    s.offers_at = s.fights_won
+}
+
+priv fn is_hired(s: Model, plate: u64) -> bool { s.hired & plate_bit(plate) != 0u32 }
+
+// nobody carries me: he holds back when he is much better than I am
+priv fn work_level(s: Model, rank: u32) -> u32 {
+    let level = RANKS[rank.to_u64()].level
+    if level > s.hero_level + HELPER_AHEAD { s.hero_level + HELPER_AHEAD } else { level }
+}
+
+// the button on his card: pays and takes him along, or sends him away and brings all gold back.
+// only here, so after the gate the gold is gone
+priv fn hire(mut s: Model) {
+    if !s.in_town || !s.is_at_guild || !is_plate(s.counter) { return }
+    let plate = plate_of(s.counter)
+    let offer = my_offers(s)[plate]
+    let price = RANKS[offer.rank.to_u64()].price
+    let name = LOOKS[offer.look.to_u64()].name
+    if is_hired(s, plate) {
+        s.hired -= plate_bit(plate)
+        add_gold(mut s, price)
+        s.message = "$name stays here. +$price gold"
+    } else if s.gold >= price {
+        s.gold -= price
+        s.hired += plate_bit(plate)
+        s.message = "$name comes with you"
+    } else {
+        return
+    }
+    s.note = ""
+    s.choice = CHOOSE_CLOSE
+    s.toast_ms = TOAST_MS
+    s.ui_rev += 1u32
+}
+
+// through the gate, or back in the dungeon after a reload: who is hired stands beside me
+priv fn bring_hired(mut s: Model) {
+    let offers = my_offers(s)
+    for plate in 0u64..PLATE_COUNT {
+        if !is_hired(s, plate) { continue }
+        let level = work_level(s, offers[plate].rank)
+        if !add_helper(mut s, offers[plate].look, level) { continue }
+        let last = s.dungeon.fighters.len() - 1u64
+        s.dungeon.fighters[last].hired = plate + 1u64
+        s.dungeon.fighters[last].has_second = RANKS[offers[plate].rank.to_u64()].has_second
+    }
+}
+
+// my hero is another one now. the account answers only after a reload brought the helpers back, so they are looked up again
+priv fn match_hired(mut s: Model) {
+    let offers = my_offers(s)
+    for i in 0u64..s.dungeon.fighters.len() {
+        let old = s.dungeon.fighters[i]
+        if old.hired == 0u64 || old.look == offers[old.hired - 1u64].look { continue }
+        let offer = offers[old.hired - 1u64]
+        let a = helper_of(offer.look, work_level(s, offer.rank))
+        a.hero = old.hero
+        a.hired = old.hired
+        a.has_second = old.has_second
+        a.hp = a.max_hp * old.hp / old.max_hp
+        if a.hp == 0u32 && old.hp > 0u32 { a.hp = 1u32 }
+        a.fall_ms = old.fall_ms
+        a.skill_ms = old.skill_ms
+        s.dungeon.fighters[i] = a
+    }
+}
+
+// who is hired, and who of them lies on this floor
+priv fn hired_bits(s: Model) -> u32 {
+    // a falling hero is saved as dead: they are gone, or a reload would bring the gold back
+    if !s.in_town && s.hero_hp == 0u32 { return 0u32 }
+    let bits = s.hired
+    if s.in_town { return bits }
+    for a in s.dungeon.fighters { if a.hired > 0u64 && is_down(a) { bits += (plate_bit(a.hired - 1u64) << 3u32) } }
+    bits
+}
+
+// what my helpers get of the trip's XP
+priv fn helper_share(s: Model) -> u32 {
+    let count = 0u32
+    for a in s.dungeon.fighters { if a.hired > 0u64 { count += 1u32 } }
+    s.trip_xp * HELPER_SHARE * count / 100u32
+}
 
 // the items as the shop shows them, one list for each row
 priv fn shop_rows(columns: u64) -> Vec<Vec<u64>> {
@@ -409,6 +575,10 @@ priv fn shop_rows(columns: u64) -> Vec<Vec<u64>> {
 
 // never the fang: X pressed once too often must not sell it
 priv fn first_choice(s: Model) -> u64 {
+    if is_plate(s.counter) {
+        let plate = plate_of(s.counter)
+        return if !is_hired(s, plate) && s.gold >= RANKS[my_offers(s)[plate].rank.to_u64()].price { CHOOSE_HIRE } else { CHOOSE_CLOSE }
+    }
     if s.magic_stones > 0u32 { return CHOOSE_SELL }
     if s.counter == RECEPTION { return CHOOSE_CLOSE }
     for row in shop_rows(s.shop_columns) {
@@ -440,9 +610,10 @@ priv fn open_list(mut s: Model, counter: u32, dx: i32, dy: i32) {
 // Close is on top, then Sell when there are stones, then the fang when there is one, then the items
 priv fn move_choice(mut s: Model, dx: i32, dy: i32) {
     let rows: Vec<Vec<u64>> = [[CHOOSE_CLOSE]]
-    if s.magic_stones > 0u32 { rows.push([CHOOSE_SELL]) }
-    if s.fangs > 0u32 { rows.push([CHOOSE_FANG]) }
-    if s.counter != RECEPTION { for row in move shop_rows(s.shop_columns) { rows.push(row) } }
+    if is_plate(s.counter) { rows = [[CHOOSE_HIRE, CHOOSE_CLOSE]] }
+    if !is_plate(s.counter) && s.magic_stones > 0u32 { rows.push([CHOOSE_SELL]) }
+    if !is_plate(s.counter) && s.fangs > 0u32 { rows.push([CHOOSE_FANG]) }
+    if s.counter == SHOP_CORNER { for row in move shop_rows(s.shop_columns) { rows.push(row) } }
     let at = 0u64
     let col = 0u64
     for i in 0u64..rows.len() {
@@ -465,6 +636,7 @@ priv fn use_shop(mut s: Model, dx: i32, dy: i32, held: u32, ms: u32) {
             CHOOSE_CLOSE => { s.is_at_guild = false }
             CHOOSE_SELL => sell_stones(mut s)
             CHOOSE_FANG => sell_fang(mut s)
+            CHOOSE_HIRE => hire(mut s)
             _ => buy(mut s, s.choice)
         }
         s.ui_rev += 1u32
@@ -511,6 +683,7 @@ priv fn fall(mut s: Model, ms: u32) {
     s.hero_hp = s.hero_max_hp
     s.has_fallen = true
     s.in_town = true
+    s.hired = 0u32
     reset_town_spawn(mut s)
     s.is_status_update = has_grown(s.before, status_of(s))
     s.show_stats = s.is_status_update
@@ -640,6 +813,7 @@ priv fn read_settings(mut s: Model, data: [u32]) -> bool {
         if data[2] != 0u32 && !s.has_account {
             for slot in 0u64..2u64 { if s.dungeon.fighters[ME].skill_ms[slot] > 0u32 { s.dungeon.fighters[ME].skill_ms[slot] = WHOLE_WAIT } }
         }
+        match_hired(mut s)
     }
     s.look_state = data[1]
     s.has_account = data[2] != 0u32
@@ -882,6 +1056,7 @@ priv fn enter_dungeon(mut s: Model) {
     s.is_in_guild = false
     s.before = status_of(s)
     s.floor = 1u32
+    bring_hired(mut s)
     enter_floor_now(mut s)
 }
 
@@ -899,6 +1074,11 @@ priv fn go_town(mut s: Model) {
     let is_running = is_chased(s.dungeon)
     if is_running { s.times_run += 1u32 }
     if has_quick_feet(s) && !had_skill { s.note = "Quick Feet unlocked: you walk faster" }
+    // they take it from what I bring home, once. a death leaves nothing to share
+    let share = helper_share(s)
+    s.trip_xp -= share
+    if share > 0u32 { s.note = "${if s.note.len() > 0u64 { "Quick Feet unlocked · " } else { "" }}Your helpers took $share XP" }
+    s.hired = 0u32
     return_home(mut s, if is_running { "You got away" } else { "Back in town" })
     // he comes out of the dungeon gate. after dying or loading he wakes in the middle of town
     s.town_hero = Walker { x: TOWN_GATE_X, y: TOWN_GATE_Y, facing: FACE_DOWN }
@@ -927,17 +1107,12 @@ priv fn move_my_helpers(mut s: Model, ms: u32) -> Kills {
     won
 }
 
-// one more helper of this level who looks like `look`: a hero without gear and stat points, and his role on top.
-// false when there is no such look or level, or no place left
-priv fn add_helper(mut s: Model, look: u32, level: u32 = 0u32) -> bool {
-    if look >= LOOK_COUNT || level > 1000u32 || s.dungeon.fighters.len() >= MOST_FIGHTERS { return false }
+priv fn helper_of(look: u32, level: u32) -> Fighter {
     let hero = current_hero()
     let kind = LOOKS[look.to_u64()].role
     let role = ROLES[kind.to_u64()]
     let max_hp = part_of(hero.max_hp + level * 5u32, role.hp)
-    s.dungeon.fighters.push(Fighter {
-        // on a floor that is already loaded he comes to where I am
-        hero: s.dungeon.fighters[ME].hero
+    Fighter {
         is_helper: true
         look
         role: kind
@@ -946,7 +1121,17 @@ priv fn add_helper(mut s: Model, look: u32, level: u32 = 0u32) -> bool {
         attack: part_of(hero.attack + level, role.attack)
         defense: hero.defense + level + role.defense
         speed: hero.speed + level
-    })
+    }
+}
+
+// one more helper of this level who looks like `look`: a hero without gear and stat points, and his role on top.
+// false when there is no such look or level, or no place left
+priv fn add_helper(mut s: Model, look: u32, level: u32 = 0u32) -> bool {
+    if look >= LOOK_COUNT || level > 1000u32 || s.dungeon.fighters.len() >= MOST_FIGHTERS { return false }
+    let a = helper_of(look, level)
+    // on a floor that is already loaded he comes to where I am
+    a.hero = s.dungeon.fighters[ME].hero
+    s.dungeon.fighters.push(a)
     true
 }
 
@@ -1290,15 +1475,18 @@ priv fn tick(mut s: Model, dx: i32, dy: i32, held: u32, real_ms: u32) {
 // 18..38 are the first 20 SHOP item counts, 38..43 are stat_points and spent HP/ATK/DEF/SPD,
 // 43 is best_floor (deepest floor ever cleared, 0..10), 44 is the fang blade,
 // 45 and 46 are the fangs at home and of this trip, 47 and 48 their value,
-// 49 the skills known when the trip began, so a reload does not hide a new one from the status update.
-// older saves stop after 13, 15, 18..35, 43 or 44 words: missing words count as zero
+// 49 the skills known when the trip began, so a reload does not hide a new one from the status update,
+// 50 the number the helpers for hire come from (1 to MOST_OFFER_NUMBER, 0 = not made yet), 51 the fights won when it was made,
+// 52 bits: 1, 2, 4 who is hired, 8, 16, 32 who of them has fallen on this floor.
+// older saves stop after 13, 15, 18..35, 43, 44 or 50 words: missing words count as zero
 priv const SAVE_VERSION: u32 = 1u32
 priv const ITEMS_AT: u64 = 18u64
 priv const ITEM_WORDS: u64 = 20u64
 priv const STATS_AT: u64 = ITEMS_AT + ITEM_WORDS
 priv const OLD_43_SAVE_WORDS: u64 = STATS_AT + 5u64
 priv const OLD_44_SAVE_WORDS: u64 = OLD_43_SAVE_WORDS + 1u64
-priv const SAVE_WORDS: u64 = OLD_44_SAVE_WORDS + 6u64
+priv const OLD_50_SAVE_WORDS: u64 = OLD_44_SAVE_WORDS + 6u64
+priv const SAVE_WORDS: u64 = OLD_50_SAVE_WORDS + 3u64
 priv const OLD_SAVE_WORDS: u64 = 13u64
 priv const OLD_ITEM_COUNT: u64 = 12u64
 priv const OLD_ITEMS_SAVE_WORDS: u64 = ITEMS_AT + OLD_ITEM_COUNT + 5u64
@@ -1342,13 +1530,17 @@ priv fn write_save(s: Model, mut out: [u32]) -> u32 {
     out[OLD_44_SAVE_WORDS + 3u64] = s.fangs_value
     out[OLD_44_SAVE_WORDS + 4u64] = s.trip_fangs_value
     out[OLD_44_SAVE_WORDS + 5u64] = skill_bits(if s.in_town { status_of(s) } else { s.before })
+    out[OLD_50_SAVE_WORDS] = s.offers
+    out[OLD_50_SAVE_WORDS + 1u64] = s.offers_at
+    out[OLD_50_SAVE_WORDS + 2u64] = hired_bits(s)
     SAVE_WORDS.to_u32()
 }
 
 // browser storage can be stale or edited: refuse anything the game could not have written.
 // word 5 = 0 resumes at the south door of the saved floor with saved hp, trip xp and stones
 priv fn read_save(mut s: Model, data: [u32]) -> bool {
-    let has_fangs = data.len() == SAVE_WORDS
+    let has_offers = data.len() == SAVE_WORDS
+    let has_fangs = data.len() == OLD_50_SAVE_WORDS || has_offers
     let has_best_floor = data.len() == OLD_44_SAVE_WORDS || has_fangs
     let has_all_items = data.len() == OLD_43_SAVE_WORDS || has_best_floor
     let has_shop = data.len() >= ITEMS_AT && data.len() <= OLD_ITEMS_SAVE_WORDS || has_all_items
@@ -1417,8 +1609,24 @@ priv fn read_save(mut s: Model, data: [u32]) -> bool {
     // waits are not saved, so a reload must not end them
     s.dungeon.fighters[ME].skill_ms = [WHOLE_WAIT; 2]
     end_hunt(mut s.dungeon)
+    // bits nobody could have are left out: without offers nobody is hired, and only who is hired can have fallen
+    s.offers = if has_offers && data[OLD_50_SAVE_WORDS] <= MOST_OFFER_NUMBER { data[OLD_50_SAVE_WORDS] } else { 0u32 }
+    let bits = if s.offers > 0u32 { data[OLD_50_SAVE_WORDS + 2u64] } else { 0u32 }
+    s.offers_at = if s.offers == 0u32 { 0u32 } else if data[OLD_50_SAVE_WORDS + 1u64] > s.fights_won { s.fights_won } else { data[OLD_50_SAVE_WORDS + 1u64] }
+    s.hired = bits & 7u32
     if data[5] == 0u32 {
+        bring_hired(mut s)
         enter_floor_now(mut s)
+        // a reload is no rest: who had fallen still lies there, the others have half of their hp and wait for their skills
+        for i in 0u64..s.dungeon.fighters.len() {
+            let a = s.dungeon.fighters[i]
+            if a.hired == 0u64 { continue }
+            let has_fallen = bits & (plate_bit(a.hired - 1u64) << 3u32) != 0u32
+            a.hp = if has_fallen { 0u32 } else { part_of(a.max_hp, 50u32) }
+            a.fall_ms = if has_fallen { FALL_MS } else { 0u32 }
+            for slot in 0u64..2u64 { a.skill_ms[slot] = SKILLS[a.look.to_u64()][slot].wait_ms }
+            s.dungeon.fighters[i] = a
+        }
     } else {
         s.note = ""
         return_home(mut s, "Back in town")
@@ -1485,7 +1693,7 @@ pub fn read_surface_settings_load(handle: u64, data: [u32]) -> bool {
     is_ok
 }
 
-// only for testing: ?helper=iron_delver,moss_scout in the address gives me these, see web/window.js. 015 removes it
+// only for web/helper.test.mjs: he costs nothing, is not saved and stays after the hunt
 @export("read_surface_helper")
 pub fn read_surface_helper(handle: u64, look: u32, level: u32) -> bool {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
@@ -1504,6 +1712,16 @@ pub fn read_surface_walk_to(handle: u64, x: f32, y: f32) -> bool {
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
     defer { std.hot.box_put<State>(handle, move s) }
     walk_to(mut s.model, x, y)
+}
+
+// what the prompt over a helper for hire says
+@export("read_surface_look_name")
+pub fn read_surface_look_name(look: u32, mut out: [u8]) -> u32 {
+    if look >= LOOK_COUNT { return 0u32 }
+    let name = LOOKS[look.to_u64()].name
+    if name.len() > out.len() { return 0u32 }
+    for i in 0u64..name.len() { out[i] = name.byte(i) }
+    name.len().to_u32()
 }
 
 @export("read_surface_art")
@@ -1580,12 +1798,14 @@ priv fn scroll_sheet(mut s: State, dy: i32, ms: u32) {
 // 3 for each stone (x, y, kind of the monster that dropped it or 2 for a crystal),
 // 5 for each prop (kind + owner * PROP_OWNER_STEP, x, y, ms/facing/way_x, reach/way_y/heal_target),
 // and HELPER_SIZE for each helper (x, y, facing, look, time of his swing, hp part, what he does, its time).
-// what he does is a sum: 1 walks, 2 guard, 4 dash, 8 lies there, 16 just hit. its time is what is left of the guard or
+// what he does is a sum: 1 walks, 2 guard, 4 dash, 8 lies there, 16 just hit, 32 rage. its time is what is left of the guard or
 // the pixels left of the dash, or the time since he fell.
-// nothing says how many helpers there are, they are what is left at the end. web/map.js reads them in the same order
+// nothing says how many helpers there are, they are what is left at the end. web/map.js reads them in the same order.
+// inside the Guild there are only the hero's numbers and then OFFER_SIZE for each helper for hire (x, y, look, rank, 1 when hired)
 priv const TICK_HEADER: u64 = 25u64
 priv const PROP_OWNER_STEP: u32 = 100u32
 priv const HELPER_SIZE: u64 = 8u64
+priv const OFFER_SIZE: u64 = 5u64
 // number 9 is the stairs: 0 none, 1 closed, 2 open, 3 the gate in town, 4 none, he is in the Guild
 priv const IS_GUILD_ROOM: f32 = 4.0
 // the first 200 of SAFE_MS after a hit, as web/map.js shows it for me
@@ -1615,6 +1835,7 @@ pub fn read_surface_tick(handle: u64, dx: i32, dy: i32, held: u32, ms: u32, mut 
     if !s.model.in_town {
         for a in s.model.dungeon.fighters { if a.is_helper { end += HELPER_SIZE } }
     }
+    if s.model.is_in_guild { end += PLATE_COUNT * OFFER_SIZE }
     if out.len() < end { return 0u32 }
     out[19] = stones_count.to_f32()
     out[20] = props_count.to_f32()
@@ -1661,8 +1882,17 @@ pub fn read_surface_tick(handle: u64, dx: i32, dy: i32, held: u32, ms: u32, mut 
             // what X does is written over his head
             out[17] = s.model.guild_hero.x
             out[18] = s.model.guild_hero.y + 44.0
+            let offers = my_offers(s.model)
+            for plate in 0u64..PLATE_COUNT {
+                let at = TICK_HEADER + plate * OFFER_SIZE
+                out[at] = PLATE_X[plate]
+                out[at + 1u64] = PLATE_Y
+                out[at + 2u64] = offers[plate].look.to_f32()
+                out[at + 3u64] = offers[plate].rank.to_f32()
+                out[at + 4u64] = if is_hired(s.model, plate) { 1.0 } else { 0.0 }
+            }
         }
-        return TICK_HEADER.to_u32()
+        return end.to_u32()
     }
     out[0] = s.model.dungeon.fighters[ME].hero.x
     out[1] = s.model.dungeon.fighters[ME].hero.y
@@ -1724,7 +1954,7 @@ pub fn read_surface_tick(handle: u64, dx: i32, dy: i32, held: u32, ms: u32, mut 
         out[at + 3u64] = a.look.to_f32()
         out[at + 4u64] = (SWING_MS - a.swing_ms).to_f32()
         out[at + 5u64] = a.hp.to_f32() / a.max_hp.to_f32()
-        out[at + 6u64] = (if a.is_walking { 1.0 } else { 0.0 }) + (if a.guard_ms > 0u32 { 2.0 } else { 0.0 }) + (if a.dash > 0.0 { 4.0 } else { 0.0 }) + (if is_down(a) { 8.0 } else { 0.0 }) + (if a.safe_ms > HURT_SHOWN_FROM { 16.0 } else { 0.0 })
+        out[at + 6u64] = (if a.is_walking { 1.0 } else { 0.0 }) + (if a.guard_ms > 0u32 { 2.0 } else { 0.0 }) + (if a.dash > 0.0 { 4.0 } else { 0.0 }) + (if is_down(a) { 8.0 } else { 0.0 }) + (if a.safe_ms > HURT_SHOWN_FROM { 16.0 } else { 0.0 }) + (if a.rage_ms > 0u32 { 32.0 } else { 0.0 })
         out[at + 7u64] = if is_down(a) { a.fall_ms.to_f32() } else if a.dash > 0.0 { a.dash } else { a.guard_ms.to_f32() }
         at += HELPER_SIZE
     }
@@ -1762,11 +1992,11 @@ test "a falling hero cannot act, be hit or leave, and is saved as dead at once" 
     s.dungeon.foes.push(Foe { hp: 12u32, state: FOE_WINDUP, state_ms: 440u32, at: Walker { x: ROOM_SPAWN_X + 30.0 } })
     tick(mut s, 0, 0, 0u32, 16u32)
     assert s.hero_hp == 0u32 && !s.in_town
-    let words: [u32; 50] = [0u32; 50]
-    assert write_save(s, mut words[0u64..50u64]) == 50u32
+    let words: [u32; 53] = [0u32; 53]
+    assert write_save(s, mut words[0u64..53u64]) == 53u32
     assert words[5] == 1u32
     let loaded = Model {}
-    assert read_save(mut loaded, words[0u64..50u64])
+    assert read_save(mut loaded, words[0u64..53u64])
     assert loaded.in_town && loaded.hero_xp == 7u32 && loaded.magic_stones == 2u32 && loaded.hero_hp == 20u32
     let taken = s.damage_taken
     // longer than a monster needs to hit again
@@ -1845,29 +2075,29 @@ test "coming home with a new level or skill opens the status update, and only th
 
 test "a skill won before a reload is still new in town, and no save shows an old one as new" {
     let s = Model { fights_won: POWER_STRIKE_AT - 1u32, damage_taken: TOUGH_SKIN_AT }
-    let words: [u32; 50] = [0u32; 50]
+    let words: [u32; 53] = [0u32; 53]
     enter_middle(mut s)
     s.fights_won += 1u32
     // twice, a second reload must not forget it
     for _ in 0u32..2u32 {
-        assert write_save(s, mut words[0u64..50u64]) == 50u32
+        assert write_save(s, mut words[0u64..53u64]) == 53u32
         s = Model {}
-        assert read_save(mut s, words[0u64..50u64]) && !s.in_town && !s.show_stats
+        assert read_save(mut s, words[0u64..53u64]) && !s.in_town && !s.show_stats
     }
     let falling = Model {}
-    assert read_save(mut falling, words[0u64..50u64])
+    assert read_save(mut falling, words[0u64..53u64])
     go_town(mut s)
     assert s.show_stats && s.is_status_update && !s.before.has_power_strike && s.before.has_tough_skin && s.before.level == s.hero_level
     // shown once: a reload in town and the next trip are quiet
-    assert write_save(s, mut words[0u64..50u64]) == 50u32
-    assert read_save(mut s, words[0u64..50u64]) && s.in_town && !s.show_stats && !s.is_status_update
+    assert write_save(s, mut words[0u64..53u64]) == 53u32
+    assert read_save(mut s, words[0u64..53u64]) && s.in_town && !s.show_stats && !s.is_status_update
     enter_middle(mut s)
     go_town(mut s)
     assert !s.show_stats
     // a reload while he falls wakes him in town with the news
     take_hit(mut falling, 999u32)
-    assert write_save(falling, mut words[0u64..50u64]) == 50u32
-    assert read_save(mut falling, words[0u64..50u64]) && falling.in_town && falling.is_status_update && !falling.before.has_power_strike
+    assert write_save(falling, mut words[0u64..53u64]) == 53u32
+    assert read_save(mut falling, words[0u64..53u64]) && falling.in_town && falling.is_status_update && !falling.before.has_power_strike
     // older saves do not know, in town and in the dungeon
     for len in [13u64, 15u64, 20u64, 35u64, 43u64, 44u64] {
         for in_town in 0u32..=1u32 {
@@ -2026,13 +2256,13 @@ test "quick feet unlocks from running away, not from walking out" {
 }
 
 test "a save round trips in town and in the dungeon, and a bad one is refused" {
-    let words: [u32; 50] = [0u32; 50]
+    let words: [u32; 53] = [0u32; 53]
     let s = Model { hero_hp: 11u32, hero_xp: 2u32, trip_xp: 5u32, magic_stones: 4u32, trip_stones: 3u32, stones_value: 9u32, trip_stones_value: 12u32, floor: 3u32, best_floor: 4u32, in_town: false, times_run: 3u32 }
     s.dungeon.killed = 2u32
-    assert write_save(s, mut words[0u64..50u64]) == 50u32
+    assert write_save(s, mut words[0u64..53u64]) == 53u32
     // word 5 = 0 resumes at the south door of the saved floor with saved hp, trip xp and stones
     let loaded = Model {}
-    assert read_save(mut loaded, words[0u64..50u64])
+    assert read_save(mut loaded, words[0u64..53u64])
     assert !loaded.in_town && loaded.floor == 3u32 && loaded.best_floor == 4u32
     assert loaded.dungeon.fighters[ME].hero.x == EXIT_X && loaded.dungeon.fighters[ME].hero.y == EXIT_Y && loaded.dungeon.killed == 0u32
     assert loaded.hero_hp == 11u32 && loaded.hero_xp == 2u32 && loaded.trip_xp == 5u32
@@ -2044,7 +2274,7 @@ test "a save round trips in town and in the dungeon, and a bad one is refused" {
     // word 5 = 1 wakes in town
     words[5] = 1u32
     let in_town = Model {}
-    assert read_save(mut in_town, words[0u64..50u64])
+    assert read_save(mut in_town, words[0u64..53u64])
     assert in_town.in_town && in_town.magic_stones == 7u32 && in_town.trip_stones == 0u32
     assert in_town.hero_xp == 7u32 && in_town.trip_xp == 0u32 && in_town.best_floor == 4u32
     // a save from before magic stones still loads, with none
@@ -2060,11 +2290,11 @@ test "a save round trips in town and in the dungeon, and a bad one is refused" {
     // floor > 10 or best_floor > 10 is refused
     words[6] = 11u32
     let fresh = Model {}
-    assert !read_save(mut fresh, words[0u64..50u64])
+    assert !read_save(mut fresh, words[0u64..53u64])
     assert fresh.hero_xp == 0u32
     words[6] = 3u32
     words[43] = 11u32
-    assert !read_save(mut fresh, words[0u64..50u64])
+    assert !read_save(mut fresh, words[0u64..53u64])
 }
 
 // the keys of the skills that make sense now, with the nearest monster this far away and this far beside the way he looks
@@ -3104,6 +3334,86 @@ priv fn look_preview(s: Model, mut v: ui.View<Msg>, height: f32, is_wide: bool) 
     }
 }
 
+// the pictures of badges.jpg, drawn by web/icons.js
+priv const BADGE_SLOTS: u32 = 400u32
+priv const CARD_WIDTH: f32 = 548.0
+priv const CARD_PICTURE: f32 = 220.0
+
+// the names of the skills he uses at this rank
+priv fn helper_skills(offer: Offer) -> str {
+    let skills = SKILLS[offer.look.to_u64()]
+    let slot = main_slot(offer.look)
+    if !RANKS[offer.rank.to_u64()].has_second || !helps_now(skills[1u64 - slot], 0.0) { return "Uses ${skills[slot].name}" }
+    "Uses ${skills[slot].name} and ${skills[1u64 - slot].name}"
+}
+
+// who stands on this plate: his picture, what he does, what he costs, and Hire or Send away
+priv fn helper_card(s: Model, mut v: ui.View<Msg>, inset_style: ui.StyleId, panel_style: ui.StyleId, rivet_style: ui.StyleId) {
+    let plate = plate_of(s.counter)
+    let offer = my_offers(s)[plate]
+    let rank = RANKS[offer.rank.to_u64()]
+    let look = LOOKS[offer.look.to_u64()]
+    let is_mine = is_hired(s, plate)
+    let is_poor = !is_mine && s.gold < rank.price
+    let title_style = shop_text(mut v, col_gold(), 20.0, ui.FACE_BOLD, ui.TextAlign.Left)
+    let gold_style = shop_text(mut v, col_gold(), 15.0, ui.FACE_MONO, ui.TextAlign.Right)
+    let role_style = shop_text(mut v, col_text(), 16.0, ui.FACE_BOLD, ui.TextAlign.Left)
+    let rank_style = shop_text(mut v, col_gold_light(), 13.0, ui.FACE_MONO, ui.TextAlign.Left)
+    let words_style = shop_text(mut v, col_text(), 12.0, ui.FACE_MONO, ui.TextAlign.Left)
+    let muted_style = shop_text(mut v, col_muted(), 12.0, ui.FACE_MONO, ui.TextAlign.Left)
+    let price_style = shop_text(mut v, if is_mine { col_hp() } else if is_poor { ui.Color.from_rgb(0xe86b5eu32, 1.0) } else { col_gold() }, 16.0, ui.FACE_MONO, ui.TextAlign.Left)
+    let keys_style = shop_text(mut v, col_muted(), 11.0, ui.FACE_MONO, ui.TextAlign.Center)
+    let divider_style = v.style(ui.Style { bg: .Some(col_stone_line()) })
+    let picture_style = v.style(ui.Style { bg: .Some(col_inset()), border: .Some(if is_mine { col_hp_border() } else { col_copper() }), border_w: 2.0, corners: ui.CornerShape.Sharp })
+    let is_on = is_chosen(s, CHOOSE_HIRE)
+    let is_closing = is_chosen(s, CHOOSE_CLOSE)
+    let hire_frame = choice_style(mut v, is_on, ui.Color.from_rgb(0x1a2727u32, 0.0), ui.Insets.all(2.0))
+    let close_frame = choice_style(mut v, is_closing, ui.Color.from_rgb(0x1a2727u32, 0.0), ui.Insets.all(2.0))
+    v.row("card_wrap", ui.Box { w: .Fill, justify: ui.Justify.Center }, |mut v| {
+        v.stack("card_frame", ui.Box { w: .Fixed { pt: CARD_WIDTH }, h: .Hug }, |mut v| {
+            v.col("card_inset", ui.Box { style: inset_style, w: .Fill }, |mut v| {
+                v.col("card", ui.Box { style: panel_style, w: .Fill, gap: 12.0 }, |mut v| {
+                    v.row("card_header", ui.Box { w: .Fill, align: ui.Align.Center, gap: 12.0 }, |mut v| {
+                        v.text_box("card_name", look.name, .Fill, .Fixed { pt: 28.0 }, title_style)
+                        v.text_box("card_gold", "${s.gold} gold", .Fixed { pt: 132.0 }, .Fixed { pt: 22.0 }, gold_style)
+                    })
+                    v.rect("card_div", ui.Box { style: divider_style, w: .Fill, h: .Fixed { pt: 2.0 } })
+                    v.row("card_body", ui.Box { w: .Fill, gap: 18.0 }, |mut v| {
+                        v.col("card_picture", ui.Box { style: picture_style, w: .Fixed { pt: CARD_PICTURE * LOOK_SHAPE }, h: .Fixed { pt: CARD_PICTURE } }, |mut v| {
+                            v.surface("look", BIG_LOOK_SLOTS + offer.look, .Fixed { pt: CARD_PICTURE * LOOK_SHAPE - 4.0 }, .Fixed { pt: CARD_PICTURE - 4.0 })
+                        })
+                        v.col("card_about", ui.Box { w: .Fill, h: .Fixed { pt: CARD_PICTURE }, gap: 8.0 }, |mut v| {
+                            v.row("card_role", ui.Box { w: .Fill, gap: 10.0, align: ui.Align.Center }, |mut v| {
+                                v.surface("badge", BADGE_SLOTS + ROLE_BADGES[look.role.to_u64()], .Fixed { pt: 48.0 }, .Fixed { pt: 48.0 })
+                                v.text_box("role", ROLE_NAMES[look.role.to_u64()], .Fill, .Fixed { pt: 22.0 }, role_style)
+                            })
+                            v.text_box("rank", "Rank ${rank.name} · works at level ${work_level(s, offer.rank)} for you", .Fill, .Fixed { pt: 18.0 }, rank_style)
+                            v.text_box("words", ROLE_WORDS[look.role.to_u64()], .Fill, .Fixed { pt: 17.0 }, words_style)
+                            v.text_box("skills", helper_skills(offer), .Fill, .Fixed { pt: 17.0 }, words_style)
+                            v.text_box("share", "Takes ${HELPER_SHARE}% of the trip's XP", .Fill, .Fixed { pt: 17.0 }, muted_style)
+                            v.text_box("price", if is_mine { "Hired · paid ${rank.price} gold" } else if is_poor { "${rank.price} gold · ${rank.price - s.gold} short" } else { "${rank.price} gold for one hunt" }, .Fill, .Fixed { pt: 22.0 }, price_style)
+                            v.text_box("back", if is_mine { "Gold back only before the gate" } else { "" }, .Fill, .Fixed { pt: 17.0 }, muted_style)
+                        })
+                    })
+                    v.row("card_buttons", ui.Box { w: .Fill, gap: 12.0, justify: ui.Justify.Center }, |mut v| {
+                        v.col("hire_frame", ui.Box { style: hire_frame, w: .Fixed { pt: 238.0 } }, |mut v| {
+                            pixel_button(mut v, "hire_btn", if is_mine { "Send away (+${rank.price}g)" } else if is_poor { "Not enough gold" } else { "Hire (${rank.price}g)" }, 230.0, !is_poor && (is_on || s.is_touch), Msg.Hire)
+                        })
+                        v.col("close_frame", ui.Box { style: close_frame, w: .Fixed { pt: 128.0 } }, |mut v| {
+                            pixel_button(mut v, "close_card_btn", "Close", 120.0, is_closing, Msg.CloseGuild)
+                        })
+                    })
+                    if !s.is_touch { v.text_box("keys", "Arrows or A and D choose · X presses · Esc closes", .Fill, .Fixed { pt: 15.0 }, keys_style) }
+                })
+            })
+            v.col("card_rivets", ui.Box { w: .Fill, h: .Fill, justify: ui.Justify.SpaceBetween }, |mut v| {
+                rivet_row(mut v, "rivets_top", rivet_style)
+                rivet_row(mut v, "rivets_bottom", rivet_style)
+            })
+        })
+    })
+}
+
 priv fn volumes(s: Model, mut v: ui.View<Msg>, width: f32) {
     volume_row(mut v, "sound_row", "Sound", s.sound, s.is_muted, width, Msg.SetSound { percent: less(s.sound, VOLUME_STEP) }, Msg.SetSound { percent: s.sound + VOLUME_STEP })
     volume_row(mut v, "music_row", "Music", s.music, s.is_muted, width, Msg.SetMusic { percent: less(s.music, VOLUME_STEP) }, Msg.SetMusic { percent: s.music + VOLUME_STEP })
@@ -3463,6 +3773,8 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
                 settings_panel(s, mut v, panel_inset_style, panel_style, rivet_style)
             } else if s.show_stats {
                 hero_sheet(s, mut v, panel_inset_style, panel_style, rivet_style)
+            } else if s.is_at_guild && is_plate(s.counter) {
+                helper_card(s, mut v, panel_inset_style, panel_style, rivet_style)
             } else if s.is_at_guild {
                 shop_panel(s, mut v, panel_inset_style, panel_style, rivet_style)
             }
@@ -3718,19 +4030,19 @@ test "death and a reload keep gold, gear, potions and best floor" {
     take_hit(mut s, 999u32)
     for _ in 0u32..19u32 { tick(mut s, 0, 0, 0u32, 50u32) }
     assert s.in_town && s.stones_value == 0u32 && s.trip_stones_value == 0u32 && s.best_floor == 4u32
-    let words: [u32; 50] = [0u32; 50]
-    assert write_save(s, mut words[0u64..50u64]) == 50u32
+    let words: [u32; 53] = [0u32; 53]
+    assert write_save(s, mut words[0u64..53u64]) == 53u32
     let loaded = Model {}
-    assert read_save(mut loaded, words[0u64..50u64])
+    assert read_save(mut loaded, words[0u64..53u64])
     assert loaded.gold == 115u32 && loaded.hero_attack == 12u32 && loaded.hero_hp == 40u32 && loaded.items[POTION] == 1u32 && loaded.best_floor == 4u32
     // an edited save cannot carry more than allowed
     words[18] = 99u32
-    assert read_save(mut loaded, words[0u64..50u64]) && loaded.items[POTION] == 5u32
+    assert read_save(mut loaded, words[0u64..53u64]) && loaded.items[POTION] == 5u32
 }
 
 // an 18 word base: level 3 with 77 gold
-priv fn old_words() -> [u32; 50] {
-    let words: [u32; 50] = [0u32; 50]
+priv fn old_words() -> [u32; 53] {
+    let words: [u32; 53] = [0u32; 53]
     words[0] = 1u32
     words[1] = 3u32
     words[2] = 28u32
@@ -3757,10 +4069,10 @@ test "saves from before the special items and 10 floors keep their gear, gold an
     assert s.stat_points == 1u32 && s.spent_hp == 2u32 && s.spent_attack == 3u32 && s.hero_attack == 18u32 && s.hero_max_hp == 45u32
     for i in 12u64..ITEM_COUNT { assert s.items[i] == 0u32 }
     // written again in the new length, nothing moves
-    let again: [u32; 50] = [0u32; 50]
-    assert write_save(s, mut again[0u64..50u64]) == 50u32
+    let again: [u32; 53] = [0u32; 53]
+    assert write_save(s, mut again[0u64..53u64]) == 53u32
     let loaded = Model {}
-    assert read_save(mut loaded, again[0u64..50u64])
+    assert read_save(mut loaded, again[0u64..53u64])
     assert loaded.gold == 77u32 && loaded.stat_points == 1u32 && loaded.hero_attack == 18u32 && loaded.items[11] == 1u32 && loaded.items[BOMB] == 0u32
     // old 43-word saves migrate best_floor and reset boss_beaten (boss moved to floor 10)
     let old43 = old_words()
@@ -3775,9 +4087,9 @@ test "saves from before the special items and 10 floors keep their gear, gold an
     assert read_save(mut migrated_boss, old43[0u64..43u64])
     assert migrated_boss.best_floor == 5u32 && !migrated_boss.boss_beaten
     // every length that loaded before plus 49, and no other
-    for len in 1u64..=50u64 {
+    for len in 1u64..=53u64 {
         let any = Model {}
-        let is_known = len == 13u64 || len == 15u64 || len >= 18u64 && len <= 35u64 || len == 43u64 || len == 44u64 || len == 50u64
+        let is_known = len == 13u64 || len == 15u64 || len >= 18u64 && len <= 35u64 || len == 43u64 || len == 44u64 || len == 50u64 || len == 53u64
         assert read_save(mut any, words[0u64..len]) == is_known
         if len >= 21u64 && is_known { assert any.gold == 77u32 && any.items[2] == 1u32 }
     }
@@ -3790,11 +4102,11 @@ test "the new items are saved, and what is not sold cannot be bought or owned" {
     assert s.items[BLUE_POTION] == 3u32 && s.items[LANTERN] == 1u32 && s.items[SCROLL] == 2u32
     assert s.items[14] == 0u32 && s.items[CRYSTAL] == 0u32 && s.gold == 1000u32 - 50u32 - 60u32 - 150u32 - 30u32 - 60u32 - 30u32
     s.stat_points = 0u32
-    let words: [u32; 50] = [0u32; 50]
-    assert write_save(s, mut words[0u64..50u64]) == 50u32
+    let words: [u32; 53] = [0u32; 53]
+    assert write_save(s, mut words[0u64..53u64]) == 53u32
     words[32] = 1u32
     let loaded = Model {}
-    assert read_save(mut loaded, words[0u64..50u64])
+    assert read_save(mut loaded, words[0u64..53u64])
     for i in 0u64..ITEM_COUNT { assert loaded.items[i] == s.items[i] }
 }
 
@@ -4068,10 +4380,10 @@ test "fangs and the fang blade are saved, and a 44 word save loads unchanged wit
     let s = Model { hero_hp: 11u32, trip_xp: 5u32, gold: 7u32, best_floor: 10u32, boss_beaten: true, floor: 3u32, in_town: false, fangs: 2u32, fangs_value: 140u32, trip_fangs: 1u32, trip_fangs_value: 80u32 }
     s.items[FANG_BLADE] = 1u32
     s.items[POTION] = 3u32
-    let words: [u32; 50] = [0u32; 50]
-    assert write_save(s, mut words[0u64..50u64]) == 50u32
+    let words: [u32; 53] = [0u32; 53]
+    assert write_save(s, mut words[0u64..53u64]) == 53u32
     let loaded = Model {}
-    assert read_save(mut loaded, words[0u64..50u64])
+    assert read_save(mut loaded, words[0u64..53u64])
     assert loaded.fangs == 2u32 && loaded.fangs_value == 140u32 && loaded.trip_fangs == 1u32 && loaded.trip_fangs_value == 80u32
     assert loaded.items[FANG_BLADE] == 1u32 && loaded.hero_attack == 19u32
     // the first 44 words are the save of before
@@ -4079,12 +4391,12 @@ test "fangs and the fang blade are saved, and a 44 word save loads unchanged wit
     assert read_save(mut old, words[0u64..44u64])
     assert old.fangs == 0u32 && old.trip_fangs == 0u32 && old.fangs_value == 0u32 && old.items[FANG_BLADE] == 0u32 && old.hero_attack == 5u32
     assert old.gold == 7u32 && old.items[POTION] == 3u32 && old.best_floor == 10u32 && old.boss_beaten && old.floor == 3u32 && old.trip_xp == 5u32 && !old.in_town
-    let again: [u32; 50] = [0u32; 50]
-    assert write_save(old, mut again[0u64..50u64]) == 50u32
+    let again: [u32; 53] = [0u32; 53]
+    assert write_save(old, mut again[0u64..53u64]) == 53u32
     for i in 0u64..44u64 { assert again[i] == words[i] }
     // a falling hero is saved without the fang of this trip
     take_hit(mut s, 999u32)
-    assert write_save(s, mut words[0u64..50u64]) == 50u32 && read_save(mut loaded, words[0u64..50u64])
+    assert write_save(s, mut words[0u64..53u64]) == 53u32 && read_save(mut loaded, words[0u64..53u64])
     assert loaded.in_town && loaded.fangs == 2u32 && loaded.fangs_value == 140u32
 }
 
@@ -4546,8 +4858,8 @@ test "another hero or a reload does not end a wait" {
     assert read_settings(mut s, account[0u64..6u64]) && skill_of(s, 0u64).name == "Ember Sweep" && s.dungeon.fighters[ME].skill_ms[0] == left
     tick(mut s, 0, 0, HOLDS_SKILL, 16u32)
     assert s.dungeon.fighters[ME].skill_ms[0] == left - 16u32
-    let words: [u32; 50] = [0u32; 50]
-    assert write_save(s, mut words[0u64..50u64]) == 50u32 && read_save(mut s, words[0u64..50u64])
+    let words: [u32; 53] = [0u32; 53]
+    assert write_save(s, mut words[0u64..53u64]) == 53u32 && read_save(mut s, words[0u64..53u64])
     // the page starts with the default hero, the account answers a moment later
     s.look = 0u32
     s.has_account = false
@@ -4597,8 +4909,8 @@ test "a helper without a role comes along to the next floor, and changes nothing
     let s = as_hero(1u32, 5u32)
     s.best_floor = 9u32
     assert add_helper(mut s, 2u32) && s.dungeon.fighters[1].is_helper && s.dungeon.fighters[1].look == 2u32
-    let words: [u32; 50] = [0u32; 50]
-    let other_words: [u32; 50] = [0u32; 50]
+    let words: [u32; 53] = [0u32; 53]
+    let other_words: [u32; 53] = [0u32; 53]
     let hurt = false
     for floor in 1u32..5u32 {
         // one monster is about to hit
@@ -4614,8 +4926,8 @@ test "a helper without a role comes along to the next floor, and changes nothing
             tick(mut s, dx, dy, held, 33u32)
             if s.hero_hp < s.hero_max_hp { hurt = true }
             assert distance(alone.dungeon.fighters[ME].hero, s.dungeon.fighters[ME].hero) == 0.0
-            assert write_save(alone, mut other_words[0u64..50u64]) == 50u32 && write_save(s, mut words[0u64..50u64]) == 50u32
-            for w in 0u64..50u64 { assert words[w] == other_words[w] }
+            assert write_save(alone, mut other_words[0u64..53u64]) == 53u32 && write_save(s, mut words[0u64..53u64]) == 53u32
+            for w in 0u64..53u64 { assert words[w] == other_words[w] }
             // enough hp to stay in the fight
             if s.hero_hp < 10u32 { s.hero_hp = s.hero_max_hp; alone.hero_hp = alone.hero_max_hp }
         }
@@ -5262,6 +5574,7 @@ pub fn on(mut s: Model, move change: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Ms
         Msg.OpenGuild => enter_guild(mut s)
         Msg.LeaveGuild => leave_guild(mut s)
         Msg.CloseGuild => { s.is_at_guild = false }
+        Msg.Hire => hire(mut s)
         Msg.ToggleStats => toggle_stats(mut s)
         Msg.ToggleSettings => toggle_settings(mut s)
         Msg.PickLook { look } => pick_look(mut s, look)
@@ -5320,10 +5633,10 @@ priv fn in_guild() -> Model {
     s
 }
 
-priv fn save_of(s: Model) -> [u32; 50] {
-    let words = [0u32; 50]
+priv fn save_of(s: Model) -> [u32; 53] {
+    let words = [0u32; 53]
     let len = words.len()
-    assert write_save(s, mut words[0u64..len]) == 50u32
+    assert write_save(s, mut words[0u64..len]) == 53u32
     words
 }
 
@@ -5402,10 +5715,9 @@ test "the lists open only at their counters, the reception sells and has nothing
                 let place = place_near(s.guild_hero)
                 assert (scene_state(s) == 2.0) == (place != NO_PLACE)
                 tick(mut s, 0, 0, TAPS_USE, 16u32)
-                assert s.is_at_guild == (place == RECEPTION || place == SHOP_CORNER)
+                assert s.is_at_guild == (place != NO_PLACE && place != NOTICE_BOARD)
                 assert !s.is_at_guild || s.counter == place
                 if place == NOTICE_BOARD { assert s.message == "No quests yet" }
-                if place == RUG { assert s.message == "Helpers for hire will stand here soon" }
                 assert s.is_in_guild && s.gold == 70u32 && s.magic_stones == 3u32
             }
             x += 48.0
@@ -5464,8 +5776,14 @@ test "the Guild is a closed room, and all of its floor and every place can be wa
         assert seen[i] == feet_fit(room, x, y)
     }
     for i in 0u64..PLACE_COUNT { assert feet_fit(room, PLACES[i].x, PLACES[i].y) && place_near(Walker { x: PLACES[i].x, y: PLACES[i].y }) == PLACES[i].kind }
-    // the three plates for 015
-    for x in [1355.0f32, 1525.0, 1695.0] { assert feet_fit(room, x, 733.0) && place_near(Walker { x, y: 733.0 }) == RUG }
+    // somebody stands on each plate: nobody walks through him, he can be used from all around, and there is a way between two
+    for plate in 0u64..PLATE_COUNT {
+        let x = PLATE_X[plate]
+        assert !feet_fit(room, x, PLATE_Y) && !feet_fit(room, x - 20.0, PLATE_Y) && !feet_fit(room, x + 20.0, PLATE_Y)
+        for at in [Walker { x, y: 775.0 }, Walker { x, y: 700.0 }, Walker { x: x - 60.0, y: PLATE_Y }, Walker { x: x + 60.0, y: PLATE_Y }] {
+            assert feet_fit(room, at.x, at.y) && place_near(at) == FIRST_PLATE + plate.to_u32()
+        }
+    }
     assert feet_fit(room, GUILD_FIRE_X, GUILD_FIRE_Y)
     // never behind the reception, where Mumble is, nor behind the shop counter, nor outside
     assert !feet_fit(room, 1008.0, 400.0) && !feet_fit(room, 350.0, 500.0) && !feet_fit(room, 1008.0, 1290.0) && !feet_fit(room, 40.0, 40.0)
@@ -5529,9 +5847,8 @@ test "a tap walks to every place from everywhere, and opens it there" {
                 while s.goal_ms > 0u32 { tick(mut s, 0, 0, IS_TOUCH, 33u32); ticks += 1u32 }
                 assert ticks < 440u32
                 assert place_near(s.guild_hero) == PLACES[i].kind
-                assert s.is_at_guild == (i < 2u64) && (i >= 2u64 || s.counter == PLACES[i].kind)
+                assert s.is_at_guild == (i != 2u64) && (i == 2u64 || s.counter == PLACES[i].kind)
                 if i == 2u64 { assert s.message == "No quests yet" }
-                if i == 3u64 { assert s.message == "Helpers for hire will stand here soon" }
             }
             x += 122.0
         }
@@ -5549,7 +5866,7 @@ test "a tap on any floor gets him there from any other, and never out of the doo
         // the door is the way out, and a tap on a counter or the board is not a tap on the floor
         if !feet_fit(guild_room(), x, y) || y > GUILD_IN_Y - 60.0 && x > 830.0 && x < 1190.0 { continue }
         let is_picture = false
-        for i in 0u64..3u64 { if is_inside(PLACES[i].picture, x, y) { is_picture = true } }
+        for i in 0u64..PLACE_COUNT { if is_inside(PLACES[i].picture, x, y) { is_picture = true } }
         if is_picture { continue }
         walks += 1u32
         assert walk_to(mut s, x, y)
@@ -5645,4 +5962,326 @@ test "the Guild counts as town: rest at its fire, no items used, a reload wakes 
     enter_guild(mut s)
     enter_dungeon(mut s)
     assert !s.in_town && !s.is_in_guild && s.floor == 1u32
+}
+
+test "10000 offers: each rank as often as the table says, never me, never the same one twice, always a shield or healer" {
+    let counts = [0u32; 7]
+    let total = 0u32
+    for r in RANKS { total += r.chance }
+    assert total == 100u32
+    let looks_seen = [0u32; 18]
+    let s = Model {}
+    for _ in 0u32..3334u32 {
+        make_offers(mut s)
+        assert s.offers >= 1u32 && s.offers <= MOST_OFFER_NUMBER
+        let plain = offers_of(s.offers, 2u32)
+        for plate in 0u64..PLATE_COUNT {
+            counts[plain[plate].rank.to_u64()] += 1u32
+            looks_seen[plain[plate].look.to_u64()] += 1u32
+        }
+        for look in 0u32..LOOK_COUNT {
+            let offers = offers_of(s.offers, look)
+            let is_safe = false
+            for plate in 0u64..PLATE_COUNT {
+                let o = offers[plate]
+                // the rank and so the price is the same for every hero, and nobody but me is replaced
+                assert o.rank == plain[plate].rank && o.look != look && LOOKS[o.look.to_u64()].role != NO_ROLE
+                assert o.look == plain[plate].look || plain[plate].look == look
+                if can_protect(o.look) { is_safe = true }
+            }
+            assert is_safe && offers[0].look != offers[1].look && offers[0].look != offers[2].look && offers[1].look != offers[2].look
+        }
+        s.fights_won += NEW_OFFERS_AFTER
+    }
+    // within 1 point of 100
+    for i in 0u64..7u64 {
+        let wanted = RANKS[i].chance * 100u32
+        assert counts[i] + 100u32 >= wanted && counts[i] <= wanted + 100u32
+    }
+    for look in 0u64..18u64 { assert (looks_seen[look] > 300u32) == (LOOKS[look].role != NO_ROLE) }
+}
+
+priv fn reload(mut s: Model) {
+    let words = save_of(s)
+    let loaded = Model { look: s.look }
+    assert read_save(mut loaded, words[0u64..53u64])
+    s = move loaded
+}
+
+test "50 reloads in town show the same offers, and 3 kills do not change them but 4 do" {
+    let s = Model { gold: 100u32, fights_won: 7u32 }
+    assert s.offers == 0u32
+    enter_guild(mut s)
+    let number = s.offers
+    let offers = my_offers(s)
+    assert number > 0u32 && s.offers_at == 7u32
+    for _ in 0u32..50u32 {
+        reload(mut s)
+        enter_guild(mut s)
+        assert s.offers == number && my_offers(s) == offers
+        leave_guild(mut s)
+    }
+    for kills in 8u32..=10u32 {
+        s.fights_won = kills
+        reload(mut s)
+        enter_guild(mut s)
+        assert s.offers == number
+        leave_guild(mut s)
+    }
+    s.fights_won = 11u32
+    // who is hired does not go because of new ones
+    s.hired = 1u32
+    enter_guild(mut s)
+    assert s.offers == number
+    leave_guild(mut s)
+    s.hired = 0u32
+    enter_guild(mut s)
+    assert s.offers != number && s.offers_at == 11u32
+}
+
+// in the Guild with his card open
+priv fn open_card(mut s: Model, plate: u64) {
+    if !s.is_in_guild { enter_guild(mut s) }
+    s.is_at_guild = false
+    let place = PLACES[plate + (FIRST_PLATE - 1u32).to_u64()]
+    s.guild_hero = Walker { x: place.x, y: place.y }
+    tick(mut s, 0, 0, TAPS_USE, 16u32)
+    assert s.is_at_guild && plate_of(s.counter) == plate
+}
+
+priv fn price_on(s: Model, plate: u64) -> u32 { RANKS[my_offers(s)[plate].rank.to_u64()].price }
+
+// everybody on the rug is hired, and I walk through the gate
+priv fn on_a_hunt() -> Model {
+    let s = Model { gold: 5000u32, hero_level: 3u32 }
+    set_stats(mut s)
+    s.hero_hp = s.hero_max_hp
+    for plate in 0u64..PLATE_COUNT { open_card(mut s, plate); hire(mut s) }
+    assert s.hired == 7u32
+    leave_guild(mut s)
+    enter_dungeon(mut s)
+    assert s.dungeon.fighters.len() == 4u64
+    s
+}
+
+test "hiring takes the gold at once, sending away gives all of it back, and gold never goes below 0" {
+    let s = Model { gold: 1000u32 }
+    for plate in 0u64..PLATE_COUNT {
+        open_card(mut s, plate)
+        let price = price_on(s, plate)
+        let before = s.gold
+        // one gold short: the button does nothing, however it is pressed
+        s.gold = price - 1u32
+        assert first_choice(s) == CHOOSE_CLOSE
+        s.choice = CHOOSE_HIRE
+        tick(mut s, 0, 0, TAPS_USE, 16u32)
+        assert s.gold == price - 1u32 && !is_hired(s, plate) && s.is_at_guild
+        // exactly enough
+        s.gold = price
+        assert first_choice(s) == CHOOSE_HIRE
+        s.choice = CHOOSE_HIRE
+        tick(mut s, 0, 0, TAPS_USE, 16u32)
+        assert s.gold == 0u32 && s.hired == plate_bit(plate) && s.choice == CHOOSE_CLOSE
+        // a reload keeps who is hired, and the refund
+        reload(mut s)
+        assert s.hired == plate_bit(plate) && s.gold == 0u32 && s.dungeon.fighters.len() == 1u64
+        open_card(mut s, plate)
+        assert s.choice == CHOOSE_CLOSE
+        // another hero does not change what he cost
+        for look in 0u32..LOOK_COUNT { s.look = look; assert price_on(s, plate) == price }
+        s.look = 0u32
+        // the arrow goes to the button and back
+        tick(mut s, -1, 0, 0u32, 16u32)
+        assert s.choice == CHOOSE_HIRE
+        tick(mut s, 1, 0, 0u32, 16u32)
+        assert s.choice == CHOOSE_CLOSE
+        tick(mut s, 0, 0, 0u32, 16u32)
+        let cmds: ui.Cmds<Msg> = ui.Cmds.new()
+        let _ = on(mut s, Msg.Hire, move cmds)
+        assert s.gold == price && s.hired == 0u32
+        s.gold = before
+    }
+    // the button does nothing without a card
+    tick(mut s, 0, 0, TAPS_ESCAPE, 16u32)
+    hire(mut s)
+    assert s.gold == 1000u32 && s.hired == 0u32
+    open_list(mut s, SHOP_CORNER, 0, 0)
+    hire(mut s)
+    assert s.hired == 0u32
+}
+
+test "after the gate the gold is gone, they come along at my level + 2, and nobody can be sent away" {
+    let s = on_a_hunt()
+    let offers = my_offers(s)
+    let paid = 0u32
+    for plate in 0u64..PLATE_COUNT {
+        paid += price_on(s, plate)
+        let a = s.dungeon.fighters[plate + 1u64]
+        let level = RANKS[offers[plate].rank.to_u64()].level
+        let works_at = if level > 5u32 { 5u32 } else { level }
+        assert a.look == offers[plate].look && a.hired == plate + 1u64 && a.is_helper && a.hp == a.max_hp
+        assert a.speed == 3u32 + works_at && a.has_second == RANKS[offers[plate].rank.to_u64()].has_second
+    }
+    assert s.gold == 5000u32 - paid
+    hire(mut s)
+    s.is_at_guild = true
+    s.counter = FIRST_PLATE
+    hire(mut s)
+    assert s.gold == 5000u32 - paid && s.hired == 7u32
+    // all ranks: at most 2 above me
+    for level in 0u32..12u32 {
+        s.hero_level = level
+        for rank in 0u32..7u32 { assert work_level(s, rank) <= level + 2u32 && work_level(s, rank) <= RANKS[rank.to_u64()].level }
+    }
+    assert work_level(s, 6u32) == 10u32
+}
+
+test "home, a scroll or death ends the hunt: they are gone, and take 10 percent each only when I get home" {
+    for how in 0u32..3u32 {
+        let s = on_a_hunt()
+        let gold = s.gold
+        s.trip_xp = 87u32
+        s.trip_stones = 4u32
+        s.trip_stones_value = 9u32
+        s.trip_fangs = 1u32
+        s.trip_fangs_value = 20u32
+        let xp = s.hero_xp
+        // one who lies there gets his share too
+        s.dungeon.fighters[2].hp = 0u32
+        if how == 0u32 { go_town(mut s) }
+        if how == 1u32 {
+            s.items[SCROLL] = 1u32
+            tick(mut s, 0, 0, TAPS_SCROLL, 16u32)
+        }
+        if how == 2u32 {
+            take_hit(mut s, 9999u32)
+            // dead is dead: no way to load them back to town and get the gold
+            assert save_of(s)[52] == 0u32 && save_of(s)[5] == 1u32
+            let loaded = s.gold
+            reload(mut s)
+            assert s.in_town && s.hired == 0u32 && s.gold == loaded
+            s = on_a_hunt()
+            s.trip_xp = 87u32
+            take_hit(mut s, 9999u32)
+            for _ in 0u32..60u32 { tick(mut s, 0, 0, 0u32, 16u32) }
+        }
+        assert s.in_town && s.hired == 0u32 && s.dungeon.fighters.len() == 1u64 && s.gold == gold
+        if how < 2u32 {
+            // 26 of 87
+            assert s.hero_xp == xp + 61u32 && s.note == "Your helpers took 26 XP"
+            assert s.magic_stones == 4u32 && s.stones_value == 9u32 && s.fangs == 1u32 && s.fangs_value == 20u32
+        } else {
+            assert s.hero_xp == xp
+        }
+        // once: a reload takes nothing more, and the next trip is alone
+        let after = s.hero_xp
+        reload(mut s)
+        assert s.hero_xp == after && s.hired == 0u32
+        enter_dungeon(mut s)
+        assert s.dungeon.fighters.len() == 1u64
+        s.trip_xp = 50u32
+        go_town(mut s)
+        assert s.hero_xp == after + 50u32
+    }
+}
+
+test "a reload in the dungeon keeps them: who had fallen is still down, the others have half hp" {
+    let s = on_a_hunt()
+    s.trip_xp = 40u32
+    s.dungeon.fighters[2].hp = 0u32
+    let gold = s.gold
+    for _ in 0u32..3u32 {
+        let before = s.dungeon.fighters.clone()
+        reload(mut s)
+        assert !s.in_town && s.hired == 7u32 && s.gold == gold && s.trip_xp == 40u32 && s.dungeon.fighters.len() == 4u64
+        for i in 1u64..4u64 {
+            let a = s.dungeon.fighters[i]
+            assert a.look == before[i].look && a.max_hp == before[i].max_hp && a.has_second == before[i].has_second
+            assert a.hp == if i == 2u64 { 0u32 } else { part_of(a.max_hp, 50u32) }
+        }
+        tick(mut s, 0, 0, 0u32, 16u32)
+        assert is_down(s.dungeon.fighters[2])
+    }
+    // the next floor lets him stand up, and then the save says so too
+    s.best_floor = 1u32
+    go_deeper(mut s)
+    assert !is_down(s.dungeon.fighters[2]) && save_of(s)[52] == 7u32
+}
+
+test "my own hero never comes along, also when the account answers after a reload" {
+    let s = on_a_hunt()
+    let look = s.dungeon.fighters[2].look
+    s.dungeon.fighters[1].hp = 0u32
+    s.dungeon.fighters[2].hp = 1u32
+    let settings = [look, 0u32, 1u32, 60u32, 40u32, 0u32]
+    assert read_settings(mut s, settings[0u64..6u64])
+    let offers = my_offers(s)
+    for i in 1u64..4u64 { assert s.dungeon.fighters[i].look == offers[i - 1u64].look && s.dungeon.fighters[i].look != look && s.dungeon.fighters[i].hired == i }
+    assert s.dungeon.fighters[1].hp == 0u32 && s.dungeon.fighters[2].hp >= 1u32 && s.dungeon.fighters[2].hp <= 3u32
+    // the save does not know who I am: loaded as the explorer, then the account says it. the same three again
+    let words = save_of(s)
+    let loaded = Model {}
+    assert read_save(mut loaded, words[0u64..53u64]) && read_settings(mut loaded, settings[0u64..6u64])
+    for i in 1u64..4u64 { assert loaded.dungeon.fighters[i].look == s.dungeon.fighters[i].look && is_down(loaded.dungeon.fighters[i]) == (i == 1u64) }
+}
+
+test "a 50 word save loads without helpers, a 53 word one with them, and wrong bits are cleaned" {
+    let s = on_a_hunt()
+    s.fights_won = 20u32
+    let words = save_of(s)
+    let old = Model {}
+    assert read_save(mut old, words[0u64..50u64])
+    assert old.offers == 0u32 && old.hired == 0u32 && !old.in_town && old.dungeon.fighters.len() == 1u64 && old.gold == s.gold
+    let again = save_of(old)
+    for i in 0u64..50u64 { assert again[i] == words[i] }
+    // it gets its first offers in the Guild
+    go_town(mut old)
+    enter_guild(mut old)
+    assert old.offers > 0u32 && old.offers_at == 20u32
+    // [number, made at, bits] -> what is left of them
+    let tries = [
+        [5u32, 20u32, 8u32, 5u32, 20u32, 0u32],
+        [5u32, 20u32, 1000000u32, 5u32, 20u32, 0u32],
+        [5u32, 20u32, 17u32, 5u32, 20u32, 1u32],
+        [5u32, 20u32, 18u32, 5u32, 20u32, 18u32],
+        [0u32, 20u32, 63u32, 0u32, 0u32, 0u32],
+        [999984u32, 3u32, 7u32, 0u32, 0u32, 0u32],
+        [5u32, 21u32, 7u32, 5u32, 20u32, 7u32],
+    ]
+    for t in tries {
+        for i in 0u64..3u64 { words[50u64 + i] = t[i] }
+        for in_town in [0u32, 1u32] {
+            words[5] = in_town
+            let loaded = Model {}
+            assert read_save(mut loaded, words[0u64..53u64])
+            assert loaded.offers == t[3] && loaded.offers_at == t[4] && loaded.hired == t[5] & 7u32
+            // nobody lies in town
+            assert save_of(loaded)[52] == if in_town == 1u32 { t[5] & 7u32 } else { t[5] }
+        }
+    }
+    words[50] = 1000001u32
+    let refused = Model {}
+    assert !read_save(mut refused, words[0u64..53u64])
+}
+
+test "from rank C on a helper uses his RING, CHILL or RAGE too, below that never" {
+    // iron_delver RING, lantern_sage CHILL, spark_runner RAGE. moss_scout has a SHOT, which is not for a scout
+    for (look, has_one) in [(3u32, true), (4u32, true), (8u32, true), (1u32, false)] {
+        for has_second in [false, true] {
+            let s = with_helpers([look], 2u32)
+            s.dungeon.fighters[1].has_second = has_second
+            let other = 1u64 - main_slot(look)
+            s.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: ROOM_SPAWN_X + 60.0 }, state: FOE_REST })
+            s.dungeon.fighters[ME].lead_ms = LEAD_MS
+            let is_used = false
+            let is_angry = false
+            for _ in 0u32..60u32 {
+                refill(mut s)
+                tick(mut s, 0, 0, 0u32, 16u32)
+                if s.dungeon.fighters[1].skill_ms[other] > 0u32 { is_used = true }
+                if s.dungeon.fighters[1].rage == 30u32 { is_angry = true }
+            }
+            assert is_used == (has_second && has_one) && is_angry == (is_used && look == 8u32)
+        }
+    }
 }
