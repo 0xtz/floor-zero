@@ -1,0 +1,18 @@
+# only the party rooms, for Railway (railway.json). no site, no game page. all in one is the other Dockerfile
+FROM oven/bun:1.5-slim AS builder
+WORKDIR /app
+COPY site/package.json site/bun.lock ./site/
+RUN bun install --cwd site --frozen-lockfile --production
+COPY site ./site
+# the site is not there, server.ts only asks for it without ROOMS_ORIGINS
+RUN bun build site/server.ts --target bun --external '*/dist/server/server.js' --outfile rooms/server.js
+
+FROM oven/bun:1.5-slim
+WORKDIR /app/site
+ENV NODE_ENV=production
+COPY --from=builder /app/rooms/server.js ./server.js
+COPY game/web/surface.wasm /app/game/web/surface.wasm
+# server.ts wants this folder to be there
+RUN mkdir -p dist/client
+USER bun
+CMD ["bun", "server.js"]

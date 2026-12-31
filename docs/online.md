@@ -48,11 +48,10 @@ Make the secret once, and never put it in git: `openssl rand -hex 32`
 - `PORT` comes from Railway. No `BETTER_AUTH_...` is needed there
 
 **Railway, settings**
-- Builder: the `Dockerfile` in the root of the repo. No start command: the one in the image is right
+- `railway.json` sets the builder, 1 replica (never more: rooms live in the memory of one server), no sleeping, the healthcheck `/health` and 10 seconds to stop
+- `Dockerfile.rooms` has only the rooms server and `surface.wasm`: no site, no game page. Without `ROOMS_ORIGINS` it does not start.
+  The other `Dockerfile` is all in one, for `./run.sh online`
 - Region: Amsterdam (EU West), near the database in Frankfurt
-- Replicas: 1, never more. Rooms live in the memory of one server
-- Serverless (sleeping): off
-- Healthcheck path: `/health`. It does not ask the database
 - Networking: make a public domain. That is `ROOMS_URL`
 
 **Vercel, variables** (Production, next to the ones under Settings)
