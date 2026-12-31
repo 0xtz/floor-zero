@@ -105,6 +105,10 @@ special items, X and C keys).
   - Owner: `parent`
   - Update: Three helpers still wait on the rug, I take two of them. Waits for the user's test
   - Validation: Game without a helper equal in 800,000 steps, 160 Blood tests, 47 server tests. The card and the room page were not looked at in a browser
+- [~] Faster loading, asked by the user 2026-12-31
+  - Owner: `Antigravity / Gemini Helium, medium`
+  - Update: Merged, not online yet. Sprites are lossless WebP (`./run.sh art` makes them), the server also sends Brotli
+  - Validation: All 57 pictures pixel for pixel the same, 160 Blood tests, 49 server tests, home page and town seen in Chrome, checked by the parent
 - [x] `009-go-online` - The game has a real address, on Vercel, for one player
   - Owner: `parent`
   - Depends on: `007`, `008`
