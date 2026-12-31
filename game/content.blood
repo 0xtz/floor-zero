@@ -41,21 +41,21 @@ struct Look {
 
 const LOOK_COUNT: u32 = 18u32
 const LOOKS: [Look; 18] = [
-    Look { art: "explorer", name: "Explorer" },
+    Look { art: "explorer", name: "Explorer", role: HEALER },
     Look { art: "moss_scout", name: "Moss Scout", role: SCOUT },
     Look { art: "ember_blade", name: "Ember Blade" },
     Look { art: "iron_delver", name: "Iron Delver", role: SHIELD },
-    Look { art: "lantern_sage", name: "Lantern Sage" },
+    Look { art: "lantern_sage", name: "Lantern Sage", role: MAGE },
     Look { art: "rose_blade", name: "Rose Blade", role: SCOUT },
-    Look { art: "dawn_patron", name: "Linnet Vale" },
-    Look { art: "pack_scout", name: "Tuck Pebblewick" },
+    Look { art: "dawn_patron", name: "Linnet Vale", role: HEALER },
+    Look { art: "pack_scout", name: "Tuck Pebblewick", role: HEALER },
     Look { art: "spark_runner", name: "Kit Larkin", role: SCOUT },
     Look { art: "forge_smith", name: "Brann Emberforge" },
     Look { art: "dusk_blade", name: "Hana Kurogane" },
-    Look { art: "gold_fox", name: "Suzu Hanabi" },
+    Look { art: "gold_fox", name: "Suzu Hanabi", role: MAGE },
     Look { art: "wind_rapier", name: "Selene Aurelle", role: SCOUT },
     Look { art: "gold_captain", name: "Cael Brightspear" },
-    Look { art: "green_archmage", name: "Elowen Thistle" },
+    Look { art: "green_archmage", name: "Elowen Thistle", role: MAGE },
     Look { art: "axe_bulwark", name: "Dorn Stonebeard", role: SHIELD },
     Look { art: "twin_blades", name: "Vesh Ravenhart" },
     Look { art: "giant_sword", name: "Vey Ravenhart" },
@@ -179,10 +179,12 @@ const SKILLS: [[Skill; 2]; 18] = [
     ],
 ]
 
-// what a helper does in a fight. without a role he only follows, mage and healer come in step 014
+// what a helper does in a fight. without a role he only follows
 const NO_ROLE: u32 = 0u32
 const SHIELD: u32 = 1u32
 const SCOUT: u32 = 2u32
+const MAGE: u32 = 3u32
+const HEALER: u32 = 4u32
 
 // what is different from a hero of the helper's level without gear and stat points
 struct Role {
@@ -193,14 +195,16 @@ struct Role {
     defense: u32 = 0u32
     // times his walking speed, when he does not just walk beside a hero
     walk: f32 = 1.0
-    // the kind of the one skill he uses, every look with this role has it in SKILLS
+    // the kind of the one skill he uses, every look with this role has it in SKILLS (green_archmage uses CHILL)
     skill: u32 = GUARD
 }
 
-const ROLES: [Role; 3] = [
+const ROLES: [Role; 5] = [
     Role {},
     Role { hp: 200u32, attack: 50u32, defense: 4u32, skill: GUARD },
     Role { hp: 90u32, attack: 70u32, walk: 1.2, skill: DASH },
+    Role { hp: 70u32, attack: 90u32, skill: SHOT },
+    Role { hp: 80u32, attack: 40u32, skill: HEAL },
 ]
 
 // monsters, each written once. any dungeon may use any of them

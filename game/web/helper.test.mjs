@@ -24,7 +24,11 @@ const DASH_PX = 640 // a second
 const WALK_LOOKS = [1, 5, 8, 12] // moss_scout, rose_blade, spark_runner, wind_rapier: V is a dash
 // who comes along, places in LOOKS. every 10th walk ember_blade, who has no role: then the same game also runs without him
 const NO_ROLE = [2]
-const FIGHTERS = [[1], [3, 1], [15, 8, 12]] // moss_scout; iron_delver, moss_scout; axe_bulwark, spark_runner, wind_rapier
+// mixes all four roles with the same 1/2/3-helper balance as 013: shield (3, 15), scout (1, 8, 12), mage (4, 11, 14), healer (6, 7)
+const FIGHTERS = [[4], [6, 1], [3, 14, 8], [7], [15, 11], [3, 6, 12]]
+const PROP_OWNER_STEP = 100
+const PROP_SHOT = 5
+const PROP_HEAL = 8
 const DOES = { walk: 1, guard: 2, dash: 4, down: 8 }
 const LAST_FLOOR = 10
 const OUT_WORDS = 1024
@@ -152,6 +156,15 @@ function walk(module, seed, floor, seen) {
       blocked += (dx || dy) && next[0] === view[0] && next[1] === view[1] ? 1 : 0
     }
     seen['longest tick'] = Math.max(seen['longest tick'], next.length)
+    const props_at = HEADER + next[12] * FOE + next[19] * STONE
+    for (let p = 0; p < next[20]; p++) {
+      const raw = next[props_at + p * PROP]
+      if (raw >= PROP_OWNER_STEP) {
+        const kind = raw % PROP_OWNER_STEP
+        if (kind === PROP_SHOT) seen['helper shots']++
+        if (kind === PROP_HEAL) seen['helper heals']++
+      }
+    }
     for (const [i, he] of now.entries()) {
       const far = Math.hypot(he.x - next[0], he.y - next[1])
       const old = olds[i]
@@ -194,7 +207,7 @@ function walk(module, seed, floor, seen) {
 if (!isMainThread) {
   const module = new WebAssembly.Module(readFileSync(workerData.file))
   for (const { seed, floor } of workerData.jobs) {
-    const seen = { compared: 0, homes: 0, floors: 0, farthest: 0, dashes: 0, jumps: 0, hits: 0, corners: 0, crossed: 0, 'helper falls': 0, 'helper dashes': 0, 'helper guards': 0, 'longest tick': 0, appeared: 0, places: [] }
+    const seen = { compared: 0, homes: 0, floors: 0, farthest: 0, dashes: 0, jumps: 0, hits: 0, corners: 0, crossed: 0, 'helper falls': 0, 'helper dashes': 0, 'helper guards': 0, 'helper shots': 0, 'helper heals': 0, 'longest tick': 0, appeared: 0, places: [] }
     const needed = walk(module, seed, floor, seen)
     parentPort.postMessage({ floor, needed, seen })
   }
@@ -226,7 +239,7 @@ if (!isMainThread) {
   assert.equal(done, jobs.length)
   console.table(table)
   if (process.argv.includes('--where')) console.log(places.sort().join('\n'))
-  for (const name of ['compared', 'homes', 'floors', 'dashes', 'jumps', 'hits', 'corners', 'crossed', 'helper falls', 'helper dashes', 'helper guards']) {
+  for (const name of ['compared', 'homes', 'floors', 'dashes', 'jumps', 'hits', 'corners', 'crossed', 'helper falls', 'helper dashes', 'helper guards', 'helper shots', 'helper heals']) {
     assert(Object.values(table).some(row => row[name] > 0), `${name} never happened, so this run proves nothing about it`)
   }
   for (const [floor, row] of Object.entries(table)) {

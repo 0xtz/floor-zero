@@ -110,6 +110,7 @@ const HEADER = 25 // numbers in read_surface_tick before the first monster
 const PROPS = ['is_bomb', 'is_explosion', 'is_bolt', 'is_chest', 'is_chest is_open', 'is_shot', 'is_ring', 'is_chill', 'is_heal']
 const SHOT = 5
 const HEAL = 8
+const PROP_OWNER_STEP = 100
 const PROP_SIZE = 5
 const HELPER_SIZE = 8 // numbers of each helper, behind the props
 // what a helper does, a sum of these: see read_surface_tick
@@ -497,14 +498,28 @@ function draw_skills(person, now, x, y, height, guard_ms, rage_ms, dash) {
   trail.style.opacity = 1 - gone
 }
 
-// value is ms, a facing or the way of a shot, more its other half or how far it goes, see PROPS. style.css has the pictures
-function draw_prop(i, [kind, x, y, value, more]) {
+// raw_kind is kind + owner * PROP_OWNER_STEP (owner 0 = me, 1..3 = helper).
+// value is ms, a facing or the way of a shot; more is its other half, how far it goes, or who was healed. style.css has the pictures
+function draw_prop(i, [raw_kind, x, y, value, more]) {
+  const owner = Math.floor(raw_kind / PROP_OWNER_STEP)
+  const kind = raw_kind % PROP_OWNER_STEP
+  const is_helper = owner > 0
   const el = props[i] ??= make(world, '')
-  el.className = `map_prop ${PROPS[kind]}`
+  el.className = `map_prop ${PROPS[kind]}${is_helper ? ' is_helper' : ''}`
+  if (is_helper) {
+    const [color, light] = HERO_COLORS[helpers[owner - 1]?.name] ?? HERO_COLORS.explorer
+    el.style.setProperty('--hero', color)
+    el.style.setProperty('--hero_light', light)
+  } else {
+    el.style.removeProperty('--hero')
+    el.style.removeProperty('--hero_light')
+  }
   el.style.transform = `translate(${x}px, ${y}px)`
   el.style.zIndex = Math.round(y)
   const part = value / EXPLOSION_MS
-  el.style.opacity = kind === 1 ? 1 - part ** 3 : kind === 4 ? Math.min(1, 2 - 2 * value / CHEST_OPEN_MS) : 1
+  // a heal light has to be seen on who got it, the rest of a helper is half as bright as mine
+  const dim = !is_helper ? 1 : kind === HEAL ? 0.85 : 0.5
+  el.style.opacity = (kind === 1 ? 1 - part ** 3 : kind === 4 ? Math.min(1, 2 - 2 * value / CHEST_OPEN_MS) : 1) * dim
   // each blink is shorter than the last: 240 ms at first, 60 ms at the end
   if (kind === 0) el.classList.toggle('is_lit', reduced_motion.matches ? value < 450 : Math.floor(5 * Math.log(1 + value / 300)) % 2 === 0)
   if (kind === 1) el.style.setProperty('--grow', reduced_motion.matches ? 1 : Math.min(1, 0.4 + part * 1.8))
@@ -513,11 +528,12 @@ function draw_prop(i, [kind, x, y, value, more]) {
   if (kind <= SHOT) return
   const flash = value / FLASH_MS
   const is_still = reduced_motion.matches
-  el.style.opacity = 1 - flash ** 3
+  el.style.opacity = (1 - flash ** 3) * dim
   if (kind === HEAL) {
-    // it stays with him
-    el.style.transform = `translate(${Math.round(me.x)}px, ${Math.round(me.y) - (is_still ? 10 : flash * 30)}px)`
-    el.style.zIndex = Math.round(me.y) + 1
+    // it stays with whoever was healed (0 = me, 1..3 = helper)
+    const healed = more > 0 ? helpers[more - 1] ?? me : me
+    el.style.transform = `translate(${Math.round(healed.x)}px, ${Math.round(healed.y) - (is_still ? 10 : flash * 30)}px)${is_helper ? ' scale(0.7)' : ''}`
+    el.style.zIndex = Math.round(healed.y) + 1
     return
   }
   // these two lie on the floor, under everyone
@@ -613,12 +629,18 @@ function draw(now, state, wants_to_walk) {
   for (const el of stones.splice(stone_count)) el.remove()
 
   const props_at = stones_at + stone_count * 3
+  const helpers_at = props_at + prop_count * PROP_SIZE
+  const helper_count = (state.length - helpers_at) / HELPER_SIZE
+  // before props so draw_prop has each helper's colors and position
+  for (let i = 0; i < helper_count; i++) draw_helper(i, now, state.slice(helpers_at + i * HELPER_SIZE, helpers_at + (i + 1) * HELPER_SIZE))
+  for (const { root, face } of helpers.splice(helper_count)) { root.remove(); face.remove() }
+
   for (let i = 0; i < prop_count; i++) draw_prop(i, state.slice(props_at + i * PROP_SIZE, props_at + (i + 1) * PROP_SIZE))
   for (const el of props.splice(prop_count)) el.remove()
 
   const count_props = kind => {
     let found = 0
-    for (let i = 0; i < prop_count; i++) if (state[props_at + i * PROP_SIZE] === kind) found++
+    for (let i = 0; i < prop_count; i++) if (state[props_at + i * PROP_SIZE] % PROP_OWNER_STEP === kind) found++
     return found
   }
   const next_heard = {
@@ -636,10 +658,6 @@ function draw(now, state, wants_to_walk) {
   for (const name of find_sounds(heard, next_heard)) play(name)
   heard = next_heard
 
-  const helpers_at = props_at + prop_count * PROP_SIZE
-  const helper_count = (state.length - helpers_at) / HELPER_SIZE
-  for (let i = 0; i < helper_count; i++) draw_helper(i, now, state.slice(helpers_at + i * HELPER_SIZE, helpers_at + (i + 1) * HELPER_SIZE))
-  for (const { root, face } of helpers.splice(helper_count)) { root.remove(); face.remove() }
   draw_person(me, { facing, height, swing_ms, safe_ms, fall_ms, dash })
 }
 
