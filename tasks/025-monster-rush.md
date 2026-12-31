@@ -25,3 +25,22 @@ Sometimes the whole room wakes up: walls crack everywhere, and I choose to fight
 - Test: 1 in 8, never on floors 1, 5, 6 and 10, never two on a trip, and it ends
 - Bots at the hinted level of the floor survive 40% to 80% of the rushes when they fight, and more than 90% when they run at the warning
 - I see it, I am scared, and I understand what happened
+
+## Plan (2026-12-31)
+1. **Dungeon rush state & rules (`game/content.blood`, `game/dungeon.blood`):**
+   - Constants: `RUSH_ODDS = 8`, `RUSH_WARN_MS = 2000`, `RUSH_ACTIVE_MS = 20000`, `RUSH_SPAWN_MS = 500`, `RUSH_MOST = 8`, `RUSH_HP_PCT = 70`.
+   - `Dungeon` fields: `had_rush`, `is_rush_floor`, `rush_state` (`0` none, `1` warn, `2` active, `3` done), `rush_ms`, `rush_bonus_value` (per dungeon, so party shares it automatically). `Foe.is_rush` and `Stone.is_rush`.
+   - On `enter_floor(mut d, floor)`: for regular floors `>= 2` (never 1, 5, 6, 10) when `!d.had_rush`, hash `d.luck` and `floor` (without advancing `d.luck`, so non-rush floors stay identical for `replay.test.mjs`) for a 1-in-8 chance.
+   - Start when `d.killed >= (scaled_kills_needed + 1) / 2` and `!is_cleared`: 2 s warning (no spawns during warning), then 20 s spawning a rush monster (70% scaled HP, full XP, `wave_spawned` untouched) every 500 ms up to `RUSH_MOST` (scaled for party size).
+   - Survival bonus: stones dropped by rush kills carry `is_rush = true`; picking them up during the rush banks their bonus in `rush_bonus_value`, paid out on surviving the 20 s (leaving via south door or stairs forfeits it). Stones still on the floor after surviving pay double directly. End of rush drops one guaranteed crystal near a living hero and stops a fresh wave from spawning right after.
+   - Reload: nothing added to the 65-word save; reloading in the dungeon sets `d.had_rush = true` so a reload cannot trigger a second rush, double stones, or extra crystal.
+2. **Solo, party, and HUD wiring (`game/floor_zero_ui.blood`, `game/party.blood`):**
+   - Wire rush tick + warning/survival toasts (`"Monster rush!"` / `"Walls are shaking! South door stays open"` and `"You survived!"` / `"Double stones · +1 crystal"`) in both `tick_world` and `party_step`.
+   - Reuse unused dungeon slot `out[18]` (`guild_y`) in `write_tick` to pass `rush_state` (`0`, `1`, `2`) — no change to `TICK_HEADER` (25), `PARTY_HEADER` (62), `PARTY_VERSION` (4), or `TICK_CAP` (1024).
+   - Update `TICK_CAP` test in `floor_zero_ui.blood` to include the rush.
+3. **Sound, shake, and reduced motion (`game/web/sound.js`, `game/web/map.js`, `game/web/style.css`):**
+   - Add procedural `rush_horn` in `sound.js` and trigger it in `find_sounds` on `rush_state` `0 -> 1` (respects mute).
+   - Read `rush_state` in `map.js` when `floor > 0`; shake `.map_world` during the 2 s warning (disabled under `prefers-reduced-motion: reduce`), plus a subtle static red edge tint while active.
+4. **Tests, tuning & verification:**
+   - Add Blood tests: 1-in-8 odds, never on floors 1/5/6/10, at most one per trip, ends properly, no fresh wave right after, double stones + crystal only on survival, reload sets `had_rush`, party shares one rush, `TICK_CAP` with rush.
+   - Tune numbers with a bot script (1P hinted level fight 40–80%, run >90%; plus 2P and 3P) and re-run Blood tests, web tests, replay test, `site/` build/typecheck/tests, and headless Chrome screenshots in `/tmp/fz025-measure/`.
