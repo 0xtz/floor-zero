@@ -114,6 +114,11 @@ special items, X and C keys).
   - Depends on: `018`, `019`
   - Update: Merged, not online yet. Waits for the user's test with two browsers
   - Validation: Two Chromes with a throwaway database, without lag and with 100 ms: kills, floor 2, home, closed tab, second tab. 161 Blood tests, 63 server tests, playing alone equal in 800,000 steps
+- [~] `028-harder-and-fun` - Harder fights, monsters come to you, more for 2 and 3 players, asked by the user 2026-12-31
+  - Owner: `Antigravity / Gemini Helium, high`, checked by the parent
+  - Depends on: `020`
+  - Update: Merged, not online yet. Waits for the user's test. Levels need more XP, gear costs more, healing potions wait 8 seconds
+  - Validation: 166 Blood tests, 63 server tests, 4 web tests. Bots: floor 10 boss 0 of 20 up to level 7, 15 of 20 at level 8, about 9.7 hours of bot play to beat it. Two Chromes with and without lag
 - [x] `009-go-online` - The game has a real address, on Vercel, for one player
   - Owner: `parent`
   - Depends on: `007`, `008`
