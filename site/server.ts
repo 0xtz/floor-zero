@@ -15,7 +15,7 @@ interface SiteApp {
   fetch: (request: Request) => Response | Promise<Response>
 }
 
-// what the server knows about a socket: the test page of 017, or a friend in a party room
+// what the server knows about a socket: who it is, and when he last answered
 type SocketData = { account: Account; last_answer_ms: number }
 const SHUTDOWN_TIMEOUT_MS = 9_000
 // the browser answers a ping by itself, also in a hidden tab where timers are slow.
