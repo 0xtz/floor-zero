@@ -70,3 +70,7 @@ Note: another agent was also running on this machine during the earlier WebSocke
 - At 20 Hz (`STEP_MS = 50`), a changed key waits 0-50 ms (25 ms average) for the next server step.
 - Other players and monsters are interpolated 100 ms behind (`INTERP_DELAY_MS = 100`) to smooth network jitter.
 - Local player walking is already predicted on the client, so the server CPU (~0.0043 ms per party step, ~12.6% of one core for 50 full parties) is not the bottleneck.
+
+## Changed when the parent checked it
+- After a step that ran 1 ms early, a second timer tick right behind it counted as step -1 and gave the party 50 ms extra. Now it counts as 0, with a test
+- Checked again with a reader that does not read: 20,000 messages from the reused buffer, none changed

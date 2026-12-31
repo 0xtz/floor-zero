@@ -298,7 +298,7 @@ export class PartyGame {
     this.last_time_ms = now_ms
     this.accumulator_ms += elapsed
 
-    let steps = Math.floor(this.accumulator_ms / STEP_MS)
+    let steps = Math.max(0, Math.floor(this.accumulator_ms / STEP_MS))
     if (steps === 0) {
       // fire up to 1 ms early so timer jitter never skips a tick and stalls for 100 ms;
       // accumulator_ms goes slightly negative so the long-run rate stays exactly 20 Hz
