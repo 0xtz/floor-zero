@@ -7,7 +7,7 @@ import { FOE_SIZE, PLACE_DOWN, PROP_SIZE, STONE_SIZE } from '../../../../site/sr
 import { ALLOWED_PARTY_KEYS_MASK, ALL_TAPS, MSG_PARTY_STATE, PARTY_STATE_HEADER_BYTES, encode_party_keys } from '../../../../site/src/shared/party_protocol.ts'
 import type { HelperOverlay, PartyOverlays } from '../map/types.ts'
 import type { Point } from '../types.ts'
-import { show_party_toast, update_party_banners, update_playing_bar } from './banners.ts'
+import { show_party_toast, update_party_banners } from './banners.ts'
 import { send } from './messages.ts'
 import { type Snapshot, net, party, trip } from './state.ts'
 
@@ -104,7 +104,6 @@ export function receive_binary(bytes: Uint8Array) {
 
   // a window is open, he lies there, or he is dead watching: he does not walk
   trip.is_still = party.is_watching || floats[16] !== 0 || trip.last_places[party.my_who * 2] === PLACE_DOWN
-  update_playing_bar()
   update_party_banners()
   trip.window_keys |= trip.apply_party_state(floats, text)
 }

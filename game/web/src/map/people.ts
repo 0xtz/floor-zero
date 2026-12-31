@@ -117,7 +117,7 @@ export function draw_helper(i: number, now: number, [x, y, facing, look, swing_m
   draw_skills(helper, now, Math.round(x), Math.round(y), 0, does & GUARDS ? time : 0, does & IS_ANGRY, dash)
   move_person(helper, x, y, (does & WALKS) > 0)
   draw_person(helper, { facing, swing_ms, safe_ms: does & IS_HIT ? SAFE_MS : 0, fall_ms: is_down ? time : 0, dash })
-  helper.bar.hidden = is_down
+  helper.bar.hidden = is_down || overlay?.hide_hp === true
   helper.bar.style.transform = `translate(${Math.round(x)}px, ${Math.round(y) - HERO_PX - 12}px)`
   const is_lost = overlay?.is_lost === true
   if (helper.name_el) {

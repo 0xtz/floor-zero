@@ -11,6 +11,7 @@ interface StartOptions {
   add_game: (game: PartyGame) => void
   delete_room: (room: PartyRoom) => void
   break_room: (room: PartyRoom) => void
+  refresh_room?: (room: PartyRoom) => Promise<void>
 }
 
 // 3, 2, 1 is over: locks the accounts, then takes everybody as he is in the database now.
@@ -77,9 +78,24 @@ export async function start_party(room: PartyRoom, lobby: StartOptions): Promise
         now: lobby.now,
         refresh_locks: lobby.refresh_locks,
         helpers: room.helpers,
+        on_player_done: () => {
+          if (room.game === game) show_room(room)
+        },
         on_empty: () => {
-          if (room.game === game) room.game = null
+          if (room.game === game) {
+            room.game = null
+            room.helpers = []
+            room.count_ends_ms = null
+            room.count = 0
+            for (const member of room.members.values()) {
+              member.is_ready = false
+            }
+          }
           if (room.members.size === 0) lobby.delete_room(room)
+          else {
+            show_room(room)
+            void lobby.refresh_room?.(room)
+          }
         },
       },
     )

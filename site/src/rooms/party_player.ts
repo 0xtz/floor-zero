@@ -1,6 +1,17 @@
 // one player of a party that runs: what the lobby gives, and what the trip remembers about him
+import type { Seat } from '../shared/party_protocol'
+import type { PartyHelperInput } from './hire_helpers'
 import type { SavedPlayer } from './party_saves'
 import type { RoomSocket } from './room'
+
+export interface PartyGameOptions {
+  seed?: number
+  now?: () => number
+  on_empty?: () => void
+  on_player_done?: () => void
+  refresh_locks?: (account_ids: string[]) => Promise<void>
+  helpers?: readonly PartyHelperInput[]
+}
 
 export interface PartyPlayerInput {
   account_id: string
@@ -62,4 +73,15 @@ export function new_player(input: PartyPlayerInput, who: number, words: readonly
     save_failures: 0,
     next_retry_ms: 0,
   }
+}
+
+export function seats_of(players: readonly PartyPlayerState[]): Seat[] {
+  return players.map((p) => ({
+    seat: p.seat,
+    name: p.name,
+    hero: p.avatar_id,
+    level: p.level,
+    floor: p.deepest_floor,
+    is_ready: true,
+  }))
 }

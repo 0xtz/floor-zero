@@ -4,11 +4,11 @@
 import { PARTY_HEARTBEAT_MS } from '../lib/party-lock'
 import { PLACE_DOWN, PLACE_HOME } from '../shared/game_exports'
 import { CLOSE_BAD_MESSAGE, CLOSE_LOST, LOST_AFTER_MS, LOST_HOME_MS, STEP_MS } from '../shared/party_protocol'
-import { type PartyHelperInput, type SkippedHelper, hire_helpers } from './hire_helpers'
+import { type SkippedHelper, hire_helpers } from './hire_helpers'
 import { send } from './lobby_messages'
 import { PartyDungeon } from './party_dungeon'
 import { words_or_fresh } from './party_offers'
-import { type PartyPlayerInput, type PartyPlayerState, new_player } from './party_player'
+import { type PartyGameOptions, type PartyPlayerInput, type PartyPlayerState, new_player, seats_of } from './party_player'
 import { PartySaves } from './party_saves'
 import { decode_party_keys } from './party_wire'
 import { MAX_CATCHUP_STEPS, MAX_CLIENT_MSG_BYTES, type RoomSocket } from './room'
@@ -17,19 +17,14 @@ import { MAX_CATCHUP_STEPS, MAX_CLIENT_MSG_BYTES, type RoomSocket } from './room
 const RATE_WINDOW_MS = 1000
 const MAX_MSGS_PER_WINDOW = 60
 
-export interface PartyGameOptions {
-  seed?: number
-  now?: () => number
-  on_empty?: () => void
-  refresh_locks?: (account_ids: string[]) => Promise<void>
-  helpers?: readonly PartyHelperInput[]
-}
+export type { PartyGameOptions }
 
 export class PartyGame {
   private readonly dungeon: PartyDungeon
   private readonly saves: PartySaves<PartyPlayerState>
   private readonly now_fn: () => number
   private readonly on_empty?: () => void
+  private readonly on_player_done?: () => void
   private readonly refresh_locks?: (account_ids: string[]) => Promise<void>
   private readonly players_by_socket = new Map<RoomSocket, PartyPlayerState>()
   private readonly players: PartyPlayerState[] = []
@@ -47,6 +42,7 @@ export class PartyGame {
     }
     this.now_fn = options.now ?? (() => performance.now())
     this.on_empty = options.on_empty
+    this.on_player_done = options.on_player_done
     this.refresh_locks = options.refresh_locks
     this.last_time_ms = this.now_fn()
     this.last_heartbeat_ms = this.last_time_ms
@@ -107,15 +103,14 @@ export class PartyGame {
     return this.players.some((p) => p.account_id === account_id && !p.is_done)
   }
 
+  // true while the player is still inside the running dungeon (not home, dead, or watching)
+  is_player_active(account_id: string): boolean {
+    if (this.dungeon.is_closed || this.is_finished) return false
+    return this.players.some((p) => p.account_id === account_id && !p.is_done && !p.is_watching)
+  }
+
   get_seats() {
-    return this.players.map((p) => ({
-      seat: p.seat,
-      name: p.name,
-      hero: p.avatar_id,
-      level: p.level,
-      floor: p.deepest_floor,
-      is_ready: true,
-    }))
+    return seats_of(this.players)
   }
 
   get has_pending_saves(): boolean {
@@ -412,6 +407,7 @@ export class PartyGame {
 
   private broadcast_and_check_saves(): void {
     let current_floor = this.last_floor
+    let any_home = false
     let newly_dead: PartyPlayerState[] | null = null
     const to_send_players: PartyPlayerState[] = []
     const to_send_packets: Uint8Array[] = []
@@ -440,6 +436,7 @@ export class PartyGame {
       p.was_down = state.place === PLACE_DOWN
 
       if (state.place === PLACE_HOME) {
+        any_home = true
         const is_dead = was_down || state.is_died_text
         p.is_done = true
         p.is_lost = false
@@ -476,6 +473,7 @@ export class PartyGame {
     if (active === 0) {
       this.finish_watchers()
     } else {
+      if (any_home) this.on_player_done?.()
       for (let i = 0; i < to_send_players.length; i += 1) {
         const p = to_send_players[i]!
         if ((!p.is_done || p.is_watching) && p.is_connected) this.send_packet(p, to_send_packets[i]!)

@@ -47,6 +47,7 @@ export function create_map_game({ e, handle, save_ptr, guard, alloc }: OpenGame,
     is_party: () => party.is_playing(),
     party_overlays: () => party.overlays(),
     at_gate: () => party.is_asking(),
+    prompt_text: () => party.prompt_text(),
     tick(dx, dy, actions, ms) {
       if (party.is_playing()) {
         const state = party.tick(dx, dy, actions, ms)
@@ -69,7 +70,7 @@ export function create_map_game({ e, handle, save_ptr, guard, alloc }: OpenGame,
       // dying: save now, not at the next step, so a reload does not dodge it
       if (!wait && state[13] > 0) save()
       party.see(state)
-      return state
+      return party.append_town_friends(state)
     },
     // a tap in the Guild, in pixels of its picture
     walk_to(x, y) {

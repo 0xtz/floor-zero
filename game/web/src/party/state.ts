@@ -32,6 +32,9 @@ export const net = {
   is_leaving: false,
   is_other_tab: false,
   is_reconnecting: false,
+  is_reconnecting_town: false,
+  // true when try_rejoin_on_reload froze local saves at frame 1 before knowing if the room is in town
+  needs_reload_on_town: false,
   reconnect_code: '',
   reconnect_attempt: 0,
   reconnect_deadline_ms: 0,
@@ -87,8 +90,15 @@ export const party = {
   heroes: [] as { id: string; label: string }[],
   // true while fighting together inside the real dungeon (dialog is closed)
   is_playing: false,
+  // true while waiting for reloadFromAccount after a trip (busy dialog must stay open)
+  is_reloading: false,
+  // true when I am inside the Guild Hall (room bar shrinks to one line)
+  is_in_guild: false,
+  // true when I died or went home early while friends are still in the dungeon
+  can_watch: false,
   is_watching: false,
   is_picking_helper: false,
+  is_saving_ready: false,
   my_who: 0,
   watch_who: 0,
   // by place, from the start of the trip: seats get empty when somebody leaves

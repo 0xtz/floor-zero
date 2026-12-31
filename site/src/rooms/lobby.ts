@@ -3,20 +3,25 @@
 import { AVATAR_OPTIONS, VALID_AVATAR_IDS } from '../shared/avatars'
 import { MAX_PARTY_FIGHTERS } from '../shared/blood_numbers'
 import {
-  CLOSE_BAD_MESSAGE, CLOSE_BROKEN, CLOSE_IDLE, CLOSE_OTHER_TAB, CLOSE_STOPPING, PARTY_VERSION,
+  CLOSE_BAD_MESSAGE, CLOSE_BROKEN, CLOSE_IDLE, CLOSE_OTHER_TAB, CLOSE_STOPPING, MSG_TOWN_POS, PARTY_VERSION,
 } from '../shared/party_protocol'
 import {
   EMPTY_ROOM_MS, IDLE_ROOM_MS, MAX_NAME_SIGNS, MAX_ROOMS, MAX_SOCKETS, close, parse_message, random_code, send,
 } from './lobby_messages'
 import type { PartyGame } from './party_game'
-import { type PlayerOffers, read_party_offers } from './party_offers'
 import {
   type Account, type Member, type PartyHero, type PartyRoom, add_helper, check_ready, is_only_room_of, new_room,
   refresh_helpers, show_room,
 } from './party_room'
 import { MAX_CLIENT_MSG_BYTES, type RoomSocket } from './room'
+import { load_offers, refresh_member } from './refresh_hero'
 import { start_party } from './start_party'
+import { flush_town_pos, relay_town_pos } from './town_places'
 import { WrongCodes } from './wrong_codes'
+
+// save word 52 bits 0..2 mark helpers hired in the Guild (game/hero/save.blood)
+const HELPER_BITS_WORD = 52
+const GUILD_HELPER_NOTICE = 'Your helper from the Guild stays home, you get the gold back. For the party use Helpers.'
 
 interface Connection {
   account: Account
@@ -55,6 +60,7 @@ export class Lobby {
       add_game: (game) => { this.games.add(game) },
       delete_room: (room) => { this.rooms.delete(room.code) },
       break_room: (room) => this.break_room(room),
+      refresh_room: (room) => this.refresh_room(room),
     }
   }
 
@@ -101,6 +107,21 @@ export class Lobby {
     }
     const { room, member } = connection
     if (typeof raw !== 'string') {
+      if (raw.byteLength > 0 && raw[0] === MSG_TOWN_POS) {
+        if (!room || !member) {
+          this.close_bad(socket)
+          return
+        }
+        // picture only: ignore cleanly if this player is currently fighting in the dungeon
+        if (room.game?.is_player_active(member.account.id)) return
+        const problem = relay_town_pos(room, member, raw, this.now())
+        if (problem === 'bad') this.close_bad(socket)
+        if (problem === 'spam') {
+          this.disconnect(socket)
+          close(socket, 1008, 'Too many messages')
+        }
+        return
+      }
       // the held keys, checked by the party game. one may still be on its way when the trip is over
       if (!room?.game) {
         if (raw.byteLength > MAX_CLIENT_MSG_BYTES) this.close_bad(socket)
@@ -140,8 +161,11 @@ export class Lobby {
     if (!room || !member || room.game) return
     if (message.t === 'hero') {
       member.hero.avatar_id = message.id
-      member.offers = this.load_offers(member.hero)
+      member.offers = load_offers(this.module, member.hero)
       refresh_helpers(room, member)
+    } else if (message.t === 'refresh') {
+      await this.refresh_member(room, member)
+      if (this.connections.get(socket) !== connection || room.members.get(member.seat) !== member || room.game) return
     } else if (message.t === 'helper_add') {
       if (!add_helper(room, member, message.plate)) return
     } else if (message.t === 'helper_remove') {
@@ -151,6 +175,14 @@ export class Lobby {
       room.count_ends_ms = null
     } else {
       member.is_ready = message.on
+      if (message.on) {
+        await this.refresh_member(room, member)
+        if (this.connections.get(socket) !== connection || room.members.get(member.seat) !== member || room.game) return
+        const words = member.hero.save_words
+        if (words && words.length > HELPER_BITS_WORD && (words[HELPER_BITS_WORD]! & 7) !== 0) {
+          send(member.socket, { t: 'notice', text: GUILD_HELPER_NOTICE })
+        }
+      }
     }
     check_ready(room, this.now())
     show_room(room)
@@ -279,7 +311,7 @@ export class Lobby {
       seat,
       hero: clean_hero,
       is_ready: false,
-      offers: this.load_offers(clean_hero),
+      offers: load_offers(this.module, clean_hero),
     }
     // a real friend always gets a place: the helper hired last makes room (no gold was taken yet)
     let bumped: PartyRoom['helpers'][number] | null = null
@@ -293,6 +325,12 @@ export class Lobby {
     connection.member = member
     check_ready(room, this.now())
     show_room(room)
+    // send existing friends' last town positions so they appear at once
+    for (const other of room.members.values()) {
+      if (other !== member && other.town_pos && !room.game?.is_player_active(other.account.id)) {
+        try { socket.send(other.town_pos) } catch { /* closed */ }
+      }
+    }
     if (bumped) {
       for (const other of room.members.values()) {
         send(other.socket, { t: 'notice', text: `${clean_hero.name} took ${bumped.name}'s place.` })
@@ -300,13 +338,13 @@ export class Lobby {
     }
   }
 
-  private load_offers(hero: PartyHero): PlayerOffers | null {
-    try {
-      return read_party_offers(this.module, hero.save_words ?? null, hero.avatar_id)
-    } catch (error) {
-      console.error('lobby:offers', error)
-      return null
-    }
+  private refresh_member(room: PartyRoom, member: Member): Promise<void> {
+    return refresh_member(this.module, room, member)
+  }
+
+  private async refresh_room(room: PartyRoom): Promise<void> {
+    await Promise.all([...room.members.values()].map((member) => this.refresh_member(room, member)))
+    if (!room.game && this.rooms.get(room.code) === room) show_room(room)
   }
 
   private close_bad(socket: RoomSocket): void {
@@ -393,6 +431,7 @@ export class Lobby {
             show_room(room)
           }
         }
+        flush_town_pos(room, now)
         room.game?.advance(now)
       } catch (error) {
         console.error('lobby:advance', error)

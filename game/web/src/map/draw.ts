@@ -116,7 +116,7 @@ export function draw(now: number, state: number[], wants_to_walk: boolean) {
   const is_at_gate = last_drawn.floor === 0 && !last_drawn.is_in_guild && screen.game.at_gate?.()
   prompt.style.transform = is_at_gate ? `translate(${x}px, ${y}px)` : `translate(${guild_x}px, ${guild_y - (is_at_plate ? 0 : HERO_PX * (last_drawn.growth - 1))}px)`
   prompt.hidden = last_drawn.scene !== SCENE_AT_DOOR && !is_at_gate
-  const prompt_word = is_at_gate ? 'With friends' : !last_drawn.is_in_guild ? 'Enter' : offers[stairs_x - FIRST_PLATE]?.title ?? PLACES[stairs_x]
+  const prompt_word = is_at_gate ? (screen.game.prompt_text?.() ?? 'With friends') : !last_drawn.is_in_guild ? 'Enter' : offers[stairs_x - FIRST_PLATE]?.title ?? PLACES[stairs_x]
   if (!prompt.hidden && prompt_text.textContent !== prompt_word) prompt_text.textContent = prompt_word
   prompt.classList.toggle('is_under', is_at_plate)
   draw_mumble(screen.clock - last_drawn.drawn_at, stairs_x, y)
