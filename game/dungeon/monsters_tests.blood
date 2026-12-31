@@ -1,0 +1,130 @@
+/// Tests: monsters see, chase, pick a target and hit.
+namespace preview
+
+test "a monster sees the hero, chases and hits, but not through a wall" {
+    let room = deep_caves_room()
+    let d = Dungeon { fighters: [Fighter { hero: Walker { x: 1008.0, y: 600.0 } }] }
+    d.foes.push(Foe { hp: 12u32, at: Walker { x: 1168.0, y: 600.0 } })
+    let hit = 0u32
+    for _ in 0u32..100u32 {
+        if hit == 0u32 { hit = move_foes(mut d, room, 1u32, 50u32)[0] }
+    }
+    assert hit == cave_slime().attack
+    // the rock in the middle of the room is between these two
+    assert !sees(room, Walker { x: 1008.0, y: 600.0 }, Walker { x: 1008.0, y: 740.0 })
+    assert sees(room, Walker { x: 1008.0, y: 600.0 }, Walker { x: 1168.0, y: 600.0 })
+}
+
+test "with two fighters the nearer one is attacked, and a hit on one neither hurts nor protects the other" {
+    let room = deep_caves_room()
+    let left = Fighter { hero: Walker { x: 1008.0, y: 600.0 } }
+    let right = Fighter { hero: Walker { x: 1208.0, y: 600.0 } }
+    // whoever is nearer, number 0 or number 1
+    for near in 0u64..2u64 {
+        let far = 1u64 - near
+        let d = Dungeon { fighters: if near == 0u64 { [right, left] } else { [left, right] } }
+        d.foes.push(Foe { at: Walker { x: 1148.0, y: 600.0 } })
+        let hits = [0u32; 4]
+        for _ in 0u32..100u32 { if hits[0] + hits[1] == 0u32 { hits = move_foes(mut d, room, 1u32, 50u32) } }
+        assert hits[near] == cave_slime().attack && hits[far] == 0u32
+        assert d.fighters[near].safe_ms == SAFE_MS && d.fighters[far].safe_ms == 0u32
+        // he is safe now, the other one is not. a guard is also only for the one who has it
+        d.fighters[near].guard_ms = 5000u32
+        d.foes.clear()
+        d.foes.push(Foe { at: Walker { x: d.fighters[near].hero.x + 30.0, y: 600.0 }, state: FOE_WINDUP, state_ms: 440u32, target: near })
+        d.foes.push(Foe { at: Walker { x: d.fighters[far].hero.x + 30.0, y: 600.0 }, state: FOE_WINDUP, state_ms: 440u32, target: far })
+        hits = move_foes(mut d, room, 1u32, 20u32)
+        assert hits[near] == 0u32 && hits[far] == cave_slime().attack
+        // and both can be hit in one moment
+        for i in 0u64..2u64 {
+            d.fighters[i].safe_ms = 0u32
+            d.fighters[i].guard_ms = 0u32
+            d.foes[i].state = FOE_WINDUP
+            d.foes[i].state_ms = 440u32
+        }
+        hits = move_foes(mut d, room, 1u32, 20u32)
+        assert hits[0] == cave_slime().attack && hits[1] == cave_slime().attack
+    }
+}
+
+test "a monster stays with its fighter while it sees him, else it takes another one it sees" {
+    let room = deep_caves_room()
+    let d = Dungeon { fighters: [Fighter { hero: Walker { x: 1008.0, y: 600.0 } }, Fighter { hero: Walker { x: 1208.0, y: 600.0 } }] }
+    d.foes.push(Foe { hp: 99u32, at: Walker { x: 1148.0, y: 600.0 }, state: FOE_CHASE })
+    let _ = move_foes(mut d, room, 1u32, 16u32)
+    assert d.foes[0].target == 0u64
+    // behind the rock
+    d.fighters[0].hero.y = 740.0
+    d.foes[0].at = Walker { x: 1008.0, y: 600.0 }
+    let _ = move_foes(mut d, room, 1u32, 16u32)
+    assert d.foes[0].target == 1u64
+    // nobody in sight: it keeps going after the last one
+    d.fighters[1].hero = Walker { x: 1008.0, y: 760.0 }
+    let _ = move_foes(mut d, room, 1u32, 16u32)
+    assert d.foes[0].target == 1u64 && d.foes[0].state == FOE_CHASE
+    // a lantern hides only the one who carries it
+    d.fighters[0] = Fighter { hero: Walker { x: 1108.0, y: 560.0 }, sight: 50.0 }
+    d.fighters[1].hero = Walker { x: 1258.0, y: 600.0 }
+    d.foes[0] = Foe { at: Walker { x: 1008.0, y: 560.0 } }
+    let _ = move_foes(mut d, room, 1u32, 16u32)
+    assert d.foes[0].target == 1u64 && d.foes[0].state == FOE_CHASE
+    // whoever wakes it with a hit is the one it goes for
+    d.foes[0] = Foe { hp: 99u32, at: Walker { x: 1238.0, y: 600.0 }, target: 0u64 }
+    d.fighters[1].hero.facing = FACE_LEFT
+    let _ = swing(mut d, 1u64, room, 1u32, 1u32, false)
+    assert d.foes[0].target == 1u64 && d.foes[0].state == FOE_CHASE
+}
+
+test "a jump or a step back dodges the hit" {
+    let room = deep_caves_room()
+    let ready = Foe { hp: 12u32, state: FOE_WINDUP, state_ms: 440u32, at: Walker { x: ROOM_SPAWN_X + 30.0 } }
+    let still = Dungeon {}
+    still.foes.push(ready)
+    assert move_foes(mut still, room, 1u32, 20u32)[0] > 0u32
+    let jumping = Dungeon { fighters: [Fighter { jump_ms: JUMP_WAIT_MS }] }
+    jumping.foes.push(ready)
+    assert move_foes(mut jumping, room, 1u32, 20u32)[0] == 0u32
+    let away = Dungeon { fighters: [Fighter { hero: Walker { x: ROOM_SPAWN_X - 30.0 } }] }
+    away.foes.push(ready)
+    assert move_foes(mut away, room, 1u32, 20u32)[0] == 0u32
+}
+
+test "walls and pillars do not hold up a chasing monster" {
+    // hero and monster on two sides of: the rock, an L wall from outside and from inside, a pillar
+    let heroes: [Walker; 5] = [Walker { x: 1008.0, y: 600.0 }, Walker { x: 384.0, y: 432.0 }, Walker { x: 200.0, y: 270.0 }, Walker { x: 1632.0, y: 1080.0 }, Walker { x: 336.0, y: 360.0 }]
+    let foes: [Walker; 5] = [Walker { x: 1008.0, y: 760.0 }, Walker { x: 200.0, y: 270.0 }, Walker { x: 384.0, y: 432.0 }, Walker { x: 1632.0, y: 1230.0 }, Walker { x: 336.0, y: 520.0 }]
+    for i in 0u64..5u64 {
+        let floor = if i == 4u64 { DEEP_CAVES_FLOORS } else { 1u32 }
+        let room = dungeon_room(floor)
+        assert feet_fit(room, heroes[i].x, heroes[i].y) && feet_fit(room, foes[i].x, foes[i].y) && !sees(room, heroes[i], foes[i])
+        let d = Dungeon { fighters: [Fighter { hero: heroes[i] }] }
+        d.foes.push(Foe { hp: 12u32, at: foes[i], state: FOE_CHASE })
+        let hit = 0u32
+        for _ in 0u32..1800u32 { if hit == 0u32 { hit = move_foes(mut d, room, floor, 16u32)[0] } }
+        assert hit > 0u32
+    }
+}
+
+test "monsters ignore a helper without a role" {
+    let room = deep_caves_room()
+    let helper = Fighter { is_helper: true, hero: Walker { x: 1108.0, y: 600.0 } }
+    // the hero is too far away to be seen
+    let d = Dungeon { fighters: [Fighter { hero: Walker { x: 1008.0, y: 1200.0 } }, helper] }
+    d.foes.push(Foe { at: Walker { x: 1108.0, y: 610.0 } })
+    for _ in 0u32..300u32 {
+        d.fighters[1].hero = d.foes[0].at
+        let hits = move_foes(mut d, room, 1u32, 16u32)
+        assert hits[0] + hits[1] == 0u32 && d.foes[0].state == FOE_WANDER && !is_chased(d)
+    }
+    // one that lost sight of the hero does not take the helper instead. in a fight only the hero is hit
+    d.fighters[0].hero = Walker { x: 1008.0, y: 740.0 }
+    d.foes[0] = Foe { at: Walker { x: 1008.0, y: 600.0 }, state: FOE_CHASE }
+    let hurt_hero = 0u32
+    for _ in 0u32..600u32 {
+        d.fighters[1].hero = d.foes[0].at
+        let hits = move_foes(mut d, room, 1u32, 16u32)
+        assert hits[1] == 0u32 && d.foes[0].target == 0u64 && d.fighters[1].safe_ms == 0u32
+        hurt_hero += hits[0]
+    }
+    assert hurt_hero > 0u32
+}

@@ -1,0 +1,97 @@
+/// The settings the hero keeps: look, sound, zoom, and what only the browser can do.
+namespace preview
+
+// how saving another look goes
+priv const LOOK_IDLE: u32 = 0u32
+priv const LOOK_SAVING: u32 = 1u32
+priv const LOOK_SAVED: u32 = 2u32
+priv const LOOK_FAILED: u32 = 3u32
+
+priv const TAB_HERO: u32 = 0u32
+priv const TAB_GAME: u32 = 1u32
+priv const TAB_ACCOUNT: u32 = 2u32
+priv const TAB_NAMES: [str; 3] = ["Hero", "Game", "Account"]
+
+// same numbers as ASKS in web/window.js
+priv const ASK_LOG_OUT: u32 = 1u32
+priv const ASK_SIGN_IN: u32 = 2u32
+priv const ASK_FULL_SCREEN: u32 = 3u32
+priv const ASK_HOME: u32 = 4u32
+priv const ASK_RENAME: u32 = 5u32
+
+priv fn toggle_settings(mut s: Model) {
+    if s.show_victory { return }
+    let was_open = s.show_settings
+    s.show_stats = false
+    s.is_at_guild = false
+    s.is_status_update = false
+    s.show_settings = !was_open
+    s.picked_look = s.look
+    if s.look_state != LOOK_SAVING { s.look_state = LOOK_IDLE }
+}
+
+// only shown big until Save. a guest may look too
+priv fn pick_look(mut s: Model, look: u32) {
+    if look >= LOOK_COUNT || s.look_state == LOOK_SAVING { return }
+    s.picked_look = look
+    s.look_state = LOOK_IDLE
+}
+
+priv fn save_look(mut s: Model) {
+    if s.has_account && s.picked_look != s.look && s.look_state != LOOK_SAVING { s.look_state = LOOK_SAVING }
+}
+
+priv const ZOOM_MIN: u32 = 100u32
+priv const ZOOM_MAX: u32 = 200u32
+priv const ZOOM_STEP: u32 = 25u32
+
+priv fn clamp_zoom(percent: u32) -> u32 {
+    let clamped = if percent < ZOOM_MIN { ZOOM_MIN } else if percent > ZOOM_MAX { ZOOM_MAX } else { percent }
+    ZOOM_MIN + (clamped - ZOOM_MIN) / ZOOM_STEP * ZOOM_STEP
+}
+
+// what web/window.js reads after each step: the look to save + 1 or 0, sound, music, muted, ASK_ or 0, zoom
+priv fn write_settings(s: Model, mut out: [u32]) -> u32 {
+    if out.len() < 6u64 { return 0u32 }
+    out[0] = if s.look_state == LOOK_SAVING { s.picked_look + 1u32 } else { 0u32 }
+    out[1] = s.sound
+    out[2] = s.music
+    out[3] = if s.is_muted { 1u32 } else { 0u32 }
+    out[4] = s.asked
+    out[5] = s.zoom
+    6u32
+}
+
+// from the web side: how the saving goes, a line break, the player's name
+priv fn read_account(mut s: Model, data: [u8]) -> bool {
+    let text = std.text.from_utf8_lossy(data)
+    let cut = text.find("\n") ?? text.len()
+    if cut == text.len() { return false }
+    s.account_status = text[0u64..cut].clone()
+    s.account_name = text[cut + 1u64..text.len()].clone()
+    s.ui_rev += 1u32
+    true
+}
+
+// from the web side: the look of the account, LOOK_ state, has an account, sound, music, muted, and optionally zoom
+priv fn read_settings(mut s: Model, data: [u32]) -> bool {
+    if (data.len() != 6u64 && data.len() != 7u64) || data[0] >= LOOK_COUNT || data[1] > LOOK_FAILED || data[3] > 100u32 || data[4] > 100u32 { return false }
+    if data.len() == 7u64 && (data[6] < ZOOM_MIN || data[6] > ZOOM_MAX) { return false }
+    if data[0] != s.look {
+        s.look = data[0]
+        s.picked_look = data[0]
+        // the account just answered: until now a loaded wait was the one of the default hero
+        if data[2] != 0u32 && !s.has_account {
+            for slot in 0u64..2u64 { if s.dungeon.fighters[s.me].skill_ms[slot] > 0u32 { s.dungeon.fighters[s.me].skill_ms[slot] = WHOLE_WAIT } }
+        }
+        match_hired(mut s)
+    }
+    s.look_state = data[1]
+    s.has_account = data[2] != 0u32
+    s.sound = data[3]
+    s.music = data[4]
+    s.is_muted = data[5] != 0u32
+    if data.len() == 7u64 { s.zoom = clamp_zoom(data[6]) }
+    s.ui_rev += 1u32
+    true
+}

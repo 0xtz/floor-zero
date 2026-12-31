@@ -1,0 +1,293 @@
+/// What a helper does in a fight: his role, his skill and his hits.
+namespace preview
+
+// helpers attack only this long after a hit of the hero they follow
+const LEAD_MS: u32 = 6000u32
+// and only monsters this close to him
+const LEAD_REACH: f32 = 350.0
+// from one hit of a helper to his next
+const HELPER_HIT_MS: u32 = 900u32
+// he walks this close to a monster. from here it is always in his swing
+const HELPER_NEAR: f32 = 44.0
+
+// a scout rushes at a monster between these two
+const RUSH_FROM: f32 = 70.0
+const RUSH_TO: f32 = 150.0
+// a scout fetches stones this close to the hero
+const FETCH_REACH: f32 = 200.0
+// a mage shoots from this far, steps back under MAGE_KEEP, and fires a small bolt this often
+const MAGE_REACH: f32 = 250.0
+const MAGE_KEEP: f32 = 110.0
+const MAGE_HIT_MS: u32 = 1600u32
+// a healer heals the weakest standing fighter below this percent HP, by HEAL_PART percent, this often
+const HEAL_BELOW: u32 = 70u32
+const HEAL_PART: u32 = 10u32
+const HEALER_WAIT_MS: u32 = 8000u32
+
+// every helper of fighter `who` fights beside him or walks behind him. `step` is how far that one walks in `ms`.
+// returns what they killed. without a kill it never uses `roll`
+fn move_helpers(mut d: Dungeon, who: u64, room: str, floor: u32, step: f32, ms: u32) -> Kills {
+    let won = Kills {}
+    // a moment without time moves nobody
+    if ms == 0u32 { return won }
+    let n = 0u64
+    for i in 0u64..d.fighters.len() {
+        if !d.fighters[i].is_helper { continue }
+        let place = helper_place(d.fighters[who].hero, n, room)
+        n += 1u64
+        if is_down(d.fighters[i]) {
+            // the time of his fall, for the picture
+            if d.fighters[i].fall_ms < FALL_MS { d.fighters[i].fall_ms += ms }
+            continue
+        }
+        pass_time(mut d.fighters[i], ms)
+        for slot in 0u64..2u64 { d.fighters[i].skill_ms[slot] = less(d.fighters[i].skill_ms[slot], ms) }
+        if d.fighters[i].role != NO_ROLE && helper_acts(mut d, who, i, room, floor, ms, mut won) { continue }
+        let a = d.fighters[i]
+        follow(mut a, d.fighters[who].hero, place, room, step, ms)
+        d.fighters[i] = a
+    }
+    won
+}
+
+// in a party: each helper follows the player who paid for him, and "follow my lead" counts from any connected real player
+fn move_party_helpers(mut d: Dungeon, room: str, floor: u32, steps: [f32; 4], ms: u32, is_led: bool) -> Kills {
+    let won = Kills {}
+    if ms == 0u32 { return won }
+    let slots = [0u64; 4]
+    for i in 0u64..d.fighters.len() {
+        if !d.fighters[i].is_helper || d.fighters[i].is_gone { continue }
+        let owner = d.fighters[i].owner
+        if owner >= d.fighters.len() || d.fighters[owner].is_gone { continue }
+        let place = helper_place(d.fighters[owner].hero, slots[owner], room)
+        slots[owner] += 1u64
+        if is_down(d.fighters[i]) {
+            if d.fighters[i].fall_ms < FALL_MS { d.fighters[i].fall_ms += ms }
+            continue
+        }
+        pass_time(mut d.fighters[i], ms)
+        for slot in 0u64..2u64 { d.fighters[i].skill_ms[slot] = less(d.fighters[i].skill_ms[slot], ms) }
+        if d.fighters[i].role != NO_ROLE && helper_acts(mut d, owner, i, room, floor, ms, mut won, true, is_led) { continue }
+        let a = d.fighters[i]
+        follow(mut a, d.fighters[owner].hero, place, room, steps[owner], ms)
+        d.fighters[i] = a
+    }
+    won
+}
+
+// what helper `i` does before he just follows. false when there is nothing to do
+fn helper_acts(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, ms: u32, mut won: Kills, use_lead: bool = false, led: bool = false) -> bool {
+    let hero = d.fighters[who].hero
+    let role = ROLES[d.fighters[i].role.to_u64()]
+    let skills = SKILLS[d.fighters[i].look.to_u64()]
+    let slot = main_slot(d.fighters[i].look)
+    let skill_kind = skills[slot].kind
+    let is_ready = d.fighters[i].skill_ms[slot] == 0u32
+    let is_led = if use_lead { led } else { d.fighters[who].lead_ms > 0u32 && d.fighters[who].fall_ms == 0u32 }
+    // a rush is an attack too
+    if !is_led { d.fighters[i].dash = 0.0 }
+    if role.skill == GUARD && is_ready && is_wound_up_at(d, i) {
+        d.fighters[i].skill_ms[slot] = skills[slot].wait_ms
+        let _ = cast(mut d, i, slot, skills[slot], 0.0, 0.0, 0u32, room, floor)
+    }
+    // a healer heals also when I do not fight
+    if role.skill == HEAL && is_ready {
+        let target = find_heal_target(d)
+        if target < d.fighters.len() {
+            let gain = part_of(d.fighters[target].max_hp, HEAL_PART)
+            let added = if gain == 0u32 { 1u32 } else { gain }
+            let next_hp = d.fighters[target].hp + added
+            d.fighters[target].hp = if next_hp > d.fighters[target].max_hp { d.fighters[target].max_hp } else { next_hp }
+            d.fighters[i].skill_ms[slot] = HEALER_WAIT_MS
+            d.props.push(Prop { kind: PROP_HEAL, at: d.fighters[target].hero, owner: i, target })
+            is_ready = false
+        }
+    }
+    if d.fighters[i].dash > 0.0 {
+        add_kills(mut won, rush(mut d, i, room, floor, ms))
+        return true
+    }
+    let a = d.fighters[i]
+    let hero_far = distance(a.hero, hero)
+    // catch up smoothly before FOLLOW_LOST when the hero dashes away or puts a wall between us.
+    // only raycast when leading or far away; otherwise follow() does it right after
+    let can_see_hero = if !is_led || hero_far <= FOLLOW_STOP { true } else { can_walk_to(room, a.hero, hero) }
+    if is_led && can_see_hero {
+        a.last_seen = hero
+        a.is_searching = true
+        d.fighters[i] = a
+    }
+    if hero_far > LEAD_REACH + 20.0 || hero_far > FOLLOW_FAR && !can_see_hero { return false }
+    let step = walk_speed(a.speed) * role.walk * ms.to_f32() / 1000.0
+    let prey = if is_led { find_prey(d, hero, a.hero, room, a.role == MAGE) } else { d.foes.len() }
+    if prey < d.foes.len() {
+        let foe = d.foes[prey].at
+        let far = distance(a.hero, foe)
+        let attack = part_of(a.attack, 100u32 + a.rage)
+        let other = 1u64 - slot
+        if a.has_second && d.fighters[i].skill_ms[other] == 0u32 && helps_now(skills[other], far) && sees(room, a.hero, foe) {
+            d.fighters[i].skill_ms[other] = skills[other].wait_ms
+            add_kills(mut won, cast(mut d, i, other, skills[other], 0.0, 0.0, attack, room, floor))
+            return true
+        }
+        if a.role == MAGE {
+            // do not drift off-screen while kiting: catch up to the hero before FOLLOW_LOST
+            if hero_far > FOLLOW_FAR { return false }
+            let way_x = if far > 1.0 { (foe.x - a.hero.x) / far } else { 1.0 }
+            let way_y = if far > 1.0 { (foe.y - a.hero.y) / far } else { 0.0 }
+            if far < MAGE_KEEP {
+                back_away(mut a, foe, hero, room, step)
+            } else if far > MAGE_REACH {
+                go_to(mut a, foe, MAGE_REACH - 10.0, room, step, ms)
+            } else {
+                a.is_walking = false
+                a.behind = FOLLOW_GAIN
+                a.stuck_ms = 0u32
+            }
+            face(mut a.hero, way_x, way_y)
+            d.fighters[i] = a
+            let now_far = distance(d.fighters[i].hero, foe)
+            let aim_far = if now_far > 1.0 { now_far } else { 1.0 }
+            let bx = (foe.x - d.fighters[i].hero.x) / aim_far
+            let by = (foe.y - d.fighters[i].hero.y) / aim_far
+            if skill_kind == CHILL && is_ready && now_far < skills[slot].reach && sees(room, d.fighters[i].hero, foe) {
+                d.fighters[i].skill_ms[slot] = skills[slot].wait_ms
+                add_kills(mut won, cast(mut d, i, slot, skills[slot], bx, by, attack, room, floor))
+                return true
+            }
+            if skill_kind == SHOT && is_ready && now_far <= MAGE_REACH && sees(room, d.fighters[i].hero, foe) {
+                d.fighters[i].skill_ms[slot] = skills[slot].wait_ms
+                add_kills(mut won, cast(mut d, i, slot, skills[slot], bx, by, attack, room, floor))
+                return true
+            }
+            if d.fighters[i].hit_wait_ms == 0u32 && now_far <= MAGE_REACH && sees(room, d.fighters[i].hero, foe) {
+                let bit = skill_bit(i, 0u64, 3u32)
+                for j in 0u64..d.foes.len() { d.foes[j].hit_by = d.foes[j].hit_by & ~bit }
+                d.fighters[i].hit_wait_ms = MAGE_HIT_MS
+                if d.fighters[i].swing_ms == 0u32 {
+                    d.fighters[i].swing_ms = SWING_MS
+                    d.fighters[i].is_power_swing = false
+                }
+                d.props.push(Prop { kind: PROP_SHOT, at: d.fighters[i].hero, owner: i, way_x: bx, way_y: by, damage: attack, bit })
+            }
+            return true
+        }
+        if a.role == HEALER {
+            // healer hits only what comes close to him
+            if far < HERO_REACH && sees(room, a.hero, foe) {
+                face(mut a.hero, foe.x - a.hero.x, foe.y - a.hero.y)
+                let is_hit = a.hit_wait_ms == 0u32 && is_in_swing(a.hero, foe)
+                if is_hit { a.hit_wait_ms = HELPER_HIT_MS }
+                d.fighters[i] = a
+                if is_hit { add_kills(mut won, swing(mut d, i, room, floor, attack, false)) }
+            }
+            return false
+        }
+        if role.skill == DASH && is_ready && far >= RUSH_FROM && far <= RUSH_TO {
+            let way_x = (foe.x - a.hero.x) / far
+            let way_y = (foe.y - a.hero.y) / far
+            face(mut d.fighters[i].hero, way_x, way_y)
+            d.fighters[i].skill_ms[slot] = skills[slot].wait_ms
+            add_kills(mut won, cast(mut d, i, slot, skills[slot], way_x, way_y, attack, room, floor))
+            add_kills(mut won, rush(mut d, i, room, floor, ms))
+            return true
+        }
+        go_to(mut a, foe, HELPER_NEAR, room, step, ms)
+        let is_hit = a.hit_wait_ms == 0u32 && is_in_swing(a.hero, foe)
+        if is_hit { a.hit_wait_ms = HELPER_HIT_MS }
+        d.fighters[i] = a
+        if is_hit { add_kills(mut won, swing(mut d, i, room, floor, attack, false)) }
+        return true
+    }
+    if a.role == SCOUT && !is_chased(d) {
+        let nearest = 9999.0
+        let stone = Walker {}
+        for g in d.stones {
+            let far = distance(g.at, a.hero)
+            if far < nearest && distance(g.at, hero) < FETCH_REACH && can_walk_to(room, a.hero, g.at) { nearest = far; stone = g.at }
+        }
+        if nearest < 9999.0 {
+            go_to(mut a, stone, 1.0, room, step, ms)
+            d.fighters[i] = a
+            return true
+        }
+    }
+    false
+}
+
+// which skill of his look a helper always uses. the other one only from rank C, see `helps_now`
+fn main_slot(look: u32) -> u64 {
+    let role = LOOKS[look.to_u64()].role
+    let first = SKILLS[look.to_u64()][0].kind
+    if first == ROLES[role.to_u64()].skill || role == MAGE && first == CHILL { 0u64 } else { 1u64 }
+}
+
+// a good moment for the second skill, with a monster this far away
+fn helps_now(k: Skill, far: f32) -> bool {
+    match k.kind {
+        RING | CHILL => far < k.reach
+        RAGE => far < RUSH_TO
+        _ => false
+    }
+}
+
+// the standing fighter below 70% HP with the smallest HP part, me (0) first on a tie
+fn find_heal_target(d: Dungeon) -> u64 {
+    let found = d.fighters.len()
+    for j in 0u64..d.fighters.len() {
+        let b = d.fighters[j]
+        if b.hp == 0u32 || b.fall_ms > 0u32 || b.max_hp == 0u32 || b.is_gone || b.is_fallen { continue }
+        if b.hp * 100u32 >= b.max_hp * HEAL_BELOW { continue }
+        if found == d.fighters.len() || b.hp.to_u64() * d.fighters[found].max_hp.to_u64() < d.fighters[found].hp.to_u64() * b.max_hp.to_u64() {
+            found = j
+        }
+    }
+    found
+}
+
+// steps away from `foe`. if a wall blocks straight back, or it would drift too far from `hero`, slides sideways toward `hero`
+fn back_away(mut a: Fighter, foe: Walker, hero: Walker, room: str, step: f32) {
+    let old = a.hero
+    let dx = old.x - foe.x
+    let dy = old.y - foe.y
+    let far = (dx * dx + dy * dy).sqrt()
+    let nx = if far > 1.0 { dx / far } else { 1.0 }
+    let ny = if far > 1.0 { dy / far } else { 0.0 }
+    let side = if (hero.x - old.x) * (-ny) + (hero.y - old.y) * nx >= 0.0 { 1.0 } else { -1.0 }
+    let try_straight = a.hero
+    slide(mut try_straight, room, nx * step, ny * step)
+    if distance(old, try_straight) >= step * 0.2 && (distance(try_straight, hero) <= FOLLOW_FAR - 20.0 || distance(try_straight, hero) <= distance(old, hero)) {
+        a.hero = try_straight
+    } else {
+        slide(mut a.hero, room, -ny * side * step, nx * side * step)
+        if distance(old, a.hero) < step * 0.2 {
+            slide(mut a.hero, room, ny * side * step, -nx * side * step)
+        }
+    }
+    a.is_walking = distance(old, a.hero) > 0.0
+    a.behind = FOLLOW_GAIN
+    a.stuck_ms = 0u32
+}
+
+// the monster a helper at `at` goes for: the nearest one that is close to the hero and that he can reach (or see for a mage).
+// when a wall is between them he follows the hero instead, who is in the fight
+fn find_prey(d: Dungeon, hero: Walker, at: Walker, room: str, is_ranged: bool = false) -> u64 {
+    let found = d.foes.len()
+    let nearest = 9999.0
+    for i in 0u64..d.foes.len() {
+        let f = d.foes[i]
+        let far = distance(at, f.at)
+        let reaches = if is_ranged { sees(room, at, f.at) } else { can_walk_to(room, at, f.at) }
+        if can_fight(f) && far < nearest && distance(hero, f.at) <= LEAD_REACH && reaches {
+            found = i
+            nearest = far
+        }
+    }
+    found
+}
+
+// some monster is about to hit him
+fn is_wound_up_at(d: Dungeon, who: u64) -> bool {
+    for f in d.foes { if f.state == FOE_WINDUP && f.target == who { return true } }
+    false
+}

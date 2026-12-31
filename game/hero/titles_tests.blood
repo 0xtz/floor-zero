@@ -1,0 +1,188 @@
+/// Tests: titles and best floor times.
+namespace preview
+
+test "titles are earned for their deeds once, not for almost" {
+    // Slime Sweeper: 99 no, 100 yes, 101 stays once
+    let s = Model { in_town: false, floor: 1u32, fights_won: 98u32 }
+    s.dungeon.killed = 1u32
+    reward(mut s, Kills { count: 1u32, xp: 5u32, name: "Cave Slime" })
+    assert !has_title(s, TITLE_SLIME_SWEEPER)
+    reward(mut s, Kills { count: 1u32, xp: 5u32, name: "Cave Slime" })
+    assert has_title(s, TITLE_SLIME_SWEEPER)
+    let bits = s.title_bits
+    reward(mut s, Kills { count: 1u32, xp: 5u32, name: "Cave Slime" })
+    assert s.title_bits == bits
+
+    // Fang Collector: 2 no, 3 yes on solo return home
+    let fc = Model { in_town: false, floor: 1u32, fangs: 2u32, trip_fangs: 0u32 }
+    go_town(mut fc)
+    assert !has_title(fc, TITLE_FANG_COLLECTOR)
+    let fc2 = Model { in_town: false, floor: 1u32, fangs: 2u32, trip_fangs: 1u32 }
+    go_town(mut fc2)
+    assert has_title(fc2, TITLE_FANG_COLLECTOR)
+
+    // Deep Walker: floor 9 no, floor 10 yes
+    let dw = Model { in_town: false, floor: 9u32, is_record_run: true }
+    clear_floor(mut dw, "Silver Ape")
+    assert !has_title(dw, TITLE_DEEP_WALKER)
+    let dw2 = Model { in_town: false, floor: LAST_FLOOR, is_record_run: true }
+    clear_floor(mut dw2, "Deep Wraith")
+    assert has_title(dw2, TITLE_DEEP_WALKER) && dw2.best_floor == LAST_FLOOR
+
+    // Untouched: boss hit -> no, boss no hit -> yes
+    let ut_hit = Model { in_town: false, floor: DEEP_CAVES_MINI_BOSS, is_record_run: true, was_hit_on_floor: false }
+    take_hit(mut ut_hit, 10u32)
+    assert ut_hit.was_hit_on_floor
+    clear_floor(mut ut_hit, "Horn Brute")
+    assert !has_title(ut_hit, TITLE_UNTOUCHED)
+    let ut_ok = Model { in_town: false, floor: DEEP_CAVES_MINI_BOSS, is_record_run: true, was_hit_on_floor: false }
+    clear_floor(mut ut_ok, "Horn Brute")
+    assert has_title(ut_ok, TITLE_UNTOUCHED)
+
+    // Fast Feet: < 360000 ms yes, == 360000 ms no
+    let ff_no = Model { in_town: false, floor: DEEP_CAVES_MINI_BOSS, is_record_run: true, is_fast_run: true, trip_ms: FAST_FEET_MS }
+    clear_floor(mut ff_no, "Horn Brute")
+    assert !has_title(ff_no, TITLE_FAST_FEET)
+    let ff_ok = Model { in_town: false, floor: DEEP_CAVES_MINI_BOSS, is_record_run: true, is_fast_run: true, trip_ms: FAST_FEET_MS - 50u32 }
+    clear_floor(mut ff_ok, "Horn Brute")
+    assert has_title(ff_ok, TITLE_FAST_FEET)
+
+    // Empty Pockets: potion or blue potion ends it
+    let ep_pot = Model { in_town: false, floor: LAST_FLOOR, is_record_run: true, is_no_potion_run: true, hero_hp: 5u32 }
+    ep_pot.items[POTION] = 1u32
+    drink(mut ep_pot, POTION)
+    assert !ep_pot.is_no_potion_run
+    clear_floor(mut ep_pot, "Deep Wraith")
+    assert !has_title(ep_pot, TITLE_EMPTY_POCKETS)
+
+    let ep_ok = Model { in_town: false, floor: LAST_FLOOR, is_record_run: true, is_no_potion_run: true }
+    clear_floor(mut ep_ok, "Deep Wraith")
+    assert has_title(ep_ok, TITLE_EMPTY_POCKETS)
+
+    // Status Update triggers once on a new title
+    assert has_grown(Status { titles: 0u32 }, Status { titles: title_bit(TITLE_DEEP_WALKER) })
+    assert !has_grown(Status { titles: title_bit(TITLE_DEEP_WALKER) }, Status { titles: title_bit(TITLE_DEEP_WALKER) })
+}
+
+test "pause, sheet, settings, reload, helpers and party give no record" {
+    let s = Model {}
+    enter_dungeon(mut s)
+    assert s.is_record_run && s.is_fast_run && s.is_no_potion_run && !s.floor_started
+    // first step starts timers
+    tick(mut s, 0, -1, 0u32, 50u32)
+    assert s.floor_started && s.floor_ms == 50u32 && s.trip_ms == 50u32
+    // paused: time stands still
+    s.is_paused = true
+    tick(mut s, 0, -1, 0u32, 50u32)
+    assert s.floor_ms == 50u32 && s.trip_ms == 50u32
+    // hero sheet open: time stands still
+    s.is_paused = false
+    s.show_stats = true
+    tick(mut s, 0, -1, 0u32, 50u32)
+    assert s.floor_ms == 50u32 && s.trip_ms == 50u32
+    // settings open: time stands still
+    s.show_stats = false
+    s.show_settings = true
+    tick(mut s, 0, -1, 0u32, 50u32)
+    assert s.floor_ms == 50u32 && s.trip_ms == 50u32
+    // reload in dungeon ends record run and fast run
+    s.show_settings = false
+    let words = [0u32; 65]
+    assert write_save(s, mut words[0u64..65u64]) == 65u32
+    let loaded = Model {}
+    assert read_save(mut loaded, words[0u64..65u64])
+    assert !loaded.is_record_run && !loaded.is_fast_run && !loaded.is_no_potion_run
+
+    // with a helper hired, no record run or title
+    let h = Model { hired: 1u32, offers: 7u32 }
+    enter_dungeon(mut h)
+    assert !h.is_record_run && !h.is_fast_run && !h.is_no_potion_run
+    h.floor = LAST_FLOOR
+    clear_floor(mut h, "Deep Wraith")
+    assert h.title_bits == 0u32 && h.best_times[9] == 0u32
+
+    // in a party, no record or title
+    let p = Model { is_in_party: true, is_record_run: true, floor: LAST_FLOOR }
+    clear_floor(mut p, "Deep Wraith")
+    assert p.title_bits == 0u32 && p.best_times[9] == 0u32
+}
+
+test "a reload keeps the titles for one floor, tells a new one once, and leaves the Guild" {
+    let s = Model { in_town: false, floor: 9u32, best_floor: 9u32, title_bits: title_bit(TITLE_SLIME_SWEEPER) | title_bit(TITLE_FANG_COLLECTOR), before: Status { titles: title_bit(TITLE_FANG_COLLECTOR) } }
+    let loaded = Model { is_in_guild: true }
+    // twice, a second reload must not forget it
+    for _ in 0u32..2u32 {
+        let words = save_of(s)
+        assert read_save(mut loaded, words[0u64..65u64]) && !loaded.in_town && !loaded.is_in_guild
+        assert loaded.title_bits == s.title_bits && loaded.before.titles == title_bit(TITLE_FANG_COLLECTOR)
+        s = loaded.clone()
+    }
+    loaded.floor = LAST_FLOOR
+    loaded.floor_ms = 60000u32
+    clear_floor(mut loaded, "Deep Wraith")
+    assert has_title(loaded, TITLE_DEEP_WALKER) && has_title(loaded, TITLE_UNTOUCHED)
+    assert !has_title(loaded, TITLE_EMPTY_POCKETS) && loaded.best_times[9] == 0u32
+    go_town(mut loaded)
+    assert loaded.is_status_update && loaded.show_stats
+    let home = save_of(loaded)
+    assert read_save(mut loaded, home[0u64..65u64]) && !loaded.is_status_update
+}
+
+test "a floor left open for days still gives a save the server takes" {
+    let s = Model { in_town: false, floor: 1u32, is_record_run: true, floor_started: true, floor_ms: MOST_RECORD_MS }
+    enter_floor_now(mut s)
+    s.floor_started = true
+    s.floor_ms = MOST_RECORD_MS
+    let _ = tick_hero(mut s, 0, 0, 0u32, 50u32)
+    assert s.floor_ms == MOST_RECORD_MS && MOST_RECORD_MS / 100u32 < 1000000u32
+}
+
+test "best floor times keep faster runs and clean invalid saves" {
+    let s = Model { in_town: false, floor: 1u32, is_record_run: true, floor_ms: 8200u32 }
+    clear_floor(mut s, "Cave Slime")
+    assert s.best_times[0] == 82u32
+    // slower time does not overwrite
+    s.floor_ms = 9500u32
+    clear_floor(mut s, "Cave Slime")
+    assert s.best_times[0] == 82u32
+    // faster time replaces
+    s.floor_ms = 6400u32
+    clear_floor(mut s, "Cave Slime")
+    assert s.best_times[0] == 64u32
+    // sub-5s time is ignored
+    s.floor_ms = 4900u32
+    clear_floor(mut s, "Cave Slime")
+    assert s.best_times[0] == 64u32
+
+    // pick title works only for owned titles
+    pick_title(mut s, 1u32)
+    assert s.chosen_title == 0u32
+    s.title_bits = title_bit(TITLE_DEEP_WALKER)
+    pick_title(mut s, 6u32)
+    assert s.chosen_title == 6u32
+    pick_title(mut s, 0u32)
+    assert s.chosen_title == 0u32
+    pick_title(mut s, 6u32)
+
+    // save & load keeps valid values and cleans invalid ones
+    s.best_floor = 5u32
+    let words = [0u32; 65]
+    assert write_save(s, mut words[0u64..65u64]) == 65u32
+    words[OLD_53_SAVE_WORDS] = 0b100000u32 | 64u32
+    words[TIMES_AT + 5u64] = 100u32
+    words[TIMES_AT + 6u64] = 100u32
+    words[TIMES_AT + 1u64] = 49u32
+    let loaded = Model {}
+    assert read_save(mut loaded, words[0u64..65u64])
+    assert loaded.title_bits == title_bit(TITLE_DEEP_WALKER)
+    assert loaded.chosen_title == 6u32
+    assert loaded.best_times[0] == 64u32
+    assert loaded.best_times[1] == 0u32
+    assert loaded.best_times[5] == 0u32
+    assert loaded.best_times[6] == 0u32
+
+    // old 53-word save loads with no titles and no times
+    let old53 = Model {}
+    assert read_save(mut old53, words[0u64..53u64])
+    assert old53.title_bits == 0u32 && old53.chosen_title == 0u32 && old53.best_times[0] == 0u32
+}

@@ -1,0 +1,214 @@
+/// What is in a dungeon: fighters, monsters, stones and things on the floor, and the states they can be in.
+namespace preview
+
+const FOE_WANDER: u32 = 0u32
+const FOE_CHASE: u32 = 1u32
+const FOE_WINDUP: u32 = 2u32
+const FOE_REST: u32 = 3u32
+const FOE_DYING: u32 = 4u32
+// still in the wall: it cracks (each monster has its own crack_ms), then leaps out.
+// nobody can hit it and it hits nobody
+const FOE_EMERGE: u32 = 5u32
+
+// what else is on the floor, drawn by web/map.js
+const PROP_BOMB: u32 = 0u32
+const PROP_BLAST: u32 = 1u32
+const PROP_BOLT: u32 = 2u32
+const PROP_CHEST: u32 = 3u32
+const PROP_OPEN_CHEST: u32 = 4u32
+// a skill's shot, and what a RING, CHILL or HEAL leaves to see for a moment
+const PROP_SHOT: u32 = 5u32
+const PROP_RING: u32 = 6u32
+const PROP_CHILL: u32 = 7u32
+const PROP_HEAL: u32 = 8u32
+
+// how many heroes and helpers a dungeon can hold. `Foe.hit_by` has room for no more, see `skill_bit`
+const MOST_FIGHTERS: u64 = 4u64
+
+// monster rush states stored on Dungeon.rush_state (0 and 3 report 0 to map.js)
+const RUSH_NONE: u32 = 0u32
+const RUSH_WARN: u32 = 1u32
+const RUSH_ACTIVE: u32 = 2u32
+const RUSH_DONE: u32 = 3u32
+
+// how a walker gets around walls, see `chase`
+@derive(Copy)
+pub struct Path {
+    // a monster that sees nobody strolls this way
+    way_x: f32 = 0.0
+    way_y: f32 = 0.0
+    // time left to follow a wall that blocks the chase, and the side the wall is on
+    detour_ms: u32 = 0u32
+    into_x: f32 = 0.0
+    into_y: f32 = 0.0
+}
+
+@derive(Copy)
+pub struct Foe {
+    // 0 is this floor's main monster, 1 its other monster
+    kind: u32 = 0u32
+    at: Walker = Walker {}
+    hp: u32 = 1u32
+    state: u32 = 0u32
+    // time spent in this state
+    state_ms: u32 = 0u32
+    hurt_ms: u32 = 0u32
+    path: Path = Path {}
+    // time left at half speed
+    chill_ms: u32 = 0u32
+    // one bit for each dash or shot that already hit it, see `skill_bit`
+    hit_by: u32 = 0u32
+    // the place in `fighters` of the one it is after
+    target: u64 = 0u64
+    // on a boss floor: true after finishing an attack at a shield, so the next attack skips shields
+    skip_shield: bool = false
+    // spawned as part of a dungeon pack: chases the nearest living hero instead of wandering behind walls
+    is_pack: bool = false
+    // spawned during a monster rush: 70% HP, full XP, does not advance wave_spawned
+    is_rush: bool = false
+    // HP this monster spawned with (0 = use monster_of(floor, kind).max_hp, for hand-built test foes)
+    max_hp: u32 = 0u32
+}
+
+// a magic stone on the floor. `kind` is the Foe.kind of the monster that dropped it
+@derive(Copy)
+pub struct Stone {
+    kind: u32 = 0u32
+    at: Walker = Walker {}
+    is_crystal: bool = false
+    is_fang: bool = false
+    // dropped during a monster rush: worth double if the rush is survived
+    is_rush: bool = false
+}
+
+@derive(Copy)
+pub struct Prop {
+    kind: u32 = 0u32
+    at: Walker = Walker {}
+    // a bomb, bolt, shot or flash: the place in `fighters` of whose it is
+    owner: u64 = 0u64
+    // a heal flash: the place in `fighters` of who was healed
+    target: u64 = 0u64
+    // a bomb: time left. the others: time since it began
+    ms: u32 = 0u32
+    // a ring or chill: how far it goes
+    reach: f32 = 0.0
+    // a shot: where it flies, what it does and its `skill_bit`
+    way_x: f32 = 0.0
+    way_y: f32 = 0.0
+    damage: u32 = 0u32
+    bit: u32 = 0u32
+}
+
+// one who walks and fights in the dungeon
+@derive(Copy)
+pub struct Fighter {
+    hero: Walker = Walker {}
+    // how far monsters see him
+    sight: f32 = SIGHT
+    // time left on each of these, 0 = ready
+    swing_ms: u32 = 0u32
+    power_ms: u32 = 0u32
+    jump_ms: u32 = 0u32
+    bolt_ms: u32 = 0u32
+    safe_ms: u32 = 0u32
+    is_power_swing: bool = false
+    // time left until the V and the Z skill are ready
+    skill_ms: [u32; 2] = [0u32; 2]
+    // a skill at work: see `end_skills`
+    guard_ms: u32 = 0u32
+    rage_ms: u32 = 0u32
+    // percent more attack
+    rage: u32 = 0u32
+    // pixels left to rush
+    dash: f32 = 0.0
+    dash_x: f32 = 0.0
+    dash_y: f32 = 0.0
+    dash_damage: u32 = 0u32
+    dash_bit: u32 = 0u32
+    // time left until this fighter can drink another healing potion (shared between small and big)
+    potion_ms: u32 = 0u32
+    // time since the hero died, 0 = alive
+    fall_ms: u32 = 0u32
+    // the hero stepped away from the stairs / exit, so they do not trigger on spawn
+    is_off_stairs: bool = false
+    is_off_exit: bool = false
+    // the hero was already told that the chest needs a key
+    is_at_chest: bool = false
+    // time left in which this hero's helpers attack, see `lead`
+    lead_ms: u32 = 0u32
+    // a friend of a party who went home or died. he keeps his place in `fighters`, nobody sees him
+    is_gone: bool = false
+    // a friend of a party lying at 0 HP waiting to be helped up: monsters ignore him, still drawn
+    is_fallen: bool = false
+    // walks behind a hero and fights beside him, see `move_helpers`
+    is_helper: bool = false
+    // a helper: who he looks like, a place in LOOKS, and what he does, a place in ROLES
+    look: u32 = 0u32
+    role: u32 = NO_ROLE
+    // hired in the Guild: his plate + 1, and gone after the hunt. 0 = one of a test, who stays
+    hired: u64 = 0u64
+    // in a party: the place in `fighters` of the real player who hired this helper
+    owner: u64 = 0u64
+    // uses both skills of his look, see Rank
+    has_second: bool = false
+    // the numbers of a hero are in Model. at 0 hp a helper lies there until the next floor
+    hp: u32 = 1u32
+    max_hp: u32 = 1u32
+    attack: u32 = 0u32
+    defense: u32 = 0u32
+    speed: u32 = 0u32
+    // time left until his next hit
+    hit_wait_ms: u32 = 0u32
+    // total damage dealt to monsters, for balance tests
+    dealt: u32 = 0u32
+    path: Path = Path {}
+    is_walking: bool = false
+    // where he last saw the one he follows, and whether he still has to look there
+    last_seen: Walker = Walker {}
+    is_searching: bool = false
+    // how much closer his own steps must bring him to count, and the time since they did
+    behind: f32 = FOLLOW_GAIN
+    stuck_ms: u32 = 0u32
+}
+
+pub struct Dungeon {
+    // number 0 is me. at most MOST_FIGHTERS
+    fighters: Vec<Fighter> = [Fighter {}]
+    foes: Vec<Foe> = []
+    stones: Vec<Stone> = []
+    // at most 13 for each fighter: the 5 bombs one can carry, a bolt, a chest, 4 shots and 2 flashes of skills
+    props: Vec<Prop> = []
+    spawned: u32 = 0u32
+    wave_spawned: u32 = 0u32
+    killed: u32 = 0u32
+    spawn_ms: u32 = 300u32
+    respawn_ms: u32 = 0u32
+    pack_left: u32 = 0u32
+    spawn_turn: u64 = 0u64
+    // true in a party of 2+ real players: helpers add +30% monster HP there (0% when playing alone)
+    is_party: bool = false
+    // monster rush state (per dungeon, shared in a party)
+    had_rush: bool = false
+    is_rush_floor: bool = false
+    rush_state: u32 = RUSH_NONE
+    rush_ms: u32 = 0u32
+    rush_bonus_value: u32 = 0u32
+    luck: u64 = 1u64
+}
+
+pub struct Kills {
+    count: u32 = 0u32
+    xp: u32 = 0u32
+    name: str = ""
+}
+
+// stones picked up in one moment. count includes crystals and rare fangs, value only crystals
+pub struct Found {
+    count: u32 = 0u32
+    value: u32 = 0u32
+    crystals: u32 = 0u32
+    fangs: u32 = 0u32
+    fang_name: str = ""
+    fang_value: u32 = 0u32
+}

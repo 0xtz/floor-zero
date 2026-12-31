@@ -8,7 +8,7 @@ export type Timer = ReturnType<typeof setTimeout> | number
 type ReadPlane = (handle: bigint, ptr: number, cap: number) => number
 type LoadWords = (handle: bigint, ptr: number, count: number) => number
 
-// what surface.wasm exports. the edge to Blood: tsc cannot check these against floor_zero_ui.blood.
+// what surface.wasm exports. the edge to Blood: tsc cannot check these against game/exports.
 // a yes or no comes back as 0 or 1, a handle is a u64
 export interface GameExports {
   memory: WebAssembly.Memory

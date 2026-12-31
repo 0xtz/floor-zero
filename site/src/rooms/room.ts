@@ -2,7 +2,7 @@
 // One compiled surface.wasm module is shared; each player owns one instance.
 
 // Indexes into the f32 array written by `read_surface_tick`
-// (see `read_surface_tick` in game/floor_zero_ui.blood and `draw` in game/web/src/map.ts).
+// (see `read_surface_tick` in game/exports/hero.blood and `draw` in game/web/src/map.ts).
 export const TICK_INDEX = {
   X: 0,
   Y: 1,
@@ -34,7 +34,7 @@ const VALID_KEYS_MASK = KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN
 const SAVE_CAP = 128
 const TICK_CAP = 1024
 
-// 13-word OLD_SAVE_WORDS layout accepted by `read_save` in game/floor_zero_ui.blood:
+// 13-word OLD_SAVE_WORDS layout accepted by `read_save` in game/hero/save.blood:
 // [version=1, level=0, hp=20, xp=0, trip_xp=0, in_town=0, floor=6, ...zeros]
 const FLOOR_6_SAVE = new Uint32Array([1, 0, 20, 0, 0, 0, SAFE_FLOOR, 0, 0, 0, 0, 0, 0])
 

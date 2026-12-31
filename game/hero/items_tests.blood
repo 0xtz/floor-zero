@@ -1,0 +1,339 @@
+/// Tests: potions, bombs, bolts, scrolls, chests, stones and fangs.
+namespace preview
+
+test "stones picked up are kept in town, lost on death, and left behind on the floor" {
+    let s = Model { magic_stones: 2u32 }
+    enter_middle(mut s)
+    s.dungeon.stones.push(Stone {})
+    s.dungeon.stones.push(Stone { at: Walker { x: 700.0 } })
+    tick(mut s, 0, 0, 0u32, 16u32)
+    assert s.trip_stones == 1u32 && s.dungeon.stones.len() == 1u64
+    go_town(mut s)
+    assert s.magic_stones == 3u32 && s.trip_stones == 0u32
+    enter_middle(mut s)
+    assert s.dungeon.stones.len() == 0u64
+    s.dungeon.stones.push(Stone {})
+    tick(mut s, 0, 0, 0u32, 16u32)
+    assert s.trip_stones == 1u32
+    take_hit(mut s, 999u32)
+    assert s.magic_stones == 3u32 && s.trip_stones == 0u32
+}
+
+test "deeper stones sell for more, and the bosses drop 60 and 200" {
+    let s = Model {}
+    let expected = 0u32
+    for floor in 1u32..=LAST_FLOOR {
+        enter_middle(mut s)
+        s.floor = floor
+        s.dungeon.stones.push(Stone {})
+        tick(mut s, 0, 0, 0u32, 16u32)
+        let worth = monster_of(floor, 0u32).stone_value
+        assert s.trip_stones_value == worth
+        expected += worth
+        go_town(mut s)
+    }
+    assert s.magic_stones == 10u32 && s.stones_value == expected && expected == 318u32
+    sell_stones(mut s)
+    assert s.gold == 0u32
+    go_to_counter(mut s, RECEPTION)
+    sell_stones(mut s)
+    sell_stones(mut s)
+    assert s.gold == 318u32 && s.magic_stones == 0u32 && s.stones_value == 0u32
+}
+
+test "on floor 2 a goblin drops a stone worth 3 and a cinder slime one worth 2" {
+    let s = in_dungeon()
+    s.floor = 2u32
+    // kind 0 is tunnel_goblin (3g), kind 1 is low_level_slime (2g)
+    for kind in 0u32..=1u32 {
+        s.dungeon.foes.clear()
+        s.dungeon.stones.clear()
+        s.trip_stones_value = 0u32
+        s.dungeon.foes.push(Foe { kind, hp: 1u32 })
+        swing_at_foes(mut s, true)
+        // a lucky crystal or fang is not part of this
+        s.dungeon.stones.truncate(1u64)
+        pick_up(mut s)
+        assert s.trip_stones_value == 3u32 - kind
+        assert s.message == "+1 magic stone, worth ${3u32 - kind} gold"
+    }
+    // both at once
+    s.dungeon.stones.push(Stone {})
+    s.dungeon.stones.push(Stone { kind: 1u32 })
+    s.trip_stones = 0u32
+    s.trip_stones_value = 0u32
+    pick_up(mut s)
+    assert s.trip_stones == 2u32 && s.trip_stones_value == 5u32
+}
+
+test "potions heal in the dungeon only, share an 8s wait, not at full hp, not while falling, and reload keeps whole wait" {
+    let s = Model { hero_hp: 5u32 }
+    s.items[POTION] = 2u32
+    s.items[BIG_POTION] = 1u32
+    tick(mut s, 0, 0, TAPS_POTION, 16u32)
+    assert s.hero_hp == 5u32 && s.dungeon.fighters[ME].potion_ms == 0u32
+    enter_middle(mut s)
+    tick(mut s, 0, 0, TAPS_POTION, 16u32)
+    assert s.hero_hp == 15u32 && s.items[POTION] == 1u32 && s.dungeon.fighters[ME].potion_ms == POTION_WAIT_MS
+    // big potion shares the cooldown and is refused right after
+    tick(mut s, 0, 0, TAPS_BIG_POTION, 16u32)
+    assert s.hero_hp == 15u32 && s.items[BIG_POTION] == 1u32
+    assert potion_ready_part(s) < 1.0
+    // wait out the rest of the 8s cooldown
+    for _ in 0u32..160u32 { pass_waits(mut s, 50u32) }
+    assert s.dungeon.fighters[ME].potion_ms == 0u32 && potion_ready_part(s) == 1.0
+    tick(mut s, 0, 0, TAPS_BIG_POTION, 16u32)
+    assert s.hero_hp == 20u32 && s.items[BIG_POTION] == 0u32 && s.dungeon.fighters[ME].potion_ms == POTION_WAIT_MS
+    // full hp does not consume a potion
+    s.dungeon.fighters[ME].potion_ms = 0u32
+    tick(mut s, 0, 0, TAPS_POTION, 16u32)
+    assert s.items[POTION] == 1u32
+    // reload sets WHOLE_WAIT so reloading never shortens the cooldown
+    let words: [u32; 65] = [0u32; 65]
+    assert write_save(s, mut words[0u64..65u64]) == 65u32
+    // reload in town resets party flags and starts potion ready
+    words[5] = 1u32
+    let town_loaded = Model { party_windows: 6u32, party_needed: 12u32 }
+    assert read_save(mut town_loaded, words[0u64..65u64])
+    assert town_loaded.party_windows == 0u32 && town_loaded.party_needed == 0u32
+    assert town_loaded.dungeon.fighters[ME].potion_ms == 0u32
+    // reload inside the dungeon sets WHOLE_WAIT so reloading never shortens the cooldown
+    words[5] = 0u32
+    let loaded = Model { party_windows: 6u32, party_needed: 12u32 }
+    assert read_save(mut loaded, words[0u64..65u64])
+    assert loaded.party_windows == 0u32 && loaded.party_needed == 0u32
+    assert loaded.dungeon.fighters[ME].potion_ms == WHOLE_WAIT
+    pass_waits(mut loaded, 16u32)
+    assert loaded.dungeon.fighters[ME].potion_ms == POTION_WAIT_MS
+    take_hit(mut s, 999u32)
+    s.dungeon.fighters[ME].potion_ms = 0u32
+    tick(mut s, 0, 0, TAPS_POTION, 16u32)
+    assert s.hero_hp == 0u32 && s.items[POTION] == 1u32
+}
+
+test "a bomb hits all near after its fuse, not the hero, and its kills count" {
+    let s = in_dungeon()
+    s.dungeon.foes.push(Foe { hp: 12u32, at: Walker { x: ROOM_SPAWN_X + 60.0 }, state: FOE_REST })
+    s.dungeon.foes.push(Foe { hp: 50u32, at: Walker { x: ROOM_SPAWN_X - 60.0 }, state: FOE_REST })
+    s.dungeon.foes.push(Foe { hp: 50u32, at: Walker { x: ROOM_SPAWN_X - 260.0 }, state: FOE_REST })
+    tick(mut s, 0, 0, TAPS_BOMB, 0u32)
+    assert s.items[BOMB] == 4u32 && s.dungeon.props.len() == 1u64
+    s.dungeon.fighters[ME].safe_ms = 5000u32
+    for _ in 0u32..17u32 { tick(mut s, 0, 0, 0u32, 50u32) }
+    assert s.dungeon.foes[0].hp == 12u32
+    tick(mut s, 0, 0, 0u32, 50u32)
+    assert s.dungeon.props[0].kind == PROP_BLAST && s.hero_hp == 20u32
+    assert s.dungeon.foes[0].hp == 0u32 && s.dungeon.foes[1].hp == 50u32 - s.hero_attack - BOMB_DAMAGE && s.dungeon.foes[2].hp == 50u32
+    assert s.trip_xp == cave_slime().xp && s.fights_won == 1u32 && s.dungeon.killed == 1u32 && s.dungeon.stones.len() >= 1u64
+    for _ in 0u32..6u32 { tick(mut s, 0, 0, 0u32, 50u32) }
+    assert s.dungeon.props.len() == 0u64
+}
+
+test "a fire bolt needs the book, hits only the first monster, stops at walls and cools down" {
+    let s = in_dungeon()
+    s.dungeon.fighters[ME].hero.facing = FACE_RIGHT
+    s.dungeon.foes.push(Foe { hp: 90u32, at: Walker { x: ROOM_SPAWN_X + 200.0 }, state: FOE_REST })
+    s.dungeon.foes.push(Foe { hp: 90u32, at: Walker { x: ROOM_SPAWN_X + 150.0 }, state: FOE_REST })
+    s.items[SPELL_BOOK] = 0u32
+    tick(mut s, 0, 0, HOLDS_BOLT, 16u32)
+    assert s.dungeon.props.len() == 0u64
+    s.items[SPELL_BOOK] = 1u32
+    for _ in 0u32..30u32 { tick(mut s, 0, 0, HOLDS_BOLT, 16u32) }
+    assert s.dungeon.foes[0].hp == 90u32 && s.dungeon.foes[1].hp == 90u32 - s.hero_attack
+    assert s.dungeon.props.len() == 0u64 && s.dungeon.fighters[ME].bolt_ms > 0u32
+    // a wall is 100 px to the left here, the monster behind it is safe
+    let walled = Dungeon {}
+    walled.foes.push(Foe { hp: 90u32, at: Walker { x: 1008.0, y: 760.0 } })
+    walled.props.push(Prop { kind: PROP_BOLT, at: Walker { x: 1008.0, y: 600.0, facing: FACE_DOWN } })
+    for _ in 0u32..60u32 { let _ = move_props(mut walled, deep_caves_room(), 1u32, [5u32; 4], 16u32) }
+    assert walled.foes[0].hp == 90u32 && walled.props.len() == 0u64
+}
+
+test "a blue potion readies Power Strike and is never wasted" {
+    let s = in_dungeon()
+    s.dungeon.fighters[ME].power_ms = 3000u32
+    tick(mut s, 0, 0, TAPS_BLUE_POTION, 16u32)
+    assert s.items[BLUE_POTION] == 2u32
+    s.fights_won = POWER_STRIKE_AT
+    tick(mut s, 0, 0, TAPS_BLUE_POTION, 16u32)
+    assert s.items[BLUE_POTION] == 1u32 && s.dungeon.fighters[ME].power_ms == 0u32
+    tick(mut s, 0, 0, TAPS_BLUE_POTION, 16u32)
+    assert s.items[BLUE_POTION] == 1u32
+}
+
+test "a scroll takes everything home and counts as running only like the exit" {
+    let s = in_dungeon()
+    s.trip_xp = 5u32
+    s.trip_stones = 2u32
+    s.trip_stones_value = 27u32
+    tick(mut s, 0, 0, TAPS_SCROLL, 16u32)
+    assert s.in_town && s.items[SCROLL] == 1u32 && s.hero_xp == 5u32 && s.magic_stones == 2u32 && s.stones_value == 27u32 && s.times_run == 0u32
+}
+
+test "items are not used up in town, while falling or at zero" {
+    let all = TAPS_BOMB | HOLDS_BOLT | TAPS_BLUE_POTION | TAPS_SCROLL
+    let s = in_dungeon()
+    go_town(mut s)
+    s.fights_won = POWER_STRIKE_AT
+    s.dungeon.fighters[ME].power_ms = 3000u32
+    tick(mut s, 0, 0, all, 16u32)
+    assert s.items[BOMB] == 5u32 && s.items[BLUE_POTION] == 2u32 && s.items[SCROLL] == 2u32
+    enter_middle(mut s)
+    s.dungeon.props.clear()
+    take_hit(mut s, 999u32)
+    tick(mut s, 0, 0, all, 16u32)
+    assert s.items[BOMB] == 5u32 && s.items[BLUE_POTION] == 2u32 && s.items[SCROLL] == 2u32 && s.dungeon.props.len() == 0u64
+    let empty = Model { fights_won: POWER_STRIKE_AT }
+    enter_middle(mut empty)
+    empty.dungeon.props.clear()
+    empty.dungeon.fighters[ME].power_ms = 3000u32
+    tick(mut empty, 0, 0, all, 16u32)
+    assert !empty.in_town && empty.dungeon.props.len() == 0u64 && empty.dungeon.fighters[ME].power_ms > 0u32
+}
+
+test "with a lantern a monster notices the hero later" {
+    for has_lantern in [false, true] {
+        let s = Model {}
+        if has_lantern { s.items[LANTERN] = 1u32 }
+        enter_middle(mut s)
+        s.dungeon.foes.push(Foe { hp: 12u32, at: Walker { x: ROOM_SPAWN_X + 300.0 } })
+        tick(mut s, 0, 0, 0u32, 16u32)
+        assert (s.dungeon.foes[0].state == FOE_WANDER) == has_lantern
+    }
+}
+
+test "about one floor in four has a chest" {
+    let d = Dungeon {}
+    let chests = 0u64
+    for _ in 0u32..1000u32 {
+        enter_floor(mut d)
+        assert d.props.len() <= 1u64
+        chests += d.props.len()
+    }
+    assert chests > 200u64 && chests < 300u64
+}
+
+test "a chest needs a key, says so once, and gives gold and only new gear" {
+    let s = in_dungeon()
+    s.items[GOLDEN_KEY] = 0u32
+    s.dungeon.props.push(Prop { kind: PROP_CHEST })
+    let rev = s.ui_rev
+    for _ in 0u32..30u32 { tick(mut s, 0, 0, 0u32, 16u32) }
+    assert s.ui_rev == rev + 1u32 && s.dungeon.props[0].kind == PROP_CHEST && s.gold == 0u32
+    let gear = 0u32
+    s.floor = 4u32
+    for _ in 0u32..200u32 {
+        let had = s.items
+        s.items[GOLDEN_KEY] = 1u32
+        s.dungeon.props.clear()
+        s.dungeon.props.push(Prop { kind: PROP_CHEST })
+        s.dungeon.fighters[ME].is_at_chest = false
+        s.gold = 0u32
+        use_chest(mut s)
+        assert s.items[GOLDEN_KEY] == 0u32 && s.gold == 60u32 && s.dungeon.props[0].kind == PROP_OPEN_CHEST
+        for i in 0u64..GOLDEN_KEY {
+            if s.items[i] == had[i] { continue }
+            assert had[i] == 0u32 && s.items[i] == 1u32 && is_gear(SHOP[i].kind)
+            gear += 1u32
+        }
+    }
+    assert gear >= 4u32 && s.items[2] == 1u32 && s.items[6] == 1u32
+    // the fang blade is only forged
+    s.floor = 9u32
+    for _ in 0u32..100u32 { find_gear(mut s) }
+    assert s.items[FANG_BLADE] == 0u32
+}
+
+test "crystals (1 in 40) and rare fangs (1 in 60, never from bosses) drop and are lost on death" {
+    let d = Dungeon { fighters: [Fighter { hero: Walker { facing: FACE_RIGHT } }] }
+    let crystals = 0u32
+    let fangs = 0u32
+    for _ in 0u32..2400u32 {
+        d.foes.clear()
+        d.stones.clear()
+        d.foes.push(Foe {})
+        assert swing(mut d, ME, deep_caves_room(), 3u32, 5u32, false).count == 1u32
+        let found = pick_up_stones(mut d, ME, 3u32)
+        crystals += found.crystals
+        if found.fang_value > 0u32 {
+            assert found.fang_name == "Kobold" && found.fang_value == 80u32
+            fangs += 1u32
+        }
+    }
+    assert crystals > 30u32 && crystals < 90u32
+    assert fangs > 15u32 && fangs < 70u32
+    // bosses never drop a fang
+    for boss_floor in [DEEP_CAVES_MINI_BOSS, LAST_FLOOR] {
+        for _ in 0u32..500u32 {
+            d.foes.clear()
+            d.stones.clear()
+            d.foes.push(Foe {})
+            assert swing(mut d, ME, deep_caves_boss_room(), boss_floor, 5u32, false).count == 1u32
+            let found = pick_up_stones(mut d, ME, boss_floor)
+            assert found.fang_value == 0u32
+        }
+    }
+    // kobold fang message and loss on death
+    let s = in_dungeon()
+    s.floor = 3u32
+    s.dungeon.stones.push(Stone { kind: 0u32, is_fang: true })
+    tick(mut s, 0, 0, 0u32, 16u32)
+    assert s.trip_fangs == 1u32 && s.trip_fangs_value == 80u32 && s.trip_stones == 0u32 && s.trip_stones_value == 0u32
+    assert s.message == "Rare drop: Kobold Fang, worth 80 gold"
+    s.dungeon.stones.push(Stone { is_crystal: true })
+    tick(mut s, 0, 0, 0u32, 16u32)
+    assert s.trip_stones == 1u32 && s.trip_stones_value == 25u32
+    // a fang from an earlier trip is safe at home
+    s.fangs = 1u32
+    s.fangs_value = 60u32
+    take_hit(mut s, 999u32)
+    assert s.message == "You died. Lost 0 XP, 1 magic stone and 1 fang"
+    assert s.trip_stones == 0u32 && s.trip_stones_value == 0u32 && s.trip_fangs == 0u32 && s.trip_fangs_value == 0u32
+    for _ in 0u32..20u32 { tick(mut s, 0, 0, 0u32, 50u32) }
+    assert s.in_town && s.fangs == 1u32 && s.fangs_value == 60u32
+    // stops dropping new stones once 60 lie on the floor
+    let full = Dungeon { fighters: [Fighter { hero: Walker { facing: FACE_RIGHT } }] }
+    for _ in 0u32..70u32 {
+        full.foes.clear()
+        full.foes.push(Foe { at: Walker { x: ROOM_SPAWN_X + 30.0 } })
+        let _ = swing(mut full, ME, deep_caves_room(), 1u32, 5u32, false)
+    }
+    assert full.stones.len() == MAX_FLOOR_STONES
+}
+
+test "a fang brought home is not sold with the stones, and sells on its own" {
+    let s = in_dungeon()
+    s.floor = 3u32
+    s.dungeon.stones.push(Stone {})
+    s.dungeon.stones.push(Stone { is_fang: true })
+    tick(mut s, 0, 0, 0u32, 16u32)
+    go_town(mut s)
+    assert s.message == "Back in town with 0 XP, 1 magic stone and 1 fang"
+    assert s.magic_stones == 1u32 && s.stones_value == 4u32 && s.fangs == 1u32 && s.fangs_value == 80u32 && s.trip_fangs == 0u32
+    // only at the Guild
+    sell_fang(mut s)
+    assert s.fangs == 1u32 && s.gold == 0u32
+    go_to_counter(mut s, SHOP_CORNER)
+    assert s.choice == CHOOSE_SELL
+    // X once too often: the stones go, the fang stays
+    for _ in 0u32..5u32 { tick(mut s, 0, 0, TAPS_USE, 16u32) }
+    assert s.gold == 4u32 && s.magic_stones == 0u32 && s.fangs == 1u32
+    // with the keys: Close, then the fang below it
+    open_list(mut s, SHOP_CORNER, 0, 0)
+    s.choice = CHOOSE_CLOSE
+    move_choice(mut s, 0, 1)
+    assert s.choice == CHOOSE_FANG
+    tick(mut s, 0, 0, TAPS_USE, 16u32)
+    assert s.gold == 84u32 && s.fangs == 0u32 && s.fangs_value == 0u32 && s.choice == POTION
+    sell_fang(mut s)
+    assert s.gold == 84u32
+    // different fangs sell at their average, and no gold is lost
+    s.fangs = 3u32
+    s.fangs_value = 200u32
+    s.choice = CHOOSE_FANG
+    sell_fang(mut s)
+    assert s.gold == 150u32 && s.fangs == 2u32 && s.choice == CHOOSE_FANG
+    sell_fang(mut s)
+    sell_fang(mut s)
+    assert s.gold == 284u32 && s.fangs == 0u32 && s.fangs_value == 0u32
+}

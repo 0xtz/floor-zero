@@ -1,0 +1,260 @@
+/// Tests: offers, hiring, sending away, and what a hunt costs.
+namespace preview
+
+test "10000 offers: each rank as often as the table says, never me, never the same one twice, always a shield or healer" {
+    let counts = [0u32; 7]
+    let total = 0u32
+    for r in RANKS { total += r.chance }
+    assert total == 100u32
+    let looks_seen = [0u32; 18]
+    let s = Model {}
+    for _ in 0u32..3334u32 {
+        make_offers(mut s)
+        assert s.offers >= 1u32 && s.offers <= MOST_OFFER_NUMBER
+        let plain = offers_of(s.offers, 2u32)
+        for plate in 0u64..PLATE_COUNT {
+            counts[plain[plate].rank.to_u64()] += 1u32
+            looks_seen[plain[plate].look.to_u64()] += 1u32
+        }
+        for look in 0u32..LOOK_COUNT {
+            let offers = offers_of(s.offers, look)
+            let is_safe = false
+            for plate in 0u64..PLATE_COUNT {
+                let o = offers[plate]
+                // the rank and so the price is the same for every hero, and nobody but me is replaced
+                assert o.rank == plain[plate].rank && o.look != look && LOOKS[o.look.to_u64()].role != NO_ROLE
+                assert o.look == plain[plate].look || plain[plate].look == look
+                if can_protect(o.look) { is_safe = true }
+            }
+            assert is_safe && offers[0].look != offers[1].look && offers[0].look != offers[2].look && offers[1].look != offers[2].look
+        }
+        s.fights_won += NEW_OFFERS_AFTER
+    }
+    // within 1 point of 100
+    for i in 0u64..7u64 {
+        let wanted = RANKS[i].chance * 100u32
+        assert counts[i] + 100u32 >= wanted && counts[i] <= wanted + 100u32
+    }
+    for look in 0u64..18u64 { assert (looks_seen[look] > 300u32) == (LOOKS[look].role != NO_ROLE) }
+}
+
+test "50 reloads in town show the same offers, and 3 kills do not change them but 4 do" {
+    let s = Model { gold: 100u32, fights_won: 7u32 }
+    assert s.offers == 0u32
+    enter_guild(mut s)
+    let number = s.offers
+    let offers = my_offers(s)
+    assert number > 0u32 && s.offers_at == 7u32
+    for _ in 0u32..50u32 {
+        reload(mut s)
+        enter_guild(mut s)
+        assert s.offers == number && my_offers(s) == offers
+        leave_guild(mut s)
+    }
+    for kills in 8u32..=10u32 {
+        s.fights_won = kills
+        reload(mut s)
+        enter_guild(mut s)
+        assert s.offers == number
+        leave_guild(mut s)
+    }
+    s.fights_won = 11u32
+    // who is hired does not go because of new ones
+    s.hired = 1u32
+    enter_guild(mut s)
+    assert s.offers == number
+    leave_guild(mut s)
+    s.hired = 0u32
+    enter_guild(mut s)
+    assert s.offers != number && s.offers_at == 11u32
+}
+
+// in the Guild with his card open
+priv fn open_card(mut s: Model, plate: u64) {
+    if !s.is_in_guild { enter_guild(mut s) }
+    s.is_at_guild = false
+    let place = PLACES[plate + (FIRST_PLATE - 1u32).to_u64()]
+    s.guild_hero = Walker { x: place.x, y: place.y }
+    tick(mut s, 0, 0, TAPS_USE, 16u32)
+    assert s.is_at_guild && plate_of(s.counter) == plate
+}
+
+priv fn price_on(s: Model, plate: u64) -> u32 { RANKS[my_offers(s)[plate].rank.to_u64()].price }
+
+// as many as may come are hired, the third is not, and I walk through the gate
+priv fn on_a_hunt() -> Model {
+    let s = Model { gold: 5000u32, hero_level: 3u32 }
+    set_stats(mut s)
+    s.hero_hp = s.hero_max_hp
+    for plate in 0u64..2u64 { open_card(mut s, plate); hire(mut s) }
+    let gold = s.gold
+    open_card(mut s, 2u64)
+    assert s.choice == CHOOSE_CLOSE
+    hire(mut s)
+    assert s.hired == 3u32 && s.gold == gold
+    leave_guild(mut s)
+    enter_dungeon(mut s)
+    assert s.dungeon.fighters.len() == 3u64
+    s
+}
+
+test "hiring takes the gold at once, sending away gives all of it back, and gold never goes below 0" {
+    let s = Model { gold: 1000u32 }
+    for plate in 0u64..PLATE_COUNT {
+        open_card(mut s, plate)
+        let price = price_on(s, plate)
+        let before = s.gold
+        // one gold short: the button does nothing, however it is pressed
+        s.gold = price - 1u32
+        assert first_choice(s) == CHOOSE_CLOSE
+        s.choice = CHOOSE_HIRE
+        tick(mut s, 0, 0, TAPS_USE, 16u32)
+        assert s.gold == price - 1u32 && !is_hired(s, plate) && s.is_at_guild
+        // exactly enough
+        s.gold = price
+        assert first_choice(s) == CHOOSE_HIRE
+        s.choice = CHOOSE_HIRE
+        tick(mut s, 0, 0, TAPS_USE, 16u32)
+        assert s.gold == 0u32 && s.hired == plate_bit(plate) && s.choice == CHOOSE_CLOSE
+        // a reload keeps who is hired, and the refund
+        reload(mut s)
+        assert s.hired == plate_bit(plate) && s.gold == 0u32 && s.dungeon.fighters.len() == 1u64
+        open_card(mut s, plate)
+        assert s.choice == CHOOSE_CLOSE
+        // another hero does not change what he cost
+        for look in 0u32..LOOK_COUNT { s.look = look; assert price_on(s, plate) == price }
+        s.look = 0u32
+        // the arrow goes to the button and back
+        tick(mut s, -1, 0, 0u32, 16u32)
+        assert s.choice == CHOOSE_HIRE
+        tick(mut s, 1, 0, 0u32, 16u32)
+        assert s.choice == CHOOSE_CLOSE
+        tick(mut s, 0, 0, 0u32, 16u32)
+        let cmds: ui.Cmds<Msg> = ui.Cmds.new()
+        let _ = on(mut s, Msg.Hire, move cmds)
+        assert s.gold == price && s.hired == 0u32
+        s.gold = before
+    }
+    // the button does nothing without a card
+    tick(mut s, 0, 0, TAPS_ESCAPE, 16u32)
+    hire(mut s)
+    assert s.gold == 1000u32 && s.hired == 0u32
+    open_list(mut s, SHOP_CORNER, 0, 0)
+    hire(mut s)
+    assert s.hired == 0u32
+}
+
+test "after the gate the gold is gone, they come along at my level + 2, and nobody can be sent away" {
+    let s = on_a_hunt()
+    let offers = my_offers(s)
+    let paid = 0u32
+    for plate in 0u64..2u64 {
+        paid += price_on(s, plate)
+        let a = s.dungeon.fighters[plate + 1u64]
+        let level = RANKS[offers[plate].rank.to_u64()].level
+        let works_at = if level > 5u32 { 5u32 } else { level }
+        assert a.look == offers[plate].look && a.hired == plate + 1u64 && a.is_helper && a.hp == a.max_hp
+        assert a.speed == 3u32 + works_at && a.has_second == RANKS[offers[plate].rank.to_u64()].has_second
+    }
+    assert s.gold == 5000u32 - paid
+    hire(mut s)
+    s.is_at_guild = true
+    s.counter = FIRST_PLATE
+    hire(mut s)
+    assert s.gold == 5000u32 - paid && s.hired == 3u32
+    // all ranks: at most 2 above me
+    for level in 0u32..12u32 {
+        s.hero_level = level
+        for rank in 0u32..7u32 { assert work_level(s, rank) <= level + 2u32 && work_level(s, rank) <= RANKS[rank.to_u64()].level }
+    }
+    assert work_level(s, 6u32) == 10u32
+}
+
+test "home, a scroll or death ends the hunt: they are gone, and take 10 percent each only when I get home" {
+    for how in 0u32..3u32 {
+        let s = on_a_hunt()
+        let gold = s.gold
+        s.trip_xp = 87u32
+        s.trip_stones = 4u32
+        s.trip_stones_value = 9u32
+        s.trip_fangs = 1u32
+        s.trip_fangs_value = 20u32
+        let xp = s.hero_xp
+        // one who lies there gets his share too
+        s.dungeon.fighters[2].hp = 0u32
+        if how == 0u32 { go_town(mut s) }
+        if how == 1u32 {
+            s.items[SCROLL] = 1u32
+            tick(mut s, 0, 0, TAPS_SCROLL, 16u32)
+        }
+        if how == 2u32 {
+            take_hit(mut s, 9999u32)
+            // dead is dead: no way to load them back to town and get the gold
+            assert save_of(s)[52] == 0u32 && save_of(s)[5] == 1u32
+            let loaded = s.gold
+            reload(mut s)
+            assert s.in_town && s.hired == 0u32 && s.gold == loaded
+            s = on_a_hunt()
+            s.trip_xp = 87u32
+            take_hit(mut s, 9999u32)
+            for _ in 0u32..60u32 { tick(mut s, 0, 0, 0u32, 16u32) }
+        }
+        assert s.in_town && s.hired == 0u32 && s.dungeon.fighters.len() == 1u64 && s.gold == gold
+        if how < 2u32 {
+            // 17 of 87
+            assert s.hero_xp == xp + 70u32 && s.note == "Your helpers took 17 XP"
+            assert s.magic_stones == 4u32 && s.stones_value == 9u32 && s.fangs == 1u32 && s.fangs_value == 20u32
+        } else {
+            assert s.hero_xp == xp
+        }
+        // once: a reload takes nothing more, and the next trip is alone
+        let after = s.hero_xp
+        reload(mut s)
+        assert s.hero_xp == after && s.hired == 0u32
+        enter_dungeon(mut s)
+        assert s.dungeon.fighters.len() == 1u64
+        s.trip_xp = 50u32
+        go_town(mut s)
+        assert s.hero_xp == after + 50u32
+    }
+}
+
+test "a reload in the dungeon keeps them: who had fallen is still down, the others have half hp" {
+    let s = on_a_hunt()
+    s.trip_xp = 40u32
+    s.dungeon.fighters[2].hp = 0u32
+    let gold = s.gold
+    for _ in 0u32..3u32 {
+        let before = s.dungeon.fighters.clone()
+        reload(mut s)
+        assert !s.in_town && s.hired == 3u32 && s.gold == gold && s.trip_xp == 40u32 && s.dungeon.fighters.len() == 3u64
+        for i in 1u64..3u64 {
+            let a = s.dungeon.fighters[i]
+            assert a.look == before[i].look && a.max_hp == before[i].max_hp && a.has_second == before[i].has_second
+            assert a.hp == if i == 2u64 { 0u32 } else { part_of(a.max_hp, 50u32) }
+        }
+        tick(mut s, 0, 0, 0u32, 16u32)
+        assert is_down(s.dungeon.fighters[2])
+    }
+    // the next floor lets him stand up, and then the save says so too
+    s.best_floor = 1u32
+    go_deeper(mut s)
+    assert !is_down(s.dungeon.fighters[2]) && save_of(s)[52] == 3u32
+}
+
+test "my own hero never comes along, also when the account answers after a reload" {
+    let s = on_a_hunt()
+    let look = s.dungeon.fighters[2].look
+    s.dungeon.fighters[1].hp = 0u32
+    s.dungeon.fighters[2].hp = 1u32
+    let settings = [look, 0u32, 1u32, 60u32, 40u32, 0u32]
+    assert read_settings(mut s, settings[0u64..6u64])
+    let offers = my_offers(s)
+    for i in 1u64..3u64 { assert s.dungeon.fighters[i].look == offers[i - 1u64].look && s.dungeon.fighters[i].look != look && s.dungeon.fighters[i].hired == i }
+    assert s.dungeon.fighters[1].hp == 0u32 && s.dungeon.fighters[2].hp >= 1u32 && s.dungeon.fighters[2].hp <= 3u32
+    // the save does not know who I am: loaded as the explorer, then the account says it. the same ones again
+    let words = save_of(s)
+    let loaded = Model {}
+    assert read_save(mut loaded, words[0u64..65u64]) && read_settings(mut loaded, settings[0u64..6u64])
+    for i in 1u64..3u64 { assert loaded.dungeon.fighters[i].look == s.dungeon.fighters[i].look && is_down(loaded.dungeon.fighters[i]) == (i == 1u64) }
+}

@@ -1,0 +1,60 @@
+/// Stones, crystals, fangs and chests: how often, how much, and picking them up.
+namespace preview
+
+// how close the feet must come to a magic stone to pick it up
+const PICKUP_REACH: f32 = 22.0
+
+const CHEST_REACH: f32 = 34.0
+const CHEST_AWAY: f32 = 60.0
+
+// one opened chest in this many also has gear, never pricier than this for each floor
+const CHEST_GEAR_ODDS: u64 = 4u64
+const CHEST_GEAR_PRICE: u32 = 70u32
+const CHEST_GOLD: u32 = 20u32
+const CHEST_FLOOR_GOLD: u32 = 10u32
+
+// one kill in this many drops a purple crystal, next to the stone
+const CRYSTAL_ODDS: u64 = 40u64
+const CRYSTAL_ASIDE: f32 = 14.0
+
+// one non-boss kill in this many drops a rare fang worth 20 times its stone
+const FANG_ODDS: u64 = 60u64
+const FANG_WORTH: u32 = 20u32
+// TICK_CAP in web/window.js is 1024 numbers: stop dropping new stones once this many lie on the floor
+const MAX_FLOOR_STONES: u64 = 60u64
+
+fn drop_stone(mut d: Dungeon, stone: Stone) {
+    if d.stones.len() < MAX_FLOOR_STONES { d.stones.push(stone) }
+}
+
+// takes every stone fighter `who` touches off the floor
+fn pick_up_stones(mut d: Dungeon, who: u64, floor: u32) -> Found {
+    let hero = d.fighters[who].hero
+    let found = Found {}
+    for i in 0u64..d.stones.len() {
+        let stone = d.stones[i]
+        if distance(stone.at, hero) >= PICKUP_REACH { continue }
+        found.count += 1u32
+        if stone.is_fang {
+            let monster = monster_of(floor, stone.kind)
+            found.fangs += 1u32
+            found.fang_name = monster.name
+            found.fang_value += monster.stone_value * FANG_WORTH
+        } else if stone.is_crystal {
+            found.crystals += 1u32
+            found.value += SHOP[CRYSTAL].amount
+        } else {
+            let worth = monster_of(floor, stone.kind).stone_value
+            if stone.is_rush && d.rush_state == RUSH_DONE {
+                found.value += worth * 2u32
+            } else if stone.is_rush && d.rush_state == RUSH_ACTIVE {
+                found.value += worth
+                d.rush_bonus_value += worth
+            } else {
+                found.value += worth
+            }
+        }
+    }
+    if found.count > 0u32 { d.stones.retain(|g: Stone| -> bool { distance(g.at, hero) >= PICKUP_REACH }) }
+    found
+}

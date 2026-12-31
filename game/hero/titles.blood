@@ -1,0 +1,76 @@
+/// Titles, and the best time for each floor.
+namespace preview
+
+priv fn is_solo_run(s: Model) -> bool {
+    !s.is_in_party && s.dungeon.fighters.len() <= 1u64 && s.hired == 0u32
+}
+
+priv fn title_bit(title: u32) -> u32 { 1u32 << title }
+
+priv fn has_title(s: Model, title: u32) -> bool {
+    title < TITLE_COUNT.to_u32() && (s.title_bits & title_bit(title)) != 0u32
+}
+
+priv fn grant_title(mut s: Model, title: u32) {
+    if !is_solo_run(s) || title >= TITLE_COUNT.to_u32() { return }
+    let bit = title_bit(title)
+    if (s.title_bits & bit) != 0u32 { return }
+    s.title_bits = s.title_bits | bit
+}
+
+priv fn pick_title(mut s: Model, title: u32) {
+    if title == 0u32 {
+        s.chosen_title = 0u32
+        s.ui_rev += 1u32
+        return
+    }
+    if title <= TITLE_COUNT.to_u32() && has_title(s, title - 1u32) {
+        s.chosen_title = title
+        s.ui_rev += 1u32
+    }
+}
+
+priv fn reset_run_timers(mut s: Model) {
+    s.is_record_run = false
+    s.floor_started = false
+    s.floor_ms = 0u32
+    s.is_fast_run = false
+    s.trip_started = false
+    s.trip_ms = 0u32
+    s.was_hit_on_floor = false
+    s.is_no_potion_run = false
+}
+
+priv fn record_floor_clear(mut s: Model) {
+    if !is_solo_run(s) { return }
+    // a reload ends the times and the "in one trip" titles, not the titles for one floor
+    if s.is_record_run && s.floor != DEEP_CAVES_SAFE && s.floor >= 1u32 && s.floor <= LAST_FLOOR {
+        let tenths = s.floor_ms / 100u32
+        let idx = (s.floor - 1u32).to_u64()
+        if tenths >= MIN_RECORD_TENTHS && (s.best_times[idx] == 0u32 || tenths < s.best_times[idx]) {
+            s.best_times[idx] = tenths
+        }
+    }
+    s.floor_started = false
+    if s.floor == DEEP_CAVES_MINI_BOSS {
+        if s.is_fast_run && s.trip_ms < FAST_FEET_MS { grant_title(mut s, TITLE_FAST_FEET) }
+        s.is_fast_run = false
+    }
+    if is_boss_floor(s.floor) && !s.was_hit_on_floor {
+        grant_title(mut s, TITLE_UNTOUCHED)
+    }
+    if s.floor == LAST_FLOOR {
+        grant_title(mut s, TITLE_DEEP_WALKER)
+        if s.is_no_potion_run { grant_title(mut s, TITLE_EMPTY_POCKETS) }
+    }
+}
+
+priv fn format_tenths(tenths: u32) -> str {
+    if tenths == 0u32 { return "—" }
+    let t = tenths % 10u32
+    let total_secs = tenths / 10u32
+    if total_secs < 60u32 { return "${total_secs}.${t}s" }
+    let mins = total_secs / 60u32
+    let secs = total_secs % 60u32
+    "${mins}:${if secs < 10u32 { "0" } else { "" }}${secs}.${t}"
+}

@@ -1,0 +1,122 @@
+/// What the browser calls for the hero alone: each moment, save, settings, look, art and room.
+namespace preview
+
+// the read_surface_ prefix is what the preview package's ffi list allows to be exported
+@export("read_surface_save")
+pub fn read_surface_save(handle: u64, mut out: [u32]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let len = out.len()
+    write_save(s.model, mut out[0u64..len])
+}
+
+@export("read_surface_load")
+pub fn read_surface_load(handle: u64, data: [u32]) -> bool {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    // a hero from the account comes after the first drawing
+    s.surface.win.invalidate()
+    read_save(mut s.model, data)
+}
+
+@export("read_surface_settings")
+pub fn read_surface_settings(handle: u64, mut out: [u32]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let len = out.len()
+    let count = write_settings(s.model, mut out[0u64..len])
+    if count > 0u32 { s.model.asked = 0u32 }
+    count
+}
+
+@export("read_surface_account")
+pub fn read_surface_account(handle: u64, data: [u8]) -> bool {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let is_ok = read_account(mut s.model, data)
+    s.surface.win.invalidate()
+    is_ok
+}
+
+@export("read_surface_settings_load")
+pub fn read_surface_settings_load(handle: u64, data: [u32]) -> bool {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let is_ok = read_settings(mut s.model, data)
+    s.surface.win.invalidate()
+    is_ok
+}
+
+// only for web/helper.test.mjs: he costs nothing, is not saved and stays after the hunt
+@export("read_surface_helper")
+pub fn read_surface_helper(handle: u64, look: u32, level: u32) -> bool {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    add_helper(mut s.model, look, level)
+}
+
+// art names to draw: hero, town background, this floor's main monster, its other monster, this floor's map
+priv fn art_names(s: Model) -> str {
+    "${current_hero().art} ${first_town_background()} ${monster_of(s.floor, 0u32).art} ${monster_of(s.floor, 1u32).art} ${deep_caves_map(s.floor)}"
+}
+
+// a tap in the Guild, in pixels of its picture
+@export("read_surface_walk_to")
+pub fn read_surface_walk_to(handle: u64, x: f32, y: f32) -> bool {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    walk_to(mut s.model, x, y)
+}
+
+// what the prompt over a helper for hire says
+@export("read_surface_look_name")
+pub fn read_surface_look_name(look: u32, mut out: [u8]) -> u32 {
+    if look >= LOOK_COUNT { return 0u32 }
+    let name = LOOKS[look.to_u64()].name
+    if name.len() > out.len() { return 0u32 }
+    for i in 0u64..name.len() { out[i] = name.byte(i) }
+    name.len().to_u32()
+}
+
+@export("read_surface_art")
+pub fn read_surface_art(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let art = art_names(s.model)
+    if art.len() > out.len() { return 0u32 }
+    for i in 0u64..art.len() {
+        out[i] = art.byte(i)
+    }
+    art.len().to_u32()
+}
+
+// the current room (town, Guild or dungeon) as text, one letter per tile and one line per row
+@export("read_surface_room")
+pub fn read_surface_room(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let room = if s.model.is_in_guild { guild_room() } else if s.model.in_town { town_room() } else { dungeon_room(s.model.floor) }
+    if room.len() > out.len() { return 0u32 }
+    for i in 0u64..room.len() {
+        out[i] = room.byte(i)
+    }
+    room.len().to_u32()
+}
+
+@export("read_surface_tick")
+pub fn read_surface_tick(handle: u64, dx: i32, dy: i32, held: u32, ms: u32, mut out: [f32]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let old_rev = s.model.ui_rev
+    s.model.shop_columns = columns_for(s.surface.win.vp().w)
+    // what opens in this moment is not drawn yet, so its list cannot move
+    let was_at_guild = s.model.is_at_guild
+    let was_on_sheet = s.model.show_stats
+    tick(mut s.model, dx, dy, held, ms)
+    if dy == 0 { s.model.is_sheet_waiting = false } else if !was_on_sheet && s.model.show_stats { s.model.is_sheet_waiting = true }
+    if was_on_sheet && s.model.show_stats && dy != 0 && !s.model.is_sheet_waiting { scroll_sheet(mut s, dy, ms) }
+    if was_at_guild && s.model.is_at_guild && s.model.choice != s.model.shown_choice { show_choice(mut s) }
+    // the ui only draws again after a Msg, and walking is not one
+    if s.model.ui_rev != old_rev { s.surface.win.invalidate() }
+    write_tick(s.model, mut out)
+}

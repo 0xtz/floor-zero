@@ -4,7 +4,7 @@ set -euo pipefail
 blood_bin="${BLOOD:-/home/tz/.local/blood/blood}"
 blood_src="${BLOOD_SRC:-/home/tz/.local/blood/src}"
 preview_height="${PREVIEW_HEIGHT:-360}"
-src_file="game/floor_zero_ui.blood"
+src_file="game/screens/draw.blood" # build.sh wants one file with `draw`
 out_dir="game/web"
 tmp_dir="game/blood-tmp"
 rooms_port="${ROOMS_PORT:-8082}"
@@ -16,14 +16,17 @@ cmd_art() {
 cmd_build() {
   echo "building ${src_file} -> ${out_dir}/surface.wasm"
   rm -rf "${tmp_dir}"
-  # build.sh stages only one view file, so put the other game files next to it
-  mkdir -p "${blood_src}/.blood/ui-preview/pkg/preview"
-  cp game/content.blood game/map.blood game/dungeon.blood game/party.blood "${blood_src}/.blood/ui-preview/pkg/preview/"
+  # build.sh copies only one file (as view.blood), so put the rest of the game next to it.
+  # start empty: a file that is moved or deleted here would stay there, and its functions would exist twice
+  local package_dir="${blood_src}/.blood/ui-preview/pkg/preview"
+  rm -rf "${package_dir}"
+  mkdir -p "${package_dir}"
+  rsync -am --exclude=/web --exclude="/${src_file#game/}" --include='*/' --include='*.blood' --exclude='*' game/ "${package_dir}/"
   PREVIEW_HEIGHT="${preview_height}" BLOOD="${blood_bin}" \
     "${blood_src}/tools/ui-preview/build.sh" "${src_file}" "${tmp_dir}"
-  cp "${tmp_dir}/surface.wasm" "${tmp_dir}/view.txt" "${out_dir}/"
+  cp "${tmp_dir}/surface.wasm" "${out_dir}/"
   rm -rf "${tmp_dir}"
-  echo "ok: updated ${out_dir}/surface.wasm and ${out_dir}/view.txt"
+  echo "ok: updated ${out_dir}/surface.wasm"
   bun run --cwd site build:game
 }
 
@@ -77,7 +80,7 @@ cmd_vercel_build() {
     # the settings of my own computer must not get into the build
     env -u DATABASE_URL -u BETTER_AUTH_SECRET -u BETTER_AUTH_URL -u ROOMS_SECRET VERCEL=1 bunx vite build
     # nobody needs the tests and the game source there
-    (cd .vercel/output/static/game && rm -rf src tsconfig.json view.txt room_test.html dist/room_test.js dist/audio.js sounds.html)
+    (cd .vercel/output/static/game && rm -rf src tsconfig.json room_test.html dist/room_test.js dist/audio.js sounds.html)
     if grep -rqE 'neon\.tech|(BETTER_AUTH|ROOMS)_SECRET=' .vercel/output; then
       echo "error: a secret got into the build, nothing was sent" >&2
       exit 1

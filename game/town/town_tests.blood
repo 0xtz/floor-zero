@@ -1,0 +1,43 @@
+/// Tests: walking in town.
+namespace preview
+
+test "the town name hides after 2 seconds and shows again on the next arrival" {
+    let s = Model {}
+    for _ in 0u32..39u32 { tick(mut s, 0, 0, 0u32, 50u32) }
+    let rev = s.ui_rev
+    assert s.title_ms > 0u32
+    tick(mut s, 0, 0, 0u32, 50u32)
+    assert s.title_ms == 0u32 && s.ui_rev == rev + 1u32
+    enter_middle(mut s)
+    go_town(mut s)
+    assert s.title_ms == TITLE_MS
+}
+
+test "walking in town heals at the campfire and enters dungeon at the north gate" {
+    let s = Model { hero_hp: 5u32 }
+    // up the main road, then west to the campfire
+    for _ in 0u32..50u32 { tick(mut s, 0, -1, 0u32, 16u32) }
+    for _ in 0u32..320u32 {
+        if s.hero_hp < s.hero_max_hp { tick(mut s, -1, 0, 0u32, 16u32) }
+    }
+    assert s.hero_hp == s.hero_max_hp && s.in_town
+    // reset to town spawn and walk north along the main road to the dungeon gate
+    reset_town_spawn(mut s)
+    for _ in 0u32..560u32 {
+        if s.in_town { tick(mut s, 0, -1, 0u32, 16u32) }
+    }
+    assert !s.in_town && s.floor == 1u32
+    // walk south into the dungeon exit door to return to town
+    s.dungeon.fighters[ME].hero = Walker { x: EXIT_X, y: EXIT_Y - 80.0 }
+    for _ in 0u32..80u32 {
+        if !s.in_town { tick(mut s, 0, 1, 0u32, 16u32) }
+    }
+    // he stands in the gate, which only works again after he steps away
+    assert s.in_town && s.town_hero.x == TOWN_GATE_X && s.town_hero.y == TOWN_GATE_Y
+    for _ in 0u32..30u32 { tick(mut s, 0, 0, 0u32, 16u32) }
+    assert s.in_town
+    for _ in 0u32..60u32 { tick(mut s, 0, 1, 0u32, 16u32) }
+    assert s.in_town && s.is_off_gate
+    for _ in 0u32..90u32 { if s.in_town { tick(mut s, 0, -1, 0u32, 16u32) } }
+    assert !s.in_town
+}

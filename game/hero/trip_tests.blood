@@ -1,0 +1,80 @@
+/// Tests: floors, stairs, the safe floor, and going home.
+namespace preview
+
+test "deeper floors are stronger" {
+    for floor in 2u32..LAST_FLOOR {
+        if is_boss_floor(floor) || floor == DEEP_CAVES_SAFE { continue }
+        let prev = fight_floor_above(floor)
+        let above = monster_of(prev, 0u32)
+        let here = monster_of(floor, 0u32)
+        assert here.max_hp > above.max_hp
+        assert here.attack > above.attack
+        assert here.xp > above.xp
+    }
+    let mini = monster_of(DEEP_CAVES_MINI_BOSS, 0u32)
+    let boss = monster_of(LAST_FLOOR, 0u32)
+    assert mini.max_hp > monster_of(4u32, 0u32).max_hp && mini.attack > monster_of(4u32, 0u32).attack
+    assert boss.max_hp > mini.max_hp && boss.attack > mini.attack && boss.xp > mini.xp
+    assert boss.max_hp > monster_of(9u32, 0u32).max_hp && boss.attack > monster_of(9u32, 0u32).attack
+}
+
+test "the kill count opens the stairs, cleared floors stay open, and trips restart at floor 1" {
+    let s = Model {}
+    enter_middle(mut s)
+    assert s.message == "Floor 1 · defeat 5 · level 0+"
+    s.dungeon.killed = 4u32
+    go_deeper(mut s)
+    assert s.floor == 1u32
+    // clearing floor 1 raises best_floor at once
+    s.dungeon.foes.push(Foe { hp: 1u32 })
+    swing_at_foes(mut s, true)
+    assert s.dungeon.killed == 5u32 && s.best_floor == 1u32
+    // the hero has to walk onto the stairs from outside
+    s.dungeon.fighters[ME].hero = Walker { x: STAIRS_X, y: STAIRS_Y }
+    tick(mut s, 0, 0, 0u32, 16u32)
+    assert s.floor == 1u32
+    s.dungeon.fighters[ME].hero = Walker { x: STAIRS_X, y: STAIRS_Y + 80.0 }
+    for _ in 0u32..60u32 { if s.floor == 1u32 { tick(mut s, 0, -1, 0u32, 16u32) } }
+    assert s.floor == 2u32 && s.dungeon.killed == 0u32
+    assert s.message == "Floor 2 · defeat 6 · level 1+"
+    // he stands in the south door of the next floor, and it does not send him to town
+    assert s.dungeon.fighters[ME].hero.x == EXIT_X && s.dungeon.fighters[ME].hero.y == EXIT_Y
+    for _ in 0u32..30u32 { tick(mut s, 0, 0, 0u32, 16u32) }
+    assert !s.in_town && s.floor == 2u32
+    // dying keeps best_floor
+    take_hit(mut s, 999u32)
+    for _ in 0u32..20u32 { tick(mut s, 0, 0, 0u32, 50u32) }
+    assert s.in_town && s.best_floor == 1u32
+    // re-entering floor 1: stairs are open from the start, toast says so, monsters still come
+    enter_dungeon(mut s)
+    assert s.floor == 1u32 && s.dungeon.killed == 0u32 && is_floor_open(s)
+    assert s.message == "Floor 1 · stairs open · level 0+" && s.note == "North stairs are open"
+    for _ in 0u32..30u32 { tick(mut s, 0, 0, 0u32, 50u32) }
+    assert s.dungeon.foes.len() > 0u64
+    // can walk straight through to floor 2 without killing anything
+    s.dungeon.fighters[ME].hero = Walker { x: STAIRS_X, y: STAIRS_Y + 80.0 }
+    for _ in 0u32..60u32 { if s.floor == 1u32 { tick(mut s, 0, -1, 0u32, 16u32) } }
+    assert s.floor == 2u32 && s.dungeon.killed == 0u32
+}
+
+test "the safe floor stays empty, its camp fire heals, and the stairs are open" {
+    let s = Model { hero_hp: 5u32, best_floor: 5u32, floor: 5u32, in_town: false }
+    go_deeper(mut s)
+    assert s.floor == DEEP_CAVES_SAFE && s.best_floor == DEEP_CAVES_SAFE && is_floor_open(s)
+    assert s.message == "Floor 6 · safe floor" && s.note == "Rest at the camp fire"
+    for _ in 0u32..1200u32 {
+        tick(mut s, 0, 0, 0u32, 50u32)
+        assert s.dungeon.foes.len() == 0u64 && s.dungeon.props.len() == 0u64
+    }
+    assert s.hero_hp == 5u32 && !s.in_town
+    // north from the door to the fire
+    for _ in 0u32..300u32 { if s.hero_hp < s.hero_max_hp { tick(mut s, 0, -1, 0u32, 16u32) } }
+    assert s.hero_hp == s.hero_max_hp && s.message == "You rest at the camp fire. HP is full"
+    // only once until he steps away
+    s.hero_hp = 5u32
+    for _ in 0u32..30u32 { tick(mut s, 0, 0, 0u32, 16u32) }
+    assert s.hero_hp == 5u32
+    s.dungeon.fighters[ME].hero = Walker { x: STAIRS_X, y: STAIRS_Y + 80.0 }
+    for _ in 0u32..60u32 { if s.floor == DEEP_CAVES_SAFE { tick(mut s, 0, -1, 0u32, 16u32) } }
+    assert s.floor == 7u32 && s.best_floor == DEEP_CAVES_SAFE && !is_floor_open(s)
+}

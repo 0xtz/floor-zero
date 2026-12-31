@@ -1,0 +1,193 @@
+/// Tests: saves come back, also old ones, and bad ones are refused.
+namespace preview
+
+test "a save round trips in town and in the dungeon, and a bad one is refused" {
+    let words: [u32; 65] = [0u32; 65]
+    let s = Model { hero_hp: 11u32, hero_xp: 2u32, trip_xp: 5u32, magic_stones: 4u32, trip_stones: 3u32, stones_value: 9u32, trip_stones_value: 12u32, floor: 3u32, best_floor: 4u32, in_town: false, times_run: 3u32 }
+    s.dungeon.killed = 2u32
+    assert write_save(s, mut words[0u64..65u64]) == 65u32
+    // word 5 = 0 resumes at the south door of the saved floor with saved hp, trip xp and stones
+    let loaded = Model {}
+    assert read_save(mut loaded, words[0u64..65u64])
+    assert !loaded.in_town && loaded.floor == 3u32 && loaded.best_floor == 4u32
+    assert loaded.dungeon.fighters[ME].hero.x == EXIT_X && loaded.dungeon.fighters[ME].hero.y == EXIT_Y && loaded.dungeon.killed == 0u32
+    assert loaded.hero_hp == 11u32 && loaded.hero_xp == 2u32 && loaded.trip_xp == 5u32
+    assert loaded.magic_stones == 4u32 && loaded.trip_stones == 3u32 && loaded.trip_stones_value == 12u32
+    assert is_floor_open(loaded) && has_quick_feet(loaded)
+    // can walk on to floor 4 without kills since best_floor is 4
+    go_deeper(mut loaded)
+    assert loaded.floor == 4u32
+    // word 5 = 1 wakes in town
+    words[5] = 1u32
+    let in_town = Model {}
+    assert read_save(mut in_town, words[0u64..65u64])
+    assert in_town.in_town && in_town.magic_stones == 7u32 && in_town.trip_stones == 0u32
+    assert in_town.hero_xp == 7u32 && in_town.trip_xp == 0u32 && in_town.best_floor == 4u32
+    // a save from before magic stones still loads, with none
+    let old = Model {}
+    assert read_save(mut old, words[0u64..13u64])
+    assert old.hero_xp == 7u32 && old.magic_stones == 0u32 && old.best_floor == 2u32
+    assert !read_save(mut old, words[0u64..14u64])
+    // stones from before the shop count as 1 gold each
+    assert read_save(mut old, words[0u64..15u64])
+    assert old.magic_stones == 7u32 && old.stones_value == 7u32 && old.gold == 0u32 && old.items[1] == 0u32
+    // a save with fewer shop items than today
+    assert read_save(mut old, words[0u64..20u64])
+    // floor > 10 or best_floor > 10 is refused
+    words[6] = 11u32
+    let fresh = Model {}
+    assert !read_save(mut fresh, words[0u64..65u64])
+    assert fresh.hero_xp == 0u32
+    words[6] = 3u32
+    words[43] = 11u32
+    assert !read_save(mut fresh, words[0u64..65u64])
+}
+
+// an 18 word base: level 3 with 77 gold
+priv fn old_words() -> [u32; 65] {
+    let words: [u32; 65] = [0u32; 65]
+    words[0] = 1u32
+    words[1] = 3u32
+    words[2] = 28u32
+    words[5] = 1u32
+    words[6] = 1u32
+    words[13] = 4u32
+    words[15] = 9u32
+    words[17] = 77u32
+    words
+}
+
+test "saves from before the special items and 10 floors keep their gear, gold and stat points" {
+    let words = old_words()
+    words[18] = 2u32
+    words[20] = 1u32
+    words[29] = 1u32
+    // 12 items, then the stat words
+    words[30] = 1u32
+    words[31] = 2u32
+    words[32] = 3u32
+    let s = Model {}
+    assert read_save(mut s, words[0u64..35u64])
+    assert s.gold == 77u32 && s.stones_value == 9u32 && s.items[POTION] == 2u32 && s.items[2] == 1u32 && s.items[11] == 1u32
+    assert s.stat_points == 1u32 && s.spent_hp == 2u32 && s.spent_attack == 3u32 && s.hero_attack == 18u32 && s.hero_max_hp == 45u32
+    for i in 12u64..ITEM_COUNT { assert s.items[i] == 0u32 }
+    // written again in the new length, nothing moves
+    let again: [u32; 65] = [0u32; 65]
+    assert write_save(s, mut again[0u64..65u64]) == 65u32
+    let loaded = Model {}
+    assert read_save(mut loaded, again[0u64..65u64])
+    assert loaded.gold == 77u32 && loaded.stat_points == 1u32 && loaded.hero_attack == 18u32 && loaded.items[11] == 1u32 && loaded.items[BOMB] == 0u32
+    // old 43-word saves migrate best_floor and reset boss_beaten (boss moved to floor 10)
+    let old43 = old_words()
+    old43[6] = 4u32
+    old43[20] = 1u32
+    old43[38] = 2u32
+    let migrated = Model {}
+    assert read_save(mut migrated, old43[0u64..43u64])
+    assert migrated.best_floor == 3u32 && !migrated.boss_beaten && migrated.items[2] == 1u32 && migrated.stat_points == 2u32
+    old43[12] = 1u32
+    let migrated_boss = Model {}
+    assert read_save(mut migrated_boss, old43[0u64..43u64])
+    assert migrated_boss.best_floor == 5u32 && !migrated_boss.boss_beaten
+    // every length that loaded before plus 49, and no other
+    for len in 1u64..=65u64 {
+        let any = Model {}
+        let is_known = len == 13u64 || len == 15u64 || len >= 18u64 && len <= 35u64 || len == 43u64 || len == 44u64 || len == 50u64 || len == 53u64 || len == 65u64
+        assert read_save(mut any, words[0u64..len]) == is_known
+        if len >= 21u64 && is_known { assert any.gold == 77u32 && any.items[2] == 1u32 }
+    }
+}
+
+test "the new items are saved, and what is not sold cannot be bought or owned" {
+    let s = at_guild(1000u32)
+    for i in BOMB..ITEM_COUNT { for _ in 0u32..9u32 { buy(mut s, i) } }
+    assert s.items[BOMB] == 5u32 && s.items[GOLDEN_KEY] == 3u32 && s.items[SPELL_BOOK] == 1u32
+    assert s.items[BLUE_POTION] == 3u32 && s.items[LANTERN] == 1u32 && s.items[SCROLL] == 2u32
+    assert s.items[14] == 0u32 && s.items[CRYSTAL] == 0u32 && s.gold == 1000u32 - 50u32 - 60u32 - 300u32 - 30u32 - 60u32 - 30u32
+    s.stat_points = 0u32
+    let words: [u32; 65] = [0u32; 65]
+    assert write_save(s, mut words[0u64..65u64]) == 65u32
+    words[32] = 1u32
+    let loaded = Model {}
+    assert read_save(mut loaded, words[0u64..65u64])
+    for i in 0u64..ITEM_COUNT { assert loaded.items[i] == s.items[i] }
+}
+
+test "fangs and the fang blade are saved, and a 44 word save loads unchanged without them" {
+    let s = Model { hero_hp: 11u32, trip_xp: 5u32, gold: 7u32, best_floor: 10u32, boss_beaten: true, floor: 3u32, in_town: false, fangs: 2u32, fangs_value: 140u32, trip_fangs: 1u32, trip_fangs_value: 80u32 }
+    s.items[FANG_BLADE] = 1u32
+    s.items[POTION] = 3u32
+    let words: [u32; 65] = [0u32; 65]
+    assert write_save(s, mut words[0u64..65u64]) == 65u32
+    let loaded = Model {}
+    assert read_save(mut loaded, words[0u64..65u64])
+    assert loaded.fangs == 2u32 && loaded.fangs_value == 140u32 && loaded.trip_fangs == 1u32 && loaded.trip_fangs_value == 80u32
+    assert loaded.items[FANG_BLADE] == 1u32 && loaded.hero_attack == 19u32
+    // the first 44 words are the save of before
+    let old = Model {}
+    assert read_save(mut old, words[0u64..44u64])
+    assert old.fangs == 0u32 && old.trip_fangs == 0u32 && old.fangs_value == 0u32 && old.items[FANG_BLADE] == 0u32 && old.hero_attack == 5u32
+    assert old.gold == 7u32 && old.items[POTION] == 3u32 && old.best_floor == 10u32 && old.boss_beaten && old.floor == 3u32 && old.trip_xp == 5u32 && !old.in_town
+    let again: [u32; 65] = [0u32; 65]
+    assert write_save(old, mut again[0u64..65u64]) == 65u32
+    for i in 0u64..44u64 { assert again[i] == words[i] }
+    // a falling hero is saved without the fang of this trip
+    take_hit(mut s, 999u32)
+    assert write_save(s, mut words[0u64..65u64]) == 65u32 && read_save(mut loaded, words[0u64..65u64])
+    assert loaded.in_town && loaded.fangs == 2u32 && loaded.fangs_value == 140u32
+}
+
+test "a save with three hired: in town one stays and his gold comes back, in the dungeon all finish the hunt" {
+    let s = Model { offers: 5u32, hired: 7u32, gold: 10u32 }
+    let words = save_of(s)
+    let loaded = Model {}
+    assert read_save(mut loaded, words[0u64..65u64])
+    assert loaded.hired == 6u32 && loaded.gold == 10u32 + price_on(s, 0u64)
+    // once
+    reload(mut loaded)
+    assert loaded.hired == 6u32 && loaded.gold == 10u32 + price_on(s, 0u64)
+    words[5] = 0u32
+    let down = Model {}
+    assert read_save(mut down, words[0u64..65u64])
+    assert down.hired == 7u32 && down.gold == 10u32 && down.dungeon.fighters.len() == 4u64
+}
+
+test "a 50 word save loads without helpers, a 53 word one with them, and wrong bits are cleaned" {
+    let s = on_a_hunt()
+    s.fights_won = 20u32
+    let words = save_of(s)
+    let old = Model {}
+    assert read_save(mut old, words[0u64..50u64])
+    assert old.offers == 0u32 && old.hired == 0u32 && !old.in_town && old.dungeon.fighters.len() == 1u64 && old.gold == s.gold
+    let again = save_of(old)
+    for i in 0u64..50u64 { assert again[i] == words[i] }
+    // it gets its first offers in the Guild
+    go_town(mut old)
+    enter_guild(mut old)
+    assert old.offers > 0u32 && old.offers_at == 20u32
+    // [number, made at, bits] -> what is left of them
+    let tries = [
+        [5u32, 20u32, 8u32, 5u32, 20u32, 0u32],
+        [5u32, 20u32, 1000000u32, 5u32, 20u32, 0u32],
+        [5u32, 20u32, 17u32, 5u32, 20u32, 1u32],
+        [5u32, 20u32, 18u32, 5u32, 20u32, 18u32],
+        [0u32, 20u32, 63u32, 0u32, 0u32, 0u32],
+        [999984u32, 3u32, 7u32, 0u32, 0u32, 0u32],
+        [5u32, 21u32, 7u32, 5u32, 20u32, 7u32],
+    ]
+    for t in tries {
+        for i in 0u64..3u64 { words[50u64 + i] = t[i] }
+        for in_town in [0u32, 1u32] {
+            words[5] = in_town
+            let loaded = Model {}
+            assert read_save(mut loaded, words[0u64..65u64])
+            // nobody lies in town, and only two are hired there
+            let bits = if in_town == 0u32 { t[5] } else if t[5] == 7u32 { 6u32 } else { t[5] & 7u32 }
+            assert loaded.offers == t[3] && loaded.offers_at == t[4] && loaded.hired == bits & 7u32
+            assert save_of(loaded)[52] == bits
+        }
+    }
+    words[50] = 1000001u32
+    let refused = Model {}
+    assert !read_save(mut refused, words[0u64..65u64])
+}

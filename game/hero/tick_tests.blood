@@ -1,0 +1,141 @@
+/// Tests: windows stop the game, and a reload ends the rush.
+namespace preview
+
+test "escape closes the shop, then the sheet, then pauses, and no time passes" {
+    let s = at_guild(50u32)
+    s.show_stats = true
+    tick(mut s, 0, 0, TAPS_ESCAPE, 16u32)
+    assert !s.is_at_guild && s.show_stats && !s.is_paused
+    tick(mut s, 0, 0, TAPS_ESCAPE, 16u32)
+    assert !s.show_stats && !s.is_paused
+    enter_middle(mut s)
+    s.items[BOMB] = 1u32
+    s.items[POTION] = 1u32
+    s.hero_hp = 5u32
+    s.dungeon.fighters[ME].power_ms = 900u32
+    s.dungeon.foes.push(Foe { hp: 12u32, state: FOE_WINDUP, state_ms: 440u32, at: Walker { x: ROOM_SPAWN_X + 30.0 } })
+    tick(mut s, 0, 0, TAPS_ESCAPE, 16u32)
+    assert s.is_paused && scene_state(s) == 1.0
+    let toast = s.toast_ms
+    let luck = s.dungeon.luck
+    for _ in 0u32..100u32 { tick(mut s, 1, 1, TAPS_BOMB | TAPS_POTION | HOLDS_SWING | HOLDS_JUMP, 50u32) }
+    assert s.hero_hp == 5u32 && s.items[BOMB] == 1u32 && s.items[POTION] == 1u32 && s.toast_ms == toast && s.dungeon.luck == luck
+    assert s.dungeon.fighters[ME].hero.x == ROOM_SPAWN_X && s.dungeon.fighters[ME].power_ms == 900u32 && s.dungeon.foes[0].state_ms == 440u32 && s.dungeon.fighters[ME].jump_ms == 0u32
+    tick(mut s, 0, 0, TAPS_ESCAPE, 16u32)
+    tick(mut s, 0, 0, 0u32, 16u32)
+    assert !s.is_paused && s.hero_hp < 5u32
+}
+
+test "hero sheet in the dungeon pauses the fight, buttons still work, and closing goes on" {
+    let s = in_dungeon()
+    s.stat_points = 2u32
+    s.dungeon.fighters[ME].power_ms = 900u32
+    s.dungeon.foes.push(Foe { hp: 12u32, state: FOE_WINDUP, state_ms: 440u32, at: Walker { x: ROOM_SPAWN_X + 30.0 } })
+    tick(mut s, 0, 0, TAPS_SHEET, 16u32)
+    assert s.show_stats && scene_state(s) == 0.0
+    let luck = s.dungeon.luck
+    for _ in 0u32..50u32 { tick(mut s, 1, 1, HOLDS_SWING | HOLDS_JUMP | TAPS_BOMB, 50u32) }
+    assert s.hero_hp == 20u32 && s.items[BOMB] == 5u32 && s.dungeon.fighters[ME].power_ms == 900u32
+    assert s.dungeon.foes[0].state_ms == 440u32 && s.dungeon.luck == luck && s.dungeon.fighters[ME].hero.x == ROOM_SPAWN_X
+    // hero sheet buttons still work while paused
+    spend_stat(mut s, STAT_ATTACK)
+    assert s.stat_points == 1u32 && s.hero_attack == 6u32
+    // closing it resumes the fight
+    tick(mut s, 0, 0, TAPS_SHEET, 16u32)
+    assert !s.show_stats
+    tick(mut s, 0, 0, 0u32, 16u32)
+    assert s.hero_hp < 20u32
+}
+
+test "the settings stop the game in town and dungeon, and a look is only saved on Save" {
+    let s = in_dungeon()
+    s.dungeon.foes.push(Foe { hp: 12u32, state: FOE_WINDUP, state_ms: 440u32, at: Walker { x: ROOM_SPAWN_X + 30.0 } })
+    tick(mut s, 0, 0, TAPS_SETTINGS, 16u32)
+    for _ in 0u32..50u32 { tick(mut s, 1, 0, HOLDS_SWING, 50u32) }
+    assert s.show_settings && s.hero_hp == 20u32 && s.dungeon.foes[0].state_ms == 440u32
+    tick(mut s, 0, 0, TAPS_ESCAPE, 16u32)
+    assert !s.show_settings && !s.is_paused
+    s = Model {}
+    let words: [u32; 6] = [0u32; 6]
+    // a guest can look at another one but not save it
+    tick(mut s, 0, 0, TAPS_SETTINGS, 16u32)
+    let x = s.town_hero.x
+    tick(mut s, 1, 0, 0u32, 50u32)
+    pick_look(mut s, 1u32)
+    save_look(mut s)
+    assert s.town_hero.x == x && s.picked_look == 1u32 && s.look == 0u32 && s.look_state == LOOK_IDLE
+    let account: [u32; 6] = [2u32, LOOK_IDLE, 1u32, 25u32, 40u32, 0u32]
+    assert read_settings(mut s, account[0u64..6u64]) && s.picked_look == 2u32
+    pick_look(mut s, LOOK_COUNT - 1u32)
+    pick_look(mut s, LOOK_COUNT)
+    assert s.picked_look == LOOK_COUNT - 1u32 && s.look == 2u32
+    assert write_settings(s, mut words[0u64..6u64]) == 6u32 && words[0] == 0u32 && words[1] == 25u32 && words[5] == 100u32
+    save_look(mut s)
+    let _ = write_settings(s, mut words[0u64..6u64])
+    assert words[0] == LOOK_COUNT
+    // it failed: still picked, so Save can be tried again
+    account[1] = LOOK_FAILED
+    assert read_settings(mut s, account[0u64..6u64]) && s.picked_look == LOOK_COUNT - 1u32 && s.look == 2u32
+    // closing without saving forgets it
+    tick(mut s, 0, 0, TAPS_SETTINGS, 16u32)
+    assert !s.show_settings && s.picked_look == 2u32
+    account[0] = LOOK_COUNT
+    assert !read_settings(mut s, account[0u64..6u64])
+    s.asked = ASK_LOG_OUT
+    assert write_settings(s, mut words[0u64..6u64]) == 6u32 && words[4] == ASK_LOG_OUT
+    // zoom stays between 100 and 200 in steps of 25, and leaves volumes unchanged
+    let with_zoom: [u32; 7] = [2u32, LOOK_IDLE, 1u32, 25u32, 40u32, 0u32, 150u32]
+    assert read_settings(mut s, with_zoom[0u64..7u64]) && s.zoom == 150u32 && s.sound == 25u32 && s.music == 40u32
+    assert clamp_zoom(0u32) == 100u32 && clamp_zoom(99u32) == 100u32 && clamp_zoom(137u32) == 125u32 && clamp_zoom(250u32) == 200u32
+    with_zoom[6] = 99u32
+    assert !read_settings(mut s, with_zoom[0u64..7u64]) && s.zoom == 150u32
+    with_zoom[6] = 201u32
+    assert !read_settings(mut s, with_zoom[0u64..7u64]) && s.zoom == 150u32
+    let _ = write_settings(s, mut words[0u64..6u64])
+    assert words[1] == 25u32 && words[2] == 40u32 && words[5] == 150u32
+    let text = "Saved to your account\nVey"
+    assert read_account(mut s, std.bytes.of_str(text).view_of()) && s.account_name == "Vey" && s.account_status == "Saved to your account"
+}
+
+test "victory panel shows once on floor 10, waits with the stone, and closes on X, Enter, Esc or button" {
+    let s = in_dungeon()
+    s.floor = LAST_FLOOR
+    s.dungeon.foes.push(Foe { hp: 5u32, at: Walker { x: ROOM_SPAWN_X + 30.0 } })
+    s.dungeon.fighters[ME].hero.facing = FACE_RIGHT
+    tick(mut s, 0, 0, HOLDS_SWING, 16u32)
+    assert s.boss_beaten && s.best_floor == LAST_FLOOR && s.show_victory && scene_state(s) == 3.0
+    assert s.dungeon.stones.len() >= 1u64
+    // game waits while victory panel is open
+    let x = s.dungeon.fighters[ME].hero.x
+    for _ in 0u32..20u32 { tick(mut s, 1, 0, 0u32, 50u32) }
+    assert s.dungeon.fighters[ME].hero.x == x && s.trip_stones == 0u32
+    // X or Enter (TAPS_USE) closes it and he can pick up the stone
+    tick(mut s, 0, 0, TAPS_USE, 16u32)
+    assert !s.show_victory
+    s.dungeon.fighters[ME].hero.x = ROOM_SPAWN_X + 30.0
+    tick(mut s, 0, 0, 0u32, 16u32)
+    assert s.trip_stones >= 1u32 && s.trip_stones_value >= 200u32
+    // Esc also closes it
+    s.show_victory = true
+    tick(mut s, 0, 0, TAPS_ESCAPE, 16u32)
+    assert !s.show_victory
+    // killing the floor 10 boss a second time does not show the victory panel again
+    s.dungeon.killed = 0u32
+    s.dungeon.foes.clear()
+    s.dungeon.foes.push(Foe { hp: 5u32, at: Walker { x: ROOM_SPAWN_X + 30.0 } })
+    s.dungeon.fighters[ME].swing_ms = 0u32
+    tick(mut s, 0, 0, HOLDS_SWING, 16u32)
+    assert !s.show_victory
+}
+
+test "reloading in the dungeon disables monster rush for the trip" {
+    let s = as_hero(2u32, 2u32)
+    s.in_town = false
+    s.floor = 2u32
+    let words = [0u32; 65]
+    assert write_save(s, mut words[0u64..65u64]) == 65u32
+    assert words[5] == 0u32
+    let loaded = Model {}
+    assert read_save(mut loaded, words[0u64..65u64])
+    assert !loaded.in_town && loaded.dungeon.had_rush && !loaded.dungeon.is_rush_floor
+}

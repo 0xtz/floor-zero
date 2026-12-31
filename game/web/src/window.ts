@@ -231,7 +231,7 @@ export async function openWindow(source: Response | BufferSource, width: number,
   // host.ts cannot draw again before its first step
   let hasStepped = false
   const percent = (volume: number) => Math.round(volume * 100)
-  // same order as read_settings in floor_zero_ui.blood
+  // same order as read_settings in hero/settings.blood
   function showSettings() {
     if (dead) return
     const { sound, music, is_muted } = get_settings()

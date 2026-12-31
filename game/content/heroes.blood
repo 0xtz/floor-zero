@@ -1,0 +1,47 @@
+/// The heroes anyone can look like, and the stats of a new hero.
+namespace preview
+
+struct Hero {
+    art: str
+    max_hp: u32
+    attack: u32
+    defense: u32
+    speed: u32
+}
+
+// heroes, with their level 0 stats
+
+fn explorer() -> Hero {
+    Hero { art: "explorer", max_hp: 20u32, attack: 5u32, defense: 2u32, speed: 3u32 }
+}
+
+// what the hero can look like, all play the same.
+// same ids and order as AVATARS in web/account.js and site/src/lib/avatars.ts, web/account.test.mjs checks it
+struct Look {
+    art: str
+    name: str
+    // what he does as a helper, a place in ROLES
+    role: u32 = NO_ROLE
+}
+
+const LOOK_COUNT: u32 = 18u32
+const LOOKS: [Look; 18] = [
+    Look { art: "explorer", name: "Explorer", role: HEALER },
+    Look { art: "moss_scout", name: "Moss Scout", role: SCOUT },
+    Look { art: "ember_blade", name: "Ember Blade" },
+    Look { art: "iron_delver", name: "Iron Delver", role: SHIELD },
+    Look { art: "lantern_sage", name: "Lantern Sage", role: MAGE },
+    Look { art: "rose_blade", name: "Rose Blade", role: SCOUT },
+    Look { art: "dawn_patron", name: "Linnet Vale", role: HEALER },
+    Look { art: "pack_scout", name: "Tuck Pebblewick", role: HEALER },
+    Look { art: "spark_runner", name: "Kit Larkin", role: SCOUT },
+    Look { art: "forge_smith", name: "Brann Emberforge" },
+    Look { art: "dusk_blade", name: "Hana Kurogane" },
+    Look { art: "gold_fox", name: "Suzu Hanabi", role: MAGE },
+    Look { art: "wind_rapier", name: "Selene Aurelle", role: SCOUT },
+    Look { art: "gold_captain", name: "Cael Brightspear" },
+    Look { art: "green_archmage", name: "Elowen Thistle", role: MAGE },
+    Look { art: "axe_bulwark", name: "Dorn Stonebeard", role: SHIELD },
+    Look { art: "twin_blades", name: "Vesh Ravenhart" },
+    Look { art: "giant_sword", name: "Vey Ravenhart" },
+]

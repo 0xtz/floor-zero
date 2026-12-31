@@ -1,0 +1,66 @@
+/// Tests: walking, walls and corners.
+namespace preview
+
+test "walking diagonally up the main road does not get caught at the lamp posts" {
+    for dx in [-1i32, 1i32] {
+        for dy in [-1i32, 1i32] {
+            let w = Walker { x: TOWN_SPAWN_X, y: if dy < 0 { 1000.0 } else { 400.0 } }
+            let still = 0u32
+            for _ in 0u32..260u32 {
+                let old = w
+                walk(mut w, town_room(), dx, dy, 0.0)
+                walk(mut w, town_room(), dx, dy, 2.8)
+                // never far back from the way he is walking
+                assert (w.x - TOWN_SPAWN_X) * dx.to_f32() > -40.0
+                still = if w.x == old.x && w.y == old.y { still + 1u32 } else { 0u32 }
+                // until he turns into the yard or a side road
+                assert still < 4u32 || (w.x - TOWN_SPAWN_X).abs() > 80.0
+            }
+        }
+    }
+}
+
+test "walking right from the town spawn slides past the notice board to the guild" {
+    let w = Walker { x: TOWN_SPAWN_X, y: TOWN_SPAWN_Y }
+    for _ in 0u32..400u32 { if w.x < TOWN_GUILD_X { walk(mut w, town_room(), 1, 0, 1.7) } }
+    assert w.x >= TOWN_GUILD_X && (w.y - TOWN_GUILD_Y).abs() < 60.0
+}
+
+test "walking straight at a house does not slide along it into a small corner" {
+    // the yard north of the south row of houses, and the bench left of the fire
+    for start in [Walker { x: 1512.0, y: 879.0 }, Walker { x: 1368.0, y: 381.0 }] {
+        for dy in [-1i32, 1i32] {
+            let w = start
+            for _ in 0u32..100u32 { walk(mut w, town_room(), 0, dy, 3.0) }
+            assert (w.x - start.x).abs() < 1.0
+        }
+    }
+}
+
+test "walking goes 4 ways and faces that way" {
+    let room = deep_caves_room()
+    let w = Walker {}
+    walk(mut w, room, 1, 0, 4.0)
+    assert w.x > ROOM_SPAWN_X && w.y == ROOM_SPAWN_Y && w.facing == FACE_RIGHT
+    walk(mut w, room, -1, 0, 4.0)
+    walk(mut w, room, -1, 0, 4.0)
+    assert w.x < ROOM_SPAWN_X && w.facing == FACE_LEFT
+    walk(mut w, room, 0, -1, 4.0)
+    assert w.y < ROOM_SPAWN_Y && w.facing == FACE_UP
+    walk(mut w, room, 0, 1, 4.0)
+    walk(mut w, room, 0, 1, 4.0)
+    assert w.y > ROOM_SPAWN_Y && w.facing == FACE_DOWN
+}
+
+test "walls stop the hero from every side" {
+    let room = deep_caves_room()
+    for way in 0u32..8u32 {
+        let w = Walker {}
+        let dx = if way == 0u32 || way == 4u32 || way == 5u32 { 1 } else if way == 1u32 || way == 6u32 || way == 7u32 { -1 } else { 0 }
+        let dy = if way == 2u32 || way == 4u32 || way == 6u32 { 1 } else if way == 3u32 || way == 5u32 || way == 7u32 { -1 } else { 0 }
+        for _ in 0u32..400u32 {
+            walk(mut w, room, dx, dy, 12.0)
+            assert feet_fit(room, w.x, w.y)
+        }
+    }
+}

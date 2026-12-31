@@ -1,0 +1,116 @@
+/// Levels, stat points, what gear adds, and the three abilities he earns by how he plays.
+namespace preview
+
+// what a trip can improve
+@derive(Copy)
+pub struct Status {
+    level: u32 = 0u32
+    max_hp: u32 = 0u32
+    attack: u32 = 0u32
+    defense: u32 = 0u32
+    speed: u32 = 0u32
+    has_tough_skin: bool = false
+    has_power_strike: bool = false
+    has_quick_feet: bool = false
+    titles: u32 = 0u32
+}
+
+priv const TOUGH_SKIN_AT: u32 = 30u32
+priv const POWER_STRIKE_AT: u32 = 10u32
+priv const QUICK_FEET_AT: u32 = 3u32
+
+priv fn has_tough_skin(s: Model) -> bool { s.damage_taken >= TOUGH_SKIN_AT }
+priv fn has_power_strike(s: Model) -> bool { s.fights_won >= POWER_STRIKE_AT }
+priv fn has_quick_feet(s: Model) -> bool { s.times_run >= QUICK_FEET_AT }
+
+priv fn status_of(s: Model) -> Status {
+    Status {
+        level: s.hero_level
+        max_hp: s.hero_max_hp
+        attack: s.hero_attack
+        defense: s.hero_defense
+        speed: s.hero_speed
+        has_tough_skin: has_tough_skin(s)
+        has_power_strike: has_power_strike(s)
+        has_quick_feet: has_quick_feet(s)
+        titles: s.title_bits
+    }
+}
+
+// a new level, skill or title. gear alone is no reason for a status update
+priv fn has_grown(before: Status, now: Status) -> bool {
+    now.level > before.level || now.has_tough_skin && !before.has_tough_skin || now.has_power_strike && !before.has_power_strike || now.has_quick_feet && !before.has_quick_feet || (now.titles & ~before.titles) != 0u32
+}
+
+// steeper curve after level 1: keeps level 0 -> 1 fast (50), always >= the old curve so existing saves load
+priv fn xp_needed(level: u32) -> u32 { 50u32 * (level + 1u32) * (level + 1u32) + 100u32 * level * level * level }
+
+priv const POINTS_PER_LEVEL: u32 = 2u32
+priv const STAT_HP: u32 = 0u32
+priv const STAT_ATTACK: u32 = 1u32
+priv const STAT_DEFENSE: u32 = 2u32
+priv const STAT_SPEED: u32 = 3u32
+
+// what the worn gear of this kind adds, 0 without any
+priv fn bonus(s: Model, kind: u32) -> u32 {
+    let best = 0u32
+    for i in 0u64..ITEM_COUNT {
+        if SHOP[i].kind == kind && s.items[i] > 0u32 && SHOP[i].amount > best { best = SHOP[i].amount }
+    }
+    best
+}
+
+// stats depend only on the hero, level, spent stat points and gear
+priv fn set_stats(mut s: Model) {
+    let hero = current_hero()
+    s.hero_max_hp = hero.max_hp + s.hero_level * 5u32 + s.spent_hp * 5u32 + bonus(s, LIFE_RINGS)
+    s.hero_attack = hero.attack + s.hero_level + s.spent_attack + bonus(s, SWORDS)
+    s.hero_defense = hero.defense + s.hero_level + s.spent_defense + bonus(s, ARMOR)
+    s.hero_speed = hero.speed + s.hero_level + s.spent_speed + bonus(s, BOOTS)
+}
+
+// spends xp on as many levels as it covers; leveling up restores full HP and awards stat points
+priv fn level_up(mut s: Model) {
+    let old_level = s.hero_level
+    while s.hero_xp >= xp_needed(s.hero_level) {
+        s.hero_xp -= xp_needed(s.hero_level)
+        s.hero_level += 1u32
+        s.stat_points += POINTS_PER_LEVEL
+    }
+    set_stats(mut s)
+    if s.hero_level > old_level { s.hero_hp = s.hero_max_hp }
+}
+
+// the button opens the plain sheet, a status update is shown once
+priv fn toggle_stats(mut s: Model) {
+    if s.show_victory { return }
+    s.show_settings = false
+    s.show_stats = !s.show_stats
+    s.is_at_guild = false
+    s.is_status_update = false
+}
+
+priv fn spend_stat(mut s: Model, stat: u32) {
+    if s.stat_points == 0u32 || s.hero_hp == 0u32 { return }
+    s.stat_points -= 1u32
+    match stat {
+        STAT_HP => {
+            s.spent_hp += 1u32
+            set_stats(mut s)
+            s.hero_hp += 5u32
+        }
+        STAT_ATTACK => {
+            s.spent_attack += 1u32
+            set_stats(mut s)
+        }
+        STAT_DEFENSE => {
+            s.spent_defense += 1u32
+            set_stats(mut s)
+        }
+        _ => {
+            s.spent_speed += 1u32
+            set_stats(mut s)
+        }
+    }
+    s.ui_rev += 1u32
+}

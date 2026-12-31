@@ -1,0 +1,160 @@
+/// Tests: levels, stats and the abilities earned by playing.
+namespace preview
+
+test "levels follow the steeper curve (50 then 300), restore full HP, and grant spendable stat points" {
+    let s = Model { in_town: false, hero_hp: 4u32, trip_xp: 360u32 }
+    go_town(mut s)
+    assert s.hero_level == 2u32
+    assert s.hero_xp == 10u32
+    assert s.hero_max_hp == 30u32
+    assert s.hero_hp == 30u32
+    assert s.hero_attack == 7u32
+    assert s.hero_defense == 4u32
+    assert s.hero_speed == 5u32
+    assert s.stat_points == 4u32
+    spend_stat(mut s, STAT_ATTACK)
+    spend_stat(mut s, STAT_HP)
+    assert s.stat_points == 2u32 && s.hero_attack == 8u32 && s.hero_max_hp == 35u32 && s.hero_hp == 35u32
+}
+
+test "coming home with a new level or skill opens the status update, and only then" {
+    let s = Model {}
+    enter_middle(mut s)
+    // xp alone changes nothing before town
+    s.trip_xp = 50u32
+    tick(mut s, 0, 0, 0u32, 16u32)
+    assert s.hero_level == 0u32 && !s.show_stats
+    go_town(mut s)
+    assert s.hero_level == 1u32 && s.show_stats && s.is_status_update && s.before.level == 0u32
+    tick(mut s, 0, 0, TAPS_SHEET, 16u32)
+    assert !s.show_stats && !s.is_status_update
+    // now it is the plain sheet
+    tick(mut s, 0, 0, TAPS_SHEET, 16u32)
+    assert s.show_stats && !s.is_status_update
+    tick(mut s, 0, 0, TAPS_SHEET, 16u32)
+    // too little xp
+    enter_middle(mut s)
+    s.trip_xp = 5u32
+    go_town(mut s)
+    assert !s.show_stats && !s.is_status_update
+    // a skill without a level
+    enter_middle(mut s)
+    s.fights_won = POWER_STRIKE_AT
+    go_town(mut s)
+    assert s.show_stats && s.is_status_update && s.hero_level == 1u32
+}
+
+test "a skill won before a reload is still new in town, and no save shows an old one as new" {
+    let s = Model { fights_won: POWER_STRIKE_AT - 1u32, damage_taken: TOUGH_SKIN_AT }
+    let words: [u32; 65] = [0u32; 65]
+    enter_middle(mut s)
+    s.fights_won += 1u32
+    // twice, a second reload must not forget it
+    for _ in 0u32..2u32 {
+        assert write_save(s, mut words[0u64..65u64]) == 65u32
+        s = Model {}
+        assert read_save(mut s, words[0u64..65u64]) && !s.in_town && !s.show_stats
+    }
+    let falling = Model {}
+    assert read_save(mut falling, words[0u64..65u64])
+    go_town(mut s)
+    assert s.show_stats && s.is_status_update && !s.before.has_power_strike && s.before.has_tough_skin && s.before.level == s.hero_level
+    // shown once: a reload in town and the next trip are quiet
+    assert write_save(s, mut words[0u64..65u64]) == 65u32
+    assert read_save(mut s, words[0u64..65u64]) && s.in_town && !s.show_stats && !s.is_status_update
+    enter_middle(mut s)
+    go_town(mut s)
+    assert !s.show_stats
+    // a reload while he falls wakes him in town with the news
+    take_hit(mut falling, 999u32)
+    assert write_save(falling, mut words[0u64..65u64]) == 65u32
+    assert read_save(mut falling, words[0u64..65u64]) && falling.in_town && falling.is_status_update && !falling.before.has_power_strike
+    // older saves do not know, in town and in the dungeon
+    for len in [13u64, 15u64, 20u64, 35u64, 43u64, 44u64] {
+        for in_town in 0u32..=1u32 {
+            words[5] = in_town
+            let old = Model {}
+            assert read_save(mut old, words[0u64..len]) && has_power_strike(old) && !old.show_stats
+            go_town(mut old)
+            assert !old.show_stats && !old.is_status_update
+        }
+    }
+}
+
+test "a new game starts with the hero's level 0 stats" {
+    let s = Model {}
+    let hero = current_hero()
+    assert s.hero_hp == hero.max_hp
+    assert s.hero_max_hp == hero.max_hp
+    assert s.hero_attack == hero.attack
+    assert s.hero_defense == hero.defense
+    assert s.hero_speed == hero.speed
+}
+
+test "tough skin unlocks from damage and blocks 2" {
+    let s = Model { damage_taken: 29u32, in_town: false }
+    take_hit(mut s, 8u32)
+    assert s.hero_hp == 14u32
+    assert has_tough_skin(s)
+    take_hit(mut s, 8u32)
+    assert s.hero_hp == 10u32
+}
+
+test "power strike unlocks from wins, hits double and needs a pause" {
+    let s = Model { fights_won: 9u32 }
+    enter_middle(mut s)
+    s.dungeon.fighters[ME].hero.facing = FACE_UP
+    s.dungeon.foes.push(Foe { hp: 5u32, at: Walker { y: ROOM_SPAWN_Y - 30.0 } })
+    tick(mut s, 0, 0, HOLDS_POWER, 16u32)
+    assert s.dungeon.foes[0].hp == 5u32
+    tick(mut s, 0, 0, HOLDS_SWING, 16u32)
+    assert has_power_strike(s) && s.trip_xp == 5u32
+    s.dungeon.foes.push(Foe { hp: 90u32, at: Walker { y: ROOM_SPAWN_Y - 30.0 } })
+    s.dungeon.fighters[ME].swing_ms = 0u32
+    tick(mut s, 0, 0, HOLDS_POWER, 16u32)
+    assert s.dungeon.foes[1].hp == 80u32
+    s.dungeon.fighters[ME].swing_ms = 0u32
+    tick(mut s, 0, 0, HOLDS_POWER, 16u32)
+    assert s.dungeon.foes[1].hp == 80u32
+}
+
+test "quick feet unlocks from running away, not from walking out" {
+    let s = Model { times_run: 2u32 }
+    let slow = hero_speed_px(s)
+    enter_middle(mut s)
+    go_town(mut s)
+    assert s.times_run == 2u32
+    enter_middle(mut s)
+    s.dungeon.foes.push(Foe { state: FOE_CHASE })
+    go_town(mut s)
+    assert has_quick_feet(s) && hero_speed_px(s) > slow
+    // the exit and the scroll count the same
+    for has_scroll in [false, true] {
+        let runner = in_dungeon()
+        runner.dungeon.fighters[ME].is_off_exit = true
+        if !has_scroll { runner.dungeon.fighters[ME].hero = Walker { x: EXIT_X, y: EXIT_Y - 30.0 } }
+        runner.dungeon.foes.push(Foe { state: FOE_CHASE, at: Walker { x: 1008.0, y: 900.0 } })
+        tick(mut runner, 0, 1, if has_scroll { TAPS_SCROLL } else { 0u32 }, 16u32)
+        assert runner.in_town && runner.times_run == 1u32
+    }
+}
+
+test "death in the dungeon after unlocking a skill opens the status update in town" {
+    let s = Model { damage_taken: TOUGH_SKIN_AT - 1u32 }
+    enter_middle(mut s)
+    s.hero_hp = 1u32
+    take_hit(mut s, 8u32)
+    assert has_tough_skin(s) && s.hero_hp == 0u32
+    for _ in 0u32..20u32 { tick(mut s, 0, 0, 0u32, 50u32) }
+    assert s.in_town && s.show_stats && s.is_status_update && !s.before.has_tough_skin
+}
+
+test "coming home with level 4 opens the status update with the Z skill as new" {
+    let s = as_hero(0u32, SECOND_SKILL_LEVEL - 1u32)
+    s.before = status_of(s)
+    s.trip_xp = xp_needed(SECOND_SKILL_LEVEL - 1u32)
+    go_town(mut s)
+    assert s.hero_level == SECOND_SKILL_LEVEL && s.is_status_update && s.show_stats
+    // what hero_sheet asks to write New!
+    assert has_skill(s.hero_level, 1u64) && !has_skill(s.before.level, 1u64) && has_skill(s.before.level, 0u64)
+}

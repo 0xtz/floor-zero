@@ -1,0 +1,257 @@
+/// The rules only a party has: falling and helping up, stairs that wait for everybody, and sharing.
+namespace preview
+
+// helpers leave whenever the player who paid for them goes home or dies
+priv fn dismiss_helpers_of(mut p: Party, who: u64) {
+    for i in p.players.len()..p.dungeon.fighters.len() {
+        if p.dungeon.fighters[i].is_helper && p.dungeon.fighters[i].owner == who {
+            p.dungeon.fighters[i].is_gone = true
+            end_skills(mut p.dungeon.fighters[i])
+        }
+    }
+}
+
+priv fn active_helper_share(d: Dungeon, trip_xp: u32) -> u32 {
+    let count = 0u32
+    for a in d.fighters { if a.hired > 0u64 && !a.is_gone { count += 1u32 } }
+    trip_xp * HELPER_SHARE * count / 100u32
+}
+
+priv fn is_standing(s: Model) -> bool { !s.in_town && s.hero_hp > 0u32 }
+
+priv fn fall_limit_ms(falls: u32) -> u32 {
+    if falls <= 1u32 { REVIVE_FALL_MS[0] } else if falls == 2u32 { REVIVE_FALL_MS[1] } else { REVIVE_FALL_MS[2] }
+}
+
+priv fn fall_left_ms(p: Party, i: u64) -> u32 {
+    if i >= p.players.len() || p.players[i].in_town || p.players[i].hero_hp > 0u32 { return 0u32 }
+    less(fall_limit_ms(p.falls[i]), p.dungeon.fighters[i].fall_ms)
+}
+
+priv fn has_fallen_hero(p: Party) -> bool {
+    for i in 0u64..p.players.len() {
+        if !p.players[i].in_town && p.players[i].hero_hp == 0u32 { return true }
+    }
+    false
+}
+
+priv fn standing_count(p: Party) -> u32 {
+    let n = 0u32
+    for i in 0u64..p.players.len() { if is_standing(p.players[i]) { n += 1u32 } }
+    n
+}
+
+// weakest best_floor among heroes still in the dungeon (standing or fallen)
+priv fn min_best_floor(p: Party) -> u32 {
+    let found = false
+    let weakest = LAST_FLOOR
+    for i in 0u64..p.players.len() {
+        if p.players[i].in_town { continue }
+        if !found || p.players[i].best_floor < weakest { weakest = p.players[i].best_floor; found = true }
+    }
+    if found { weakest } else { 0u32 }
+}
+
+priv fn party_stairs_open(p: Party) -> bool {
+    p.floor < LAST_FLOOR && (is_cleared(p.dungeon, p.floor) || p.floor <= min_best_floor(p))
+}
+
+priv fn stairs_missing_bits(p: Party) -> u32 {
+    if !party_stairs_open(p) { return 0u32 }
+    let bits = 0u32
+    for i in 0u64..p.players.len() {
+        if is_standing(p.players[i]) && distance(p.dungeon.fighters[i].hero, Walker { x: STAIRS_X, y: STAIRS_Y }) > STAIRS_GROUP_REACH {
+            bits = bits | (1u32 << i.to_u32())
+        }
+    }
+    bits
+}
+
+// final death in a party: trip is lost and hero wakes in town
+priv fn party_die(mut s: Model) {
+    s.message = "You died. Lost ${trip_text(s)}"
+    lose_trip(mut s)
+    s.hero_hp = s.hero_max_hp
+    s.has_fallen = true
+    s.in_town = true
+    s.hired = 0u32
+    reset_town_spawn(mut s)
+    s.is_status_update = has_grown(s.before, status_of(s))
+    s.show_stats = s.is_status_update
+    s.show_settings = false
+    s.ui_rev += 1u32
+}
+
+priv fn kill_player(mut p: Party, i: u64) {
+    p.revive_ms[i] = 0u32
+    lend(mut p, i)
+    party_die(mut p.players[i])
+    give_back(mut p, i)
+}
+
+priv fn check_all_down(mut p: Party) {
+    if standing_count(p) > 0u32 || !has_fallen_hero(p) { return }
+    for i in 0u64..p.players.len() {
+        if !p.players[i].in_town && p.players[i].hero_hp == 0u32 { kill_player(mut p, i) }
+    }
+}
+
+// full XP for every standing friend, without counting for Power Strike
+priv fn share_xp(mut p: Party, who: u64, xp: u32) {
+    if xp == 0u32 { return }
+    for j in 0u64..p.players.len() {
+        if j == who || !is_standing(p.players[j]) { continue }
+        p.players[j].trip_xp += xp
+        p.players[j].ui_rev += 1u32
+    }
+}
+
+priv fn give_found(mut s: Model, found: Found, is_open: bool, floor: u32) {
+    s.trip_stones += found.count - found.fangs
+    s.trip_stones_value += found.value
+    s.trip_fangs += found.fangs
+    s.trip_fangs_value += found.fang_value
+    let news = if !is_open { "" } else if floor == LAST_FLOOR { " · Victory!" } else { " · Stairs open" }
+    if found.fang_value > 0u32 {
+        s.message = "Rare drop: ${found.fang_name} Fang, worth ${found.fang_value} gold"
+        s.note = if !is_open { "" } else if floor == LAST_FLOOR { "Victory!" } else { "North stairs are open" }
+        if !is_open && s.items[FANG_BLADE] == 0u32 { s.note = "The Guild can forge a blade from it" }
+    } else {
+        s.message = if found.crystals > 0u32 { "+${SHOP[CRYSTAL].name}, worth ${SHOP[CRYSTAL].amount} gold${news}" } else { "+${stones_text(found.count)}, worth ${found.value} gold${news}" }
+        s.note = ""
+    }
+    s.toast_ms = TOAST_MS
+    s.ui_rev += 1u32
+}
+
+priv fn share_found(mut p: Party, found: Found) {
+    if found.count == 0u32 { return }
+    let is_open = if p.floor == LAST_FLOOR { is_cleared(p.dungeon, p.floor) } else { party_stairs_open(p) }
+    for j in 0u64..p.players.len() {
+        if !is_standing(p.players[j]) { continue }
+        give_found(mut p.players[j], found, is_open, p.floor)
+    }
+}
+
+priv fn share_chest_gold(mut p: Party, opener: u64, gold: u32) {
+    for j in 0u64..p.players.len() {
+        if j == opener || !is_standing(p.players[j]) { continue }
+        add_gold(mut p.players[j], gold)
+        p.players[j].message = "The chest had ${gold} gold"
+        p.players[j].note = ""
+        p.players[j].toast_ms = TOAST_MS
+        p.players[j].ui_rev += 1u32
+    }
+}
+
+// all who are not home come in at the south door
+priv fn party_enter_floor(mut p: Party, floor: u32) {
+    p.floor = floor
+    p.cleared_floor = 0u32
+    p.stair_wait_ms = 0u32
+    p.revive_ms = [0u32; 4]
+    enter_floor(mut p.dungeon)
+    plan_rush(mut p.dungeon, floor)
+    for i in 0u64..p.players.len() {
+        if p.is_started && p.players[i].in_town { continue }
+        p.players[i].floor = floor
+        stop_following(mut p.dungeon.fighters[i])
+        lend(mut p, i)
+        arrive(mut p.players[i])
+        give_back(mut p, i)
+    }
+}
+
+priv fn tick_fallen(mut p: Party, was_fallen: [bool; 4], ms: u32) {
+    let count = p.players.len()
+    for i in 0u64..count {
+        if p.players[i].in_town || p.players[i].hero_hp > 0u32 {
+            p.revive_ms[i] = 0u32
+            continue
+        }
+        let fallen_at = p.dungeon.fighters[i].hero
+        let is_helped = false
+        // nobody helps while he hits: it stops there, and goes on after it
+        let has_free_hands = false
+        for j in 0u64..count {
+            if j != i && is_standing(p.players[j]) && distance(p.dungeon.fighters[j].hero, fallen_at) <= REVIVE_REACH {
+                is_helped = true
+                if p.dungeon.fighters[j].swing_ms == 0u32 { has_free_hands = true }
+            }
+        }
+        if is_helped {
+            if has_free_hands { p.revive_ms[i] += ms }
+            if p.revive_ms[i] >= REVIVE_HOLD_MS {
+                let hp = part_of(p.players[i].hero_max_hp, REVIVE_HP_PCT)
+                p.players[i].hero_hp = if hp < 1u32 { 1u32 } else { hp }
+                p.players[i].message = "Back on your feet!"
+                p.players[i].note = ""
+                p.players[i].toast_ms = TOAST_MS
+                p.players[i].ui_rev += 1u32
+                p.revive_ms[i] = 0u32
+                lend(mut p, i)
+                p.players[i].dungeon.fighters[i].fall_ms = 0u32
+                p.players[i].dungeon.fighters[i].guard_ms = REVIVE_GUARD_MS
+                p.players[i].dungeon.fighters[i].safe_ms = 0u32
+                give_back(mut p, i)
+                continue
+            }
+        } else {
+            p.revive_ms[i] = 0u32
+        }
+        if was_fallen[i] {
+            p.dungeon.fighters[i].fall_ms += ms
+            if p.dungeon.fighters[i].fall_ms >= fall_limit_ms(p.falls[i]) {
+                kill_player(mut p, i)
+            }
+        }
+    }
+    check_all_down(mut p)
+}
+
+priv fn party_stairs_step(mut p: Party, ms: u32) {
+    if !party_stairs_open(p) || has_fallen_hero(p) {
+        p.stair_wait_ms = 0u32
+        return
+    }
+    let standing = 0u32
+    let at_stairs = 0u32
+    // somebody has to walk into the doorway first, or a fight near it would take all of them down
+    let is_one_in = p.stair_wait_ms > 0u32
+    for i in 0u64..p.players.len() {
+        if !is_standing(p.players[i]) { continue }
+        standing += 1u32
+        let far = distance(p.dungeon.fighters[i].hero, Walker { x: STAIRS_X, y: STAIRS_Y })
+        if far <= STAIRS_GROUP_REACH { at_stairs += 1u32 }
+        if far < DOOR_REACH { is_one_in = true }
+    }
+    if standing == 0u32 || at_stairs == 0u32 || !is_one_in {
+        p.stair_wait_ms = 0u32
+        return
+    }
+    if at_stairs == standing {
+        p.stair_wait_ms = 0u32
+        party_enter_floor(mut p, p.floor + 1u32)
+        return
+    }
+    p.stair_wait_ms += ms
+    if p.stair_wait_ms >= STAIRS_WAIT_MS {
+        p.stair_wait_ms = 0u32
+        party_enter_floor(mut p, p.floor + 1u32)
+    }
+}
+
+// a cleared floor counts for all who stand on it, not only for the last hit. `who` made it in his own turn and knows it
+priv fn tell_cleared(mut p: Party, was_cleared: bool, who: u64) {
+    if p.cleared_floor == p.floor || was_cleared || !is_cleared(p.dungeon, p.floor) { return }
+    p.cleared_floor = p.floor
+    for i in 0u64..p.players.len() {
+        if i == who || !is_standing(p.players[i]) { continue }
+        clear_floor(mut p.players[i], monster_of(p.floor, 0u32).name)
+        // full: his own kill said it in this moment
+        if p.players[i].toast_ms < TOAST_MS {
+            p.players[i].toast_ms = TOAST_MS
+            p.players[i].ui_rev += 1u32
+        }
+    }
+}

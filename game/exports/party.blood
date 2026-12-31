@@ -1,0 +1,160 @@
+/// What the server and the browser call for a party.
+namespace preview
+
+// `seed` is any number, another one gives other monsters and chests. 0 when there is no room for one more party
+@export("read_surface_party_open")
+pub fn read_surface_party_open(seed: u32) -> u64 {
+    let p = Party {}
+    p.dungeon.luck = seed.to_u64() % 2147483646u64 + 1u64
+    std.hot.try_box_new<Party>(move p).ok() ?? 0u64
+}
+
+priv const OFFER_WORDS_OUT: u64 = 4u64 + PLATE_COUNT * 5u64
+
+// stateless export: reads a player's save and returns his Guild offers and available gold.
+// out: [gold, offer_num, text_len, hero_level, (look, role, rank, work_level, price) * 3]
+// text: 3 lines of "look_name\trole_name\trank_name\n"
+@export("read_surface_party_offers")
+pub fn read_surface_party_offers(data: [u32], look: u32, mut out: [u32], mut text: [u8]) -> u32 {
+    if look >= LOOK_COUNT || out.len() < OFFER_WORDS_OUT { return 0u32 }
+    let s = Model { look, picked_look: look }
+    if !read_save(mut s, data) { return 0u32 }
+    prepare_offers(mut s)
+    let offers = my_offers(s)
+    let lines = ""
+    for plate in 0u64..PLATE_COUNT {
+        let o = offers[plate]
+        let role = LOOKS[o.look.to_u64()].role
+        lines = "${lines}${LOOKS[o.look.to_u64()].name}\t${ROLE_NAMES[role.to_u64()]}\t${RANKS[o.rank.to_u64()].name}\n"
+    }
+    if lines.len() > text.len() { return 0u32 }
+    for i in 0u64..lines.len() { text[i] = lines.byte(i) }
+    out[0] = s.gold
+    out[1] = s.offers
+    out[2] = lines.len().to_u32()
+    out[3] = s.hero_level
+    for plate in 0u64..PLATE_COUNT {
+        let o = offers[plate]
+        let role = LOOKS[o.look.to_u64()].role
+        let at = 4u64 + plate * 5u64
+        out[at] = o.look
+        out[at + 1u64] = role
+        out[at + 2u64] = o.rank
+        out[at + 3u64] = work_level(s, o.rank)
+        out[at + 4u64] = RANKS[o.rank.to_u64()].price
+    }
+    OFFER_WORDS_OUT.to_u32()
+}
+
+@export("read_surface_party_hire")
+pub fn read_surface_party_hire(handle: u64, who: u32, plate: u32, want_offer: u32) -> bool {
+    let .Some(p) = std.hot.try_box_take<Party>(handle) else { return false }
+    defer { std.hot.box_put<Party>(handle, move p) }
+    party_hire(mut p, who.to_u64(), plate.to_u64(), want_offer)
+}
+
+@export("read_surface_party_join")
+pub fn read_surface_party_join(handle: u64, data: [u32], look: u32) -> i32 {
+    let .Some(p) = std.hot.try_box_take<Party>(handle) else { return -1 }
+    defer { std.hot.box_put<Party>(handle, move p) }
+    party_join(mut p, data, look)
+}
+
+// what a player holds down from now on
+@export("read_surface_party_keys")
+pub fn read_surface_party_keys(handle: u64, who: u32, dx: i32, dy: i32, held: u32) -> bool {
+    let .Some(p) = std.hot.try_box_take<Party>(handle) else { return false }
+    defer { std.hot.box_put<Party>(handle, move p) }
+    let i = who.to_u64()
+    if i >= p.players.len() || dx < -1 || dx > 1 || dy < -1 || dy > 1 || held >= KEYS_END { return false }
+    p.keys[i] = PartyKeys { dx, dy, held: held & ~ALL_TAPS, pressed: p.keys[i].pressed | held }
+    true
+}
+
+@export("read_surface_party_step")
+pub fn read_surface_party_step(handle: u64, ms: u32) -> bool {
+    let .Some(p) = std.hot.try_box_take<Party>(handle) else { return false }
+    defer { std.hot.box_put<Party>(handle, move p) }
+    party_step(mut p, ms)
+}
+
+@export("read_surface_party_state")
+pub fn read_surface_party_state(handle: u64, who: u32, mut out: [f32], mut text: [u8]) -> u32 {
+    let .Some(p) = std.hot.try_box_take<Party>(handle) else { return 0u32 }
+    defer { std.hot.box_put<Party>(handle, move p) }
+    let len = out.len()
+    let text_len = text.len()
+    write_party(mut p, who.to_u64(), mut out[0u64..len], mut text[0u64..text_len])
+}
+
+@export("read_surface_party_save")
+pub fn read_surface_party_save(handle: u64, who: u32, mut out: [u32]) -> u32 {
+    let .Some(p) = std.hot.try_box_take<Party>(handle) else { return 0u32 }
+    defer { std.hot.box_put<Party>(handle, move p) }
+    if who.to_u64() >= p.players.len() { return 0u32 }
+    let len = out.len()
+    write_home_save(p, who.to_u64(), mut out[0u64..len])
+}
+
+@export("read_surface_party_apply")
+pub fn read_surface_party_apply(handle: u64, data: [f32], text: [u8]) -> i32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return -1 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let keys = apply_party(mut s.model, data, text)
+    if keys >= 0 { s.surface.win.invalidate() }
+    keys
+}
+
+// local prediction in a party: walks from (x, y) using the same walls and speed as the server
+@export("read_surface_party_walk")
+pub fn read_surface_party_walk(handle: u64, x: f32, y: f32, dx: i32, dy: i32, ms: u32, mut out: [f32]) -> bool {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    if out.len() < 3u64 || s.model.in_town || dx < -1 || dx > 1 || dy < -1 || dy > 1 { return false }
+    let step_ms = if ms > MOST_MS { MOST_MS } else { ms }
+    let hero = Walker { x, y }
+    walk(mut hero, dungeon_room(s.model.floor), dx, dy, hero_speed_px(s.model) * step_ms.to_f32() / 1000.0)
+    out[0] = hero.x
+    out[1] = hero.y
+    out[2] = hero.facing.to_f32()
+    true
+}
+
+// marks a player who lost his connection so the computer plays him with helper movement (no potions)
+@export("read_surface_party_lost")
+pub fn read_surface_party_lost(handle: u64, who: u32, is_lost: bool) -> bool {
+    let .Some(p) = std.hot.try_box_take<Party>(handle) else { return false }
+    defer { std.hot.box_put<Party>(handle, move p) }
+    let i = who.to_u64()
+    if i >= p.players.len() || p.players[i].in_town { return false }
+    p.is_lost[i] = is_lost
+    p.keys[i] = PartyKeys {}
+    stop_following(mut p.dungeon.fighters[i])
+    true
+}
+
+// marks a player who left or disconnected as home so monsters ignore him and stairs do not wait for him.
+// a fallen hero who leaves dies the normal death and loses his trip
+@export("read_surface_party_leave")
+pub fn read_surface_party_leave(handle: u64, who: u32) -> bool {
+    let .Some(p) = std.hot.try_box_take<Party>(handle) else { return false }
+    defer { std.hot.box_put<Party>(handle, move p) }
+    let i = who.to_u64()
+    if i >= p.players.len() || p.players[i].in_town { return false }
+    let was_cleared = is_cleared(p.dungeon, p.floor)
+    p.is_lost[i] = false
+    p.revive_ms[i] = 0u32
+    lend(mut p, i)
+    if p.players[i].hero_hp > 0u32 { go_town(mut p.players[i]) }
+    else { party_die(mut p.players[i]) }
+    give_back(mut p, i)
+    // leaving drops the kill goal on regular floors; never opens a boss floor
+    if !is_boss_floor(p.floor) { tell_cleared(mut p, was_cleared, p.players.len()) }
+    check_all_down(mut p)
+    true
+}
+
+@export("read_surface_party_close")
+pub fn read_surface_party_close(handle: u64) -> bool {
+    std.hot.try_box_drop<Party>(handle)
+}

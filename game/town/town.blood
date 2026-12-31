@@ -1,0 +1,42 @@
+/// Walking in town: the fire, the gate and the steps of the Guild.
+namespace preview
+
+// the strip in front of the Guild's door and stall, and the edge of the road
+priv const GUILD_REACH: f32 = 45.0
+
+priv fn is_near_guild(s: Model) -> bool {
+    s.in_town && !s.is_in_guild && s.town_hero.x > TOWN_GUILD_LEFT && s.town_hero.x < TOWN_GUILD_RIGHT && (s.town_hero.y - TOWN_GUILD_Y).abs() < GUILD_REACH
+}
+
+priv fn tick_town(mut s: Model, dx: i32, dy: i32, held: u32, ms: u32) {
+    if s.title_ms > 0u32 {
+        s.title_ms = less(s.title_ms, ms)
+        if s.title_ms == 0u32 { s.ui_rev += 1u32 }
+    }
+    s.town_jump_ms = less(s.town_jump_ms, ms)
+    if s.is_at_guild {
+        use_shop(mut s, dx, dy, held, ms)
+        return
+    }
+    if s.is_in_guild {
+        tick_guild(mut s, dx, dy, held, ms)
+        return
+    }
+    // walking in at the door needs no key. a touch screen cannot walk there, so a tap on the stall is enough
+    if held & TAPS_USE != 0u32 && (is_near_guild(s) || s.is_touch) {
+        enter_guild(mut s)
+        return
+    }
+    walk(mut s.town_hero, town_room(), dx, dy, hero_speed_px(s) * ms.to_f32() / 1000.0)
+    if held & HOLDS_JUMP != 0u32 && s.town_jump_ms == 0u32 { s.town_jump_ms = JUMP_WAIT_MS }
+    if walks_into(s.town_hero, Walker { x: TOWN_GATE_X, y: TOWN_GATE_Y }, mut s.is_off_gate) {
+        enter_dungeon(mut s)
+        return
+    }
+    if takes_guild_door(s, dy) {
+        enter_guild(mut s)
+        return
+    }
+    let far = distance(s.town_hero, Walker { x: TOWN_HEAL_X, y: TOWN_HEAL_Y })
+    rest_at_fire(mut s, far, 58.0)
+}

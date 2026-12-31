@@ -1,0 +1,218 @@
+/// The saved hero: writing it as a list of numbers, and reading every older one.
+namespace preview
+
+// save slot layout, bump SAVE_VERSION when it changes.
+// words 5 to 8 were the old turn-based fight, kept so older saves still load.
+// words 13 and 14 are the magic stones, 15 to 17 their value and the gold,
+// 18..38 are the first 20 SHOP item counts, 38..43 are stat_points and spent HP/ATK/DEF/SPD,
+// 43 is best_floor (deepest floor ever cleared, 0..10), 44 is the fang blade,
+// 45 and 46 are the fangs at home and of this trip, 47 and 48 their value,
+// 49 the skills known when the trip began, so a reload does not hide a new one from the status update,
+// 50 the number the helpers for hire come from (1 to MOST_OFFER_NUMBER, 0 = not made yet), 51 the fights won when it was made,
+// 52 bits: 1, 2, 4 who is hired, 8, 16, 32 who of them has fallen on this floor,
+// 53 title_bits (bits 0..5) and which of them are new on this trip (bits 6..11), 54 chosen_title (0 = none, 1..6 = title index + 1),
+// 55..64 best floor times in tenths of a second (0 = none, floor 6 always 0).
+// older saves stop after 13, 15, 18..35, 43, 44, 50 or 53 words: missing words count as zero
+priv const SAVE_VERSION: u32 = 1u32
+priv const ITEMS_AT: u64 = 18u64
+priv const ITEM_WORDS: u64 = 20u64
+priv const STATS_AT: u64 = ITEMS_AT + ITEM_WORDS
+priv const OLD_43_SAVE_WORDS: u64 = STATS_AT + 5u64
+priv const OLD_44_SAVE_WORDS: u64 = OLD_43_SAVE_WORDS + 1u64
+priv const OLD_50_SAVE_WORDS: u64 = OLD_44_SAVE_WORDS + 6u64
+priv const OLD_53_SAVE_WORDS: u64 = OLD_50_SAVE_WORDS + 3u64
+priv const TIMES_AT: u64 = OLD_53_SAVE_WORDS + 2u64
+priv const SAVE_WORDS: u64 = TIMES_AT + 10u64
+priv const OLD_SAVE_WORDS: u64 = 13u64
+priv const OLD_ITEM_COUNT: u64 = 12u64
+priv const OLD_ITEMS_SAVE_WORDS: u64 = ITEMS_AT + OLD_ITEM_COUNT + 5u64
+priv const STONES_SAVE_WORDS: u64 = 15u64
+
+priv fn skill_bits(known: Status) -> u32 {
+    (if known.has_tough_skin { 1u32 } else { 0u32 }) + (if known.has_power_strike { 2u32 } else { 0u32 }) + (if known.has_quick_feet { 4u32 } else { 0u32 })
+}
+
+priv fn write_save(s: Model, mut out: [u32]) -> u32 {
+    if out.len() < SAVE_WORDS { return 0u32 }
+    out[0] = SAVE_VERSION
+    out[1] = s.hero_level
+    // a falling hero is already saved as dead and awake in town, so a reload does not dodge the death
+    out[2] = if s.hero_hp == 0u32 { s.hero_max_hp } else { s.hero_hp }
+    out[3] = s.hero_xp
+    out[4] = s.trip_xp
+    out[5] = if s.in_town || s.hero_hp == 0u32 { 1u32 } else { 0u32 }
+    out[6] = s.floor
+    out[7] = 0u32
+    out[8] = 0u32
+    out[9] = s.damage_taken
+    out[10] = s.fights_won
+    out[11] = s.times_run
+    out[12] = if s.boss_beaten { 1u32 } else { 0u32 }
+    out[13] = s.magic_stones
+    out[14] = s.trip_stones
+    out[15] = s.stones_value
+    out[16] = s.trip_stones_value
+    out[17] = s.gold
+    for i in 0u64..ITEM_WORDS { out[ITEMS_AT + i] = s.items[i] }
+    out[STATS_AT] = s.stat_points
+    out[STATS_AT + 1u64] = s.spent_hp
+    out[STATS_AT + 2u64] = s.spent_attack
+    out[STATS_AT + 3u64] = s.spent_defense
+    out[STATS_AT + 4u64] = s.spent_speed
+    out[OLD_43_SAVE_WORDS] = s.best_floor
+    out[OLD_44_SAVE_WORDS] = s.items[FANG_BLADE]
+    out[OLD_44_SAVE_WORDS + 1u64] = s.fangs
+    out[OLD_44_SAVE_WORDS + 2u64] = s.trip_fangs
+    out[OLD_44_SAVE_WORDS + 3u64] = s.fangs_value
+    out[OLD_44_SAVE_WORDS + 4u64] = s.trip_fangs_value
+    out[OLD_44_SAVE_WORDS + 5u64] = skill_bits(if s.in_town { status_of(s) } else { s.before })
+    out[OLD_50_SAVE_WORDS] = s.offers
+    out[OLD_50_SAVE_WORDS + 1u64] = s.offers_at
+    out[OLD_50_SAVE_WORDS + 2u64] = hired_bits(s)
+    let new_titles = if s.in_town { 0u32 } else { s.title_bits & ~s.before.titles }
+    out[OLD_53_SAVE_WORDS] = (s.title_bits | new_titles << 6u32)
+    out[OLD_53_SAVE_WORDS + 1u64] = if s.chosen_title >= 1u32 && s.chosen_title <= TITLE_COUNT.to_u32() && (s.title_bits & title_bit(s.chosen_title - 1u32)) != 0u32 { s.chosen_title } else { 0u32 }
+    for i in 0u64..10u64 {
+        out[TIMES_AT + i] = if i + 1u64 == DEEP_CAVES_SAFE.to_u64() { 0u32 } else { s.best_times[i] }
+    }
+    SAVE_WORDS.to_u32()
+}
+
+// browser storage can be stale or edited: refuse anything the game could not have written.
+// word 5 = 0 resumes at the south door of the saved floor with saved hp, trip xp and stones
+priv fn read_save(mut s: Model, data: [u32]) -> bool {
+    let has_titles = data.len() == SAVE_WORDS
+    let has_offers = data.len() == OLD_53_SAVE_WORDS || has_titles
+    let has_fangs = data.len() == OLD_50_SAVE_WORDS || has_offers
+    let has_best_floor = data.len() == OLD_44_SAVE_WORDS || has_fangs
+    let has_all_items = data.len() == OLD_43_SAVE_WORDS || has_best_floor
+    let has_shop = data.len() >= ITEMS_AT && data.len() <= OLD_ITEMS_SAVE_WORDS || has_all_items
+    let has_stones = has_shop || data.len() == STONES_SAVE_WORDS
+    if !has_stones && data.len() != OLD_SAVE_WORDS || data[0] != SAVE_VERSION { return false }
+    for i in 1u64..data.len() {
+        if data[i] > 1000000u32 { return false }
+    }
+    let level = data[1]
+    if level > 1000u32 || data[6] < 1u32 || data[6] > LAST_FLOOR { return false }
+    if has_best_floor && data[OLD_43_SAVE_WORDS] > LAST_FLOOR { return false }
+    if data[2] < 1u32 || data[3] >= xp_needed(level) { return false }
+    let item_count = if has_all_items { ITEM_WORDS } else { OLD_ITEM_COUNT }
+    for i in 0u64..ITEM_COUNT {
+        let count = if i == FANG_BLADE && has_fangs { data[OLD_44_SAVE_WORDS] } else if i < item_count && ITEMS_AT + i < data.len() { data[ITEMS_AT + i] } else { 0u32 }
+        s.items[i] = if count > SHOP[i].most { SHOP[i].most } else { count }
+    }
+    let has_stat_pts = has_all_items || data.len() == OLD_ITEMS_SAVE_WORDS
+    let stats_at = ITEMS_AT + item_count
+    let max_pts = level * POINTS_PER_LEVEL
+    let sp = if has_stat_pts { data[stats_at] } else { 0u32 }
+    let sh = if has_stat_pts { data[stats_at + 1u64] } else { 0u32 }
+    let sa = if has_stat_pts { data[stats_at + 2u64] } else { 0u32 }
+    let sd = if has_stat_pts { data[stats_at + 3u64] } else { 0u32 }
+    let ss = if has_stat_pts { data[stats_at + 4u64] } else { 0u32 }
+    if sp + sh + sa + sd + ss <= max_pts {
+        s.stat_points = sp
+        s.spent_hp = sh
+        s.spent_attack = sa
+        s.spent_defense = sd
+        s.spent_speed = ss
+    } else {
+        s.stat_points = max_pts
+        s.spent_hp = 0u32
+        s.spent_attack = 0u32
+        s.spent_defense = 0u32
+        s.spent_speed = 0u32
+    }
+    s.hero_level = level
+    set_stats(mut s)
+    s.hero_hp = if data[2] > s.hero_max_hp { s.hero_max_hp } else { data[2] }
+    s.hero_xp = data[3]
+    s.trip_xp = data[4]
+    s.floor = data[6]
+    s.magic_stones = if has_stones { data[13] } else { 0u32 }
+    s.trip_stones = if has_stones { data[14] } else { 0u32 }
+    // stones from before the shop sell for 1 gold each
+    s.stones_value = if has_shop { data[15] } else { s.magic_stones }
+    s.trip_stones_value = if has_shop { data[16] } else { s.trip_stones }
+    s.gold = if has_shop { data[17] } else { 0u32 }
+    s.fangs = if has_fangs { data[OLD_44_SAVE_WORDS + 1u64] } else { 0u32 }
+    s.trip_fangs = if has_fangs { data[OLD_44_SAVE_WORDS + 2u64] } else { 0u32 }
+    s.fangs_value = if has_fangs { data[OLD_44_SAVE_WORDS + 3u64] } else { 0u32 }
+    s.trip_fangs_value = if has_fangs { data[OLD_44_SAVE_WORDS + 4u64] } else { 0u32 }
+    s.damage_taken = data[9]
+    s.fights_won = data[10]
+    s.times_run = data[11]
+    // older saves (<= 43 words) came from the 5-floor game: boss moved to floor 10
+    s.best_floor = if has_best_floor { data[OLD_43_SAVE_WORDS] } else if data[12] == 1u32 { DEEP_CAVES_MINI_BOSS } else { data[6] - 1u32 }
+    s.boss_beaten = if has_best_floor { data[12] == 1u32 } else { false }
+    s.is_paused = false
+    s.show_stats = false
+    s.show_settings = false
+    s.show_victory = false
+    s.is_status_update = false
+    // waits are not saved, so a reload must not end them
+    s.dungeon.fighters[s.me].skill_ms = [WHOLE_WAIT; 2]
+    // reloading inside the dungeon keeps the full potion wait; starting fresh in town starts ready
+    s.dungeon.fighters[s.me].potion_ms = if data[5] == 0u32 { WHOLE_WAIT } else { 0u32 }
+    s.party_windows = 0u32
+    s.party_needed = 0u32
+    s.is_in_party = false
+    s.is_in_guild = false
+    end_hunt(mut s.dungeon)
+    // bits nobody could have are left out: without offers nobody is hired, and only who is hired can have fallen
+    s.offers = if has_offers && data[OLD_50_SAVE_WORDS] <= MOST_OFFER_NUMBER { data[OLD_50_SAVE_WORDS] } else { 0u32 }
+    let bits = if s.offers > 0u32 { data[OLD_50_SAVE_WORDS + 2u64] } else { 0u32 }
+    s.offers_at = if s.offers == 0u32 { 0u32 } else if data[OLD_50_SAVE_WORDS + 1u64] > s.fights_won { s.fights_won } else { data[OLD_50_SAVE_WORDS + 1u64] }
+    s.hired = bits & 7u32
+    s.title_bits = if has_titles { data[OLD_53_SAVE_WORDS] & ALL_TITLE_BITS } else { 0u32 }
+    let saved_title = if has_titles { data[OLD_53_SAVE_WORDS + 1u64] } else { 0u32 }
+    s.chosen_title = if saved_title >= 1u32 && saved_title <= TITLE_COUNT.to_u32() && (s.title_bits & title_bit(saved_title - 1u32)) != 0u32 { saved_title } else { 0u32 }
+    s.best_times = [0u32; 10]
+    if has_titles {
+        for i in 0u64..10u64 {
+            let floor_num = (i + 1u64).to_u32()
+            let t = data[TIMES_AT + i]
+            s.best_times[i] = if floor_num == DEEP_CAVES_SAFE || floor_num > s.best_floor || t < MIN_RECORD_TENTHS { 0u32 } else { t }
+        }
+    }
+    reset_run_timers(mut s)
+    if data[5] == 0u32 {
+        // reloading in the dungeon disables monster rush for this trip (no double stones or extra crystal)
+        s.dungeon.had_rush = true
+        bring_hired(mut s)
+        enter_floor_now(mut s)
+        // a reload is no rest: who had fallen still lies there, the others have half of their hp and wait for their skills
+        for i in 0u64..s.dungeon.fighters.len() {
+            let a = s.dungeon.fighters[i]
+            if a.hired == 0u64 { continue }
+            let has_fallen = bits & (plate_bit(a.hired - 1u64) << 3u32) != 0u32
+            a.hp = if has_fallen { 0u32 } else { part_of(a.max_hp, 50u32) }
+            a.fall_ms = if has_fallen { FALL_MS } else { 0u32 }
+            for slot in 0u64..2u64 { a.skill_ms[slot] = SKILLS[a.look.to_u64()][slot].wait_ms }
+            s.dungeon.fighters[i] = a
+        }
+    } else {
+        // saved when more could come along: who is too many stays here, and his gold comes back
+        for plate in 0u64..PLATE_COUNT {
+            if count_hired(s) <= MOST_HELPERS || !is_hired(s, plate) { continue }
+            s.hired -= plate_bit(plate)
+            add_gold(mut s, RANKS[my_offers(s)[plate].rank.to_u64()].price)
+        }
+        s.note = ""
+        return_home(mut s, "Back in town")
+        s.message = "Welcome back"
+        s.toast_ms = 0u32
+    }
+    // levels only change in town, so the skills are all a trip can have added
+    s.before = status_of(s)
+    if has_fangs {
+        let known = data[OLD_44_SAVE_WORDS + 5u64]
+        s.before.has_tough_skin = known & 1u32 != 0u32
+        s.before.has_power_strike = known & 2u32 != 0u32
+        s.before.has_quick_feet = known & 4u32 != 0u32
+    }
+    if has_titles { s.before.titles = s.title_bits & ~(data[OLD_53_SAVE_WORDS] >> 6u32) }
+    // only a hero who was falling wakes in town with something new
+    s.is_status_update = s.in_town && has_grown(s.before, status_of(s))
+    s.show_stats = s.is_status_update
+    true
+}

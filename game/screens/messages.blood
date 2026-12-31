@@ -1,0 +1,74 @@
+/// Every message a button can send, and what it does.
+namespace preview
+
+@derive(Copy, Eq)
+pub enum Msg {
+    EnterDungeon,
+    GoDeeper,
+    GoTown,
+    Heal,
+    SellStones,
+    SellFang,
+    Buy { item: u64 },
+    SpendStat { stat: u32 },
+    // the touch buttons: into the Guild and out again
+    OpenGuild,
+    LeaveGuild,
+    CloseGuild,
+    // hires the helper whose card is open, or sends him away
+    Hire,
+    ToggleStats,
+    ToggleSettings,
+    PickLook { look: u32 },
+    SaveLook,
+    PickTab { tab: u32 },
+    // something only the browser can do, see ASK_
+    Ask { what: u32 },
+    SetSound { percent: u32 },
+    SetMusic { percent: u32 },
+    SetZoom { percent: u32 },
+    ToggleMute,
+    CloseVictory,
+    UseSkill { slot: u64 },
+    PickTitle { title: u32 },
+    Refresh,
+}
+
+/// Applies `change` to `s` and returns the command sink.
+pub fn on(mut s: Model, move change: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match change {
+        Msg.EnterDungeon => enter_dungeon(mut s)
+        Msg.GoDeeper => go_deeper(mut s)
+        Msg.GoTown => go_town(mut s)
+        Msg.Heal => heal(mut s)
+        Msg.SellStones => sell_stones(mut s)
+        Msg.SellFang => sell_fang(mut s)
+        Msg.Buy { item } => { s.choice = item; buy(mut s, item) }
+        Msg.SpendStat { stat } => spend_stat(mut s, stat)
+        Msg.OpenGuild => enter_guild(mut s)
+        Msg.LeaveGuild => leave_guild(mut s)
+        Msg.CloseGuild => { s.is_at_guild = false }
+        Msg.Hire => hire(mut s)
+        Msg.ToggleStats => toggle_stats(mut s)
+        Msg.ToggleSettings => toggle_settings(mut s)
+        Msg.PickLook { look } => pick_look(mut s, look)
+        Msg.SaveLook => save_look(mut s)
+        Msg.PickTab { tab } => { s.settings_tab = tab }
+        Msg.Ask { what } => { s.asked = what }
+        // turning a volume while muted means the player wants to hear it
+        Msg.SetSound { percent } => { s.sound = if percent > 100u32 { 100u32 } else { percent }; s.is_muted = false }
+        Msg.SetMusic { percent } => { s.music = if percent > 100u32 { 100u32 } else { percent }; s.is_muted = false }
+        Msg.SetZoom { percent } => { s.zoom = clamp_zoom(percent) }
+        Msg.ToggleMute => { s.is_muted = !s.is_muted }
+        Msg.CloseVictory => { s.show_victory = false }
+        Msg.UseSkill { slot } => use_skill(mut s, slot, 0, 0)
+        Msg.PickTitle { title } => pick_title(mut s, title)
+        Msg.Refresh => { s.is_refreshing = false }
+    }
+    // fallback refresh while in dungeon (instant updates also trigger via ui_rev in map.js)
+    if !s.in_town && !s.is_refreshing {
+        s.is_refreshing = true
+        cmds.after(std.time.millis(200), Msg.Refresh)
+    }
+    cmds
+}

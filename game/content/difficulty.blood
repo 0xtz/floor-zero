@@ -1,0 +1,34 @@
+/// The same for every dungeon: how fast monsters come, the numbers of the rush, and how much more there is for more fighters.
+namespace preview
+
+// party scaling by living real players (1..=4). 2 players = 1.35 * 1.35 = 1.82x, 3 = 1.60 * 1.65 = 2.64x
+const PARTY_HP_PCT: [u32; 4] = [100u32, 135u32, 160u32, 185u32]
+const PARTY_KILLS_PCT: [u32; 4] = [100u32, 135u32, 165u32, 195u32]
+const PARTY_BOSS_HP_PCT: [u32; 4] = [100u32, 180u32, 260u32, 340u32]
+// each active helper adds about half a player's extra monsters, and no extra HP or boss HP in solo
+const HELPER_KILLS_PCT: u32 = 15u32
+// in a party each active helper adds this percent monster HP on top of party strength (0% when playing alone)
+const PARTY_HELPER_HP_PCT: u32 = 30u32
+const PARTY_EXTRA_MOST: u32 = 2u32
+const PARTY_EXTRA_PACK: u32 = 1u32
+
+// how fast monsters come out on a floor, in small packs with a short breath
+struct Pace {
+    // breath between packs
+    spawn_ms: u32
+    // monsters in one pack (alone)
+    pack: u32
+    // how many at the same time (alone)
+    most: u32
+    // from an emptied floor to a fresh wave. boss floors stay empty
+    wave_ms: u32
+}
+
+// monster rush: rare room ambush on regular floors from 2 on, at most one per trip
+const RUSH_ODDS: u64 = 8u64
+const RUSH_FIRST_FLOOR: u32 = 2u32
+const RUSH_WARN_MS: u32 = 2000u32
+const RUSH_ACTIVE_MS: u32 = 20000u32
+const RUSH_SPAWN_MS: u32 = 500u32
+const RUSH_MOST: u32 = 8u32
+const RUSH_HP_PCT: u32 = 70u32

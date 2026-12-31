@@ -9,7 +9,7 @@ A pull request gets its own test page. It has no database and no login, only Pro
 Other branches build nothing.
 
 By hand, without GitHub: `./run.sh vercel --prod` builds on this computer and sends only the finished site (`site/.vercel/output`).
-It stops when a secret is in the build. Tests, `view.txt` and the test pages stay out. Without `--prod` it is only a preview,
+It stops when a secret is in the build. Tests and the test pages stay out. Without `--prod` it is only a preview,
 and there login does not work, because the settings exist for production only.
 A new checkout first needs `cd site && vercel link --project floor-zero --scope 0xdev-team`.
 

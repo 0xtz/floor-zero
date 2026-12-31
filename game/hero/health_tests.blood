@@ -1,0 +1,84 @@
+/// Tests: hits, falling, death and healing.
+namespace preview
+
+test "hits never go below zero hp or a quarter of attack rounded up" {
+    assert hp_after_hit(12u32, 5u32) == 7u32
+    assert hp_after_hit(2u32, 5u32) == 0u32
+    assert damage_dealt(5u32, 2u32) == 3u32
+    assert damage_dealt(2u32, 5u32) == 1u32
+    assert damage_dealt(5u32, 5u32) == 2u32
+    assert damage_dealt(8u32, 100u32) == 2u32
+    assert damage_dealt(9u32, 100u32) == 3u32
+    assert damage_dealt(22u32, 100u32) == 6u32
+    assert damage_dealt(36u32, 100u32) == 9u32
+}
+
+test "death loses only the trip xp" {
+    let s = Model { hero_hp: 3u32, hero_xp: 7u32, trip_xp: 5u32, in_town: false }
+    take_hit(mut s, 5u32)
+    tick(mut s, 0, 0, 0u32, 50u32)
+    assert !s.in_town
+    for _ in 0u32..18u32 { tick(mut s, 0, 0, 0u32, 50u32) }
+    assert s.in_town
+    assert s.hero_hp == s.hero_max_hp
+    assert s.hero_xp == 7u32
+    assert s.trip_xp == 0u32
+}
+
+test "a falling hero cannot act, be hit or leave, and is saved as dead at once" {
+    let s = Model { hero_xp: 7u32, trip_xp: 5u32, magic_stones: 2u32, trip_stones: 3u32, times_run: 1u32 }
+    enter_middle(mut s)
+    s.hero_hp = 1u32
+    s.dungeon.foes.push(Foe { hp: 12u32, state: FOE_WINDUP, state_ms: 440u32, at: Walker { x: ROOM_SPAWN_X + 30.0 } })
+    tick(mut s, 0, 0, 0u32, 16u32)
+    assert s.hero_hp == 0u32 && !s.in_town
+    let words: [u32; 65] = [0u32; 65]
+    assert write_save(s, mut words[0u64..65u64]) == 65u32
+    assert words[5] == 1u32
+    let loaded = Model {}
+    assert read_save(mut loaded, words[0u64..65u64])
+    assert loaded.in_town && loaded.hero_xp == 7u32 && loaded.magic_stones == 2u32 && loaded.hero_hp == 20u32
+    let taken = s.damage_taken
+    // longer than a monster needs to hit again
+    s.dungeon.foes.push(Foe { hp: 12u32, state: FOE_WINDUP, at: Walker { x: ROOM_SPAWN_X + 30.0, y: ROOM_SPAWN_Y + 6.0 } })
+    for _ in 0u32..55u32 { tick(mut s, 1, 0, HOLDS_SWING | HOLDS_JUMP, 16u32) }
+    go_town(mut s)
+    assert !s.in_town && s.damage_taken == taken && s.times_run == 1u32
+    assert s.dungeon.fighters[ME].hero.x == ROOM_SPAWN_X && s.dungeon.fighters[ME].swing_ms == 0u32 && s.dungeon.fighters[ME].jump_ms == 0u32
+    assert s.dungeon.foes[0].hp == 12u32
+    tick(mut s, 0, 0, 0u32, 50u32)
+    assert s.in_town && s.trip_xp == 0u32 && s.trip_stones == 0u32 && s.magic_stones == 2u32
+    enter_middle(mut s)
+    assert s.dungeon.fighters[ME].fall_ms == 0u32
+}
+
+test "heal works only in town" {
+    let s = Model { hero_hp: 4u32, in_town: false }
+    heal(mut s)
+    assert s.hero_hp == 4u32
+    s.in_town = true
+    heal(mut s)
+    assert s.hero_hp == 20u32
+}
+
+test "death and a reload keep gold, gear, potions and best floor" {
+    let s = at_guild(1000u32)
+    s.best_floor = 4u32
+    buy(mut s, 2u64)
+    buy(mut s, 10u64)
+    buy(mut s, POTION)
+    enter_middle(mut s)
+    s.trip_stones = 3u32
+    s.trip_stones_value = 9u32
+    take_hit(mut s, 999u32)
+    for _ in 0u32..19u32 { tick(mut s, 0, 0, 0u32, 50u32) }
+    assert s.in_town && s.stones_value == 0u32 && s.trip_stones_value == 0u32 && s.best_floor == 4u32
+    let words: [u32; 65] = [0u32; 65]
+    assert write_save(s, mut words[0u64..65u64]) == 65u32
+    let loaded = Model {}
+    assert read_save(mut loaded, words[0u64..65u64])
+    assert loaded.gold == 165u32 && loaded.hero_attack == 12u32 && loaded.hero_hp == 40u32 && loaded.items[POTION] == 1u32 && loaded.best_floor == 4u32
+    // an edited save cannot carry more than allowed
+    words[18] = 99u32
+    assert read_save(mut loaded, words[0u64..65u64]) && loaded.items[POTION] == 5u32
+}

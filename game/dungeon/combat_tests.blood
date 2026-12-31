@@ -1,0 +1,74 @@
+/// Tests: swings, bombs, bolts and skills hit the right monster for the right fighter, and stones.
+namespace preview
+
+test "a bomb, bolt or shot has the attack of its owner, and its kills count for him" {
+    let room = deep_caves_room()
+    let foe = Foe { hp: 40u32, at: Walker { x: ROOM_SPAWN_X + 20.0 }, state: FOE_REST }
+    for owner in 0u64..MOST_FIGHTERS {
+        let attacks = [1u32; 4]
+        attacks[owner] = 40u32
+        for kind in [PROP_BOMB, PROP_BOLT, PROP_SHOT] {
+            let d = Dungeon { fighters: [Fighter {}, Fighter {}, Fighter {}, Fighter {}] }
+            d.foes.push(foe)
+            d.props.push(Prop { kind, owner, ms: 1u32, damage: 40u32, bit: skill_bit(owner, 0u64, 0u32) })
+            let won = move_props(mut d, room, 1u32, attacks, 1u32)
+            for i in 0u64..MOST_FIGHTERS { assert won[i].count == if i == owner { 1u32 } else { 0u32 } }
+            assert won[owner].xp == cave_slime().xp && d.killed == 1u32
+        }
+    }
+}
+
+test "the skills of four fighters hit the same monster once each" {
+    let room = deep_caves_room()
+    let d = Dungeon { fighters: [Fighter {}, Fighter {}, Fighter {}, Fighter {}] }
+    let used = 0u32
+    d.foes.push(Foe { hp: 100u32, state: FOE_REST })
+    for who in 0u64..MOST_FIGHTERS {
+        for slot in 0u64..2u64 {
+            for shot in 0u32..4u32 {
+                let bit = skill_bit(who, slot, shot)
+                assert used & bit == 0u32
+                used = used | bit
+                let won = Kills {}
+                for _ in 0u32..3u32 { hurt_once(mut d, who, d.foes[0].at, 40.0, bit, 1u32, room, 1u32, mut won) }
+            }
+        }
+    }
+    assert d.foes[0].hp == 68u32 && d.foes[0].hit_by == used
+    // a new cast of one skill forgets only its own hits
+    let _ = cast(mut d, 3u64, 1u64, SKILLS[4][0], 1.0, 0.0, 5u32, room, 1u32)
+    assert d.foes[0].hit_by == used & 268435455u32
+    assert d.props[0].owner == 3u64 && d.fighters[3].swing_ms > 0u32 && d.fighters[0].swing_ms == 0u32
+}
+
+test "a swing hits only in front, a power swing all around" {
+    let room = deep_caves_room()
+    let d = Dungeon { fighters: [Fighter { hero: Walker { facing: FACE_RIGHT } }] }
+    d.foes.push(Foe { hp: 12u32, at: Walker { x: ROOM_SPAWN_X + 30.0 } })
+    d.foes.push(Foe { hp: 12u32, at: Walker { x: ROOM_SPAWN_X - 30.0 } })
+    assert swing(mut d, 0u64, room, 1u32, 5u32, false).count == 0u32
+    assert d.foes[0].hp == 7u32 && d.foes[1].hp == 12u32
+    assert d.foes[0].at.x > ROOM_SPAWN_X + 30.0
+    let won = swing(mut d, 0u64, room, 1u32, 12u32, true)
+    assert won.count == 2u32 && won.xp == 2u32 * cave_slime().xp && d.killed == 2u32
+    // the dead are not hit again and disappear
+    assert swing(mut d, 0u64, room, 1u32, 12u32, true).count == 0u32
+    let _ = move_foes(mut d, room, 1u32, DYING_MS)
+    let _ = move_foes(mut d, room, 1u32, 1u32)
+    assert d.foes.len() == 0u64
+}
+
+test "the dead drop a stone where they fell, and touching it picks it up once" {
+    let room = deep_caves_room()
+    for floor in 1u32..=DEEP_CAVES_FLOORS {
+        let d = Dungeon { fighters: [Fighter { hero: Walker { facing: FACE_RIGHT } }] }
+        d.foes.push(Foe { at: Walker { x: ROOM_SPAWN_X + 30.0 } })
+        assert swing(mut d, 0u64, room, floor, 5u32, false).count == 1u32
+        assert d.stones.len() == 1u64 && d.stones[0].at.x == ROOM_SPAWN_X + 30.0 && d.stones[0].at.y == ROOM_SPAWN_Y
+        assert pick_up_stones(mut d, 0u64, floor).count == 0u32
+        d.fighters[0].hero.x += 20.0
+        let found = pick_up_stones(mut d, 0u64, floor)
+        assert found.count == 1u32 && found.value == monster_of(floor, 0u32).stone_value
+        assert d.stones.len() == 0u64 && pick_up_stones(mut d, 0u64, floor).count == 0u32
+    }
+}

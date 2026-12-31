@@ -8,7 +8,7 @@ const STEP_MS = 50
 // 30 minutes of play
 const STEPS = 36000
 const KEY = { swing: 1, power: 2, v: 32768, z: 65536 }
-// see write_party in party.blood
+// see write_party in party/state.blood
 const PARTY_HEADER = 62, PLACES_AT = 39, TICK_HEADER = 25, FOE = 7
 const OUT_WORDS = 1200, TEXT_BYTES = 1024
 

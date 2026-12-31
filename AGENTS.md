@@ -1,8 +1,8 @@
 # Floor Zero
 
-This is a Blood package (`package.blood` + `.blood` files).
+The rules and screens are Blood: `.blood` files in `game/`, one package in `namespace preview`. Map of the files: docs/outline.md.
 Run `blood guide` for syntax/laws, `blood guide std` for typed stdlib signatures, and `blood guide list` for all topics.
-Run `blood check` and `blood test` after edits (both auto-sync disk).
+After edits run `./run.sh build`, then `blood --db db check preview` and `blood --db db test preview` in `.blood/ui-preview` of the Blood folder. Plain `blood check` in `game/` does not work, the package is put together there.
 
 ## Goal
 A small browser RPG where a level 0 hero gets stronger by going
@@ -50,6 +50,8 @@ Public rooms with strangers, chat, fighting each other, trading,
 full inventory (bag), story
 
 ## Working rules
+- One job per file, about 400 lines, at most 500. Tests in `*_tests.blood`. Split before you
+  add to a file that is too big.
 - Do only the current step, then stop so I can test it
 - Run blood check and test before saying it's done
 - Ask before adding anything not listed here

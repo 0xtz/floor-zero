@@ -1,0 +1,164 @@
+/// The Guild's list: choosing with the keys, buying and selling.
+namespace preview
+
+priv const CHOOSE_SELL: u64 = 100u64
+priv const CHOOSE_CLOSE: u64 = 101u64
+priv const CHOOSE_FANG: u64 = 102u64
+priv const CHOOSE_HIRE: u64 = 103u64
+
+// the items as the shop shows them, one list for each row
+priv fn shop_rows(columns: u64) -> Vec<Vec<u64>> {
+    let rows: Vec<Vec<u64>> = []
+    for kind in POTIONS..=TOOLS {
+        // both rings share one group
+        if kind == POWER_RINGS { continue }
+        let row: Vec<u64> = []
+        for i in 0u64..ITEM_COUNT {
+            if SHOP[i].kind != kind && !(kind == LIFE_RINGS && SHOP[i].kind == POWER_RINGS) { continue }
+            if row.len() == columns {
+                rows.push(row)
+                row = []
+            }
+            row.push(i)
+        }
+        rows.push(row)
+    }
+    rows
+}
+
+// never the fang: X pressed once too often must not sell it
+priv fn first_choice(s: Model) -> u64 {
+    if is_plate(s.counter) {
+        let plate = plate_of(s.counter)
+        return if can_hire(s, plate) { CHOOSE_HIRE } else { CHOOSE_CLOSE }
+    }
+    if s.magic_stones > 0u32 { return CHOOSE_SELL }
+    if s.counter == RECEPTION { return CHOOSE_CLOSE }
+    for row in shop_rows(s.shop_columns) {
+        for item in row { if offer(s, item) == CAN_BUY { return item } }
+    }
+    CHOOSE_CLOSE
+}
+
+priv const MENU_FIRST_MS: u32 = 340u32
+priv const MENU_NEXT_MS: u32 = 140u32
+// longer than anyone holds a key: the way the hero was walking does nothing until it is let go
+priv const MENU_OFF_MS: u32 = 100000000u32
+
+// only from the floor in front of that counter
+priv fn open_list(mut s: Model, counter: u32, dx: i32, dy: i32) {
+    if !s.is_in_guild || s.is_at_guild || place_near(s.guild_hero) != counter { return }
+    s.is_at_guild = true
+    s.counter = counter
+    s.show_stats = false
+    s.show_settings = false
+    s.choice = first_choice(s)
+    s.shown_choice = CHOOSE_CLOSE
+    s.menu_dx = dx
+    s.menu_dy = dy
+    s.menu_wait_ms = MENU_OFF_MS
+    s.ui_rev += 1u32
+}
+
+// Close is on top, then Sell when there are stones, then the fang when there is one, then the items
+priv fn move_choice(mut s: Model, dx: i32, dy: i32) {
+    let rows: Vec<Vec<u64>> = [[CHOOSE_CLOSE]]
+    if is_plate(s.counter) { rows = [[CHOOSE_HIRE, CHOOSE_CLOSE]] }
+    if !is_plate(s.counter) && s.magic_stones > 0u32 { rows.push([CHOOSE_SELL]) }
+    if !is_plate(s.counter) && s.fangs > 0u32 { rows.push([CHOOSE_FANG]) }
+    if s.counter == SHOP_CORNER { for row in move shop_rows(s.shop_columns) { rows.push(row) } }
+    let at = 0u64
+    let col = 0u64
+    for i in 0u64..rows.len() {
+        for j in 0u64..rows[i].len() {
+            if rows[i][j] == s.choice { at = i; col = j }
+        }
+    }
+    if dy < 0 && at > 0u64 { at -= 1u64 }
+    if dy > 0 && at + 1u64 < rows.len() { at += 1u64 }
+    if dy == 0 && dx < 0 && col > 0u64 { col -= 1u64 }
+    if dy == 0 && dx > 0 { col += 1u64 }
+    if col >= rows[at].len() { col = rows[at].len() - 1u64 }
+    s.choice = rows[at][col]
+}
+
+// the keys while the shop is open
+priv fn use_shop(mut s: Model, dx: i32, dy: i32, held: u32, ms: u32) {
+    if held & TAPS_USE != 0u32 {
+        match s.choice {
+            CHOOSE_CLOSE => { s.is_at_guild = false }
+            CHOOSE_SELL => sell_stones(mut s)
+            CHOOSE_FANG => sell_fang(mut s)
+            CHOOSE_HIRE => hire(mut s)
+            _ => buy(mut s, s.choice)
+        }
+        s.ui_rev += 1u32
+    }
+    let is_new = dx != s.menu_dx || dy != s.menu_dy
+    s.menu_dx = dx
+    s.menu_dy = dy
+    s.menu_wait_ms = less(s.menu_wait_ms, ms)
+    if dx == 0 && dy == 0 || !is_new && s.menu_wait_ms > 0u32 { return }
+    s.menu_wait_ms = if is_new { MENU_FIRST_MS } else { MENU_NEXT_MS }
+    move_choice(mut s, dx, dy)
+    s.ui_rev += 1u32
+}
+
+priv fn sell_stones(mut s: Model) {
+    if !s.is_at_guild || s.magic_stones == 0u32 { return }
+    s.message = "Sold ${stones_text(s.magic_stones)} for +${s.stones_value} gold"
+    s.note = ""
+    let value = s.stones_value
+    add_gold(mut s, value)
+    s.magic_stones = 0u32
+    s.stones_value = 0u32
+    if s.choice == CHOOSE_SELL { s.choice = first_choice(s) }
+    s.toast_ms = TOAST_MS
+    s.ui_rev += 1u32
+}
+
+// one fang, at the average when they came from different monsters
+priv fn fang_price(s: Model) -> u32 { if s.fangs == 0u32 { 0u32 } else { s.fangs_value / s.fangs } }
+
+priv fn take_fang(mut s: Model) {
+    s.fangs_value -= fang_price(s)
+    s.fangs -= 1u32
+}
+
+// one at a time, so one can be kept for the Fang Blade
+priv fn sell_fang(mut s: Model) {
+    if !s.is_at_guild || s.fangs == 0u32 { return }
+    let price = fang_price(s)
+    take_fang(mut s)
+    add_gold(mut s, price)
+    s.message = "Sold 1 fang for +$price gold"
+    s.note = ""
+    if s.choice == CHOOSE_FANG && s.fangs == 0u32 { s.choice = first_choice(s) }
+    s.toast_ms = TOAST_MS
+    s.ui_rev += 1u32
+}
+
+priv const CAN_BUY: u32 = 0u32
+priv const TOO_POOR: u32 = 1u32
+priv const HAS_MOST: u32 = 2u32
+priv const HAS_BETTER: u32 = 3u32
+priv const NO_FANG: u32 = 4u32
+
+priv fn offer(s: Model, item: u64) -> u32 {
+    let it = SHOP[item]
+    if s.items[item] >= it.most { return HAS_MOST }
+    if is_gear(it.kind) && it.amount <= bonus(s, it.kind) { return HAS_BETTER }
+    if item == FANG_BLADE && s.fangs == 0u32 { return NO_FANG }
+    if s.gold < it.price { TOO_POOR } else { CAN_BUY }
+}
+
+priv fn buy(mut s: Model, item: u64) {
+    if !s.is_at_guild || item >= ITEM_COUNT || offer(s, item) != CAN_BUY { return }
+    s.gold -= SHOP[item].price
+    if item == FANG_BLADE { take_fang(mut s) }
+    gain_item(mut s, item)
+    s.message = "${if item == FANG_BLADE { "Forged" } else { "Bought" }} ${SHOP[item].name}"
+    s.note = ""
+    s.toast_ms = TOAST_MS
+    s.ui_rev += 1u32
+}

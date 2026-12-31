@@ -1,0 +1,70 @@
+/// A player without a connection: the computer walks and fights for him.
+namespace preview
+
+priv fn nearest_connected(p: Party, who: u64) -> u64 {
+    let found = p.players.len()
+    let nearest = 99999.0
+    let at = p.dungeon.fighters[who].hero
+    for i in 0u64..p.players.len() {
+        if i == who || p.is_lost[i] || !is_standing(p.players[i]) { continue }
+        let far = distance(at, p.dungeon.fighters[i].hero)
+        if far < nearest { found = i; nearest = far }
+    }
+    found
+}
+
+priv fn lost_slot_of(p: Party, who: u64) -> u64 {
+    let slot = 0u64
+    for i in 0u64..who { if p.is_lost[i] && is_standing(p.players[i]) { slot += 1u64 } }
+    slot
+}
+
+// plays a hero who lost his connection with the helper movement: stays close to the nearest connected friend,
+// hits back at nearby monsters, and uses no potions, scrolls, or skills
+priv fn lost_turn(mut p: Party, who: u64, ms: u32) {
+    lend(mut p, who)
+    pass_moment(mut p.players[who], ms)
+    let step = hero_speed_px(p.players[who]) * ms.to_f32() / 1000.0
+    let attack = attack_now(p.players[who])
+    give_back(mut p, who)
+    if p.players[who].hero_hp == 0u32 || ms == 0u32 { return }
+    let room = dungeon_room(p.floor)
+    let leader = nearest_connected(p, who)
+    let has_leader = leader < p.players.len()
+    let anchor = if has_leader { p.dungeon.fighters[leader].hero } else { p.dungeon.fighters[who].hero }
+    let old_xp = p.players[who].trip_xp
+    let was_cleared = is_cleared(p.dungeon, p.floor)
+    let won = Kills {}
+    let a = p.dungeon.fighters[who]
+    pass_time(mut a, ms)
+    a.attack = attack
+    let hero_far = if has_leader { distance(a.hero, anchor) } else { 0.0 }
+    let can_see_leader = !has_leader || hero_far <= FOLLOW_STOP || can_walk_to(room, a.hero, anchor)
+    let prey = if has_leader && hero_far > FOLLOW_FAR && !can_see_leader {
+        p.dungeon.foes.len()
+    } else {
+        find_prey(p.dungeon, anchor, a.hero, room, false)
+    }
+    if prey < p.dungeon.foes.len() {
+        let foe = p.dungeon.foes[prey].at
+        go_to(mut a, foe, HELPER_NEAR, room, step, ms)
+        let is_hit = a.hit_wait_ms == 0u32 && is_in_swing(a.hero, foe)
+        if is_hit { a.hit_wait_ms = HELPER_HIT_MS }
+        p.dungeon.fighters[who] = a
+        if is_hit { add_kills(mut won, swing(mut p.dungeon, who, room, p.floor, attack, false)) }
+    } else if has_leader {
+        let place = helper_place(anchor, lost_slot_of(p, who), room)
+        follow(mut a, anchor, place, room, step, ms)
+        p.dungeon.fighters[who] = a
+    } else {
+        a.is_walking = false
+        p.dungeon.fighters[who] = a
+    }
+    if won.count > 0u32 {
+        lend(mut p, who)
+        reward(mut p.players[who], won)
+        give_back(mut p, who)
+        if !p.players[who].in_town && p.players[who].trip_xp > old_xp { share_xp(mut p, who, p.players[who].trip_xp - old_xp) }
+        tell_cleared(mut p, was_cleared, who)
+    }
+}

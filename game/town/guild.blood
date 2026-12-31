@@ -1,0 +1,136 @@
+/// Inside the Guild: its door, what Mumble says, and walking to a tapped place.
+namespace preview
+
+// inside he walks without the slow pace of the big maps, so the reception is less than 3 seconds away
+priv const GUILD_PACE: f32 = 1.6
+priv const GREET_MS: u32 = 5000u32
+// longer than the way to any place in the room
+priv const GOAL_MS: u32 = 15000u32
+
+// what Mumble says when he comes in
+priv fn greeting(s: Model) -> str {
+    if s.has_fallen {
+        "Mumble: Ouch! Rest a bit, you are safe here."
+    } else if s.magic_stones > 0u32 || s.fangs > 0u32 {
+        "Mumble: Ooh, shiny! I buy it all, come here."
+    } else if s.fights_won == 0u32 {
+        "Mumble: Welcome, new hero! I am Mumble."
+    } else {
+        "Mumble: Good to see you again!"
+    }
+}
+
+priv fn enter_guild(mut s: Model) {
+    if !s.in_town || s.is_in_guild { return }
+    make_offers(mut s)
+    s.message = greeting(s)
+    s.note = ""
+    s.toast_ms = GREET_MS
+    s.has_fallen = false
+    s.is_in_guild = true
+    s.guild_hero = Walker { x: GUILD_IN_X, y: GUILD_IN_Y, facing: FACE_UP }
+    s.goal_ms = 0u32
+    s.is_off_heal = false
+    s.town_jump_ms = 0u32
+    s.title_ms = TITLE_MS
+    s.ui_rev += 1u32
+}
+
+// always to the same spot, in front of the door
+priv fn leave_guild(mut s: Model) {
+    if !s.is_in_guild { return }
+    s.is_in_guild = false
+    s.is_at_guild = false
+    s.town_hero = Walker { x: TOWN_DOOR_X, y: TOWN_DOOR_Y, facing: FACE_DOWN }
+    s.is_off_heal = false
+    s.town_jump_ms = 0u32
+    s.title_ms = TITLE_MS
+    s.ui_rev += 1u32
+}
+
+// walking up the steps. nobody who only passes by goes in
+priv fn takes_guild_door(s: Model, dy: i32) -> bool {
+    dy < 0 && s.town_hero.x > TOWN_DOOR_LEFT && s.town_hero.x < TOWN_DOOR_RIGHT && s.town_hero.y > TOWN_DOOR_TOP && s.town_hero.y < TOWN_DOOR_BOTTOM
+}
+
+// X in front of something
+priv fn use_place(mut s: Model, place: u32, dx: i32, dy: i32) {
+    match place {
+        RECEPTION => open_list(mut s, RECEPTION, dx, dy)
+        SHOP_CORNER => open_list(mut s, SHOP_CORNER, dx, dy)
+        NOTICE_BOARD => say(mut s, "No quests yet")
+        NO_PLACE => {}
+        _ => {
+            let at = s.guild_hero
+            face(mut s.guild_hero, PLATE_X[plate_of(place)] - at.x, PLATE_Y - at.y)
+            open_list(mut s, place, dx, dy)
+        }
+    }
+}
+
+// a tap on the picture of the room: he walks there, and uses what was tapped
+priv fn walk_to(mut s: Model, x: f32, y: f32) -> bool {
+    if !s.is_in_guild || s.is_at_guild || s.is_paused || s.show_stats || s.show_settings || s.show_victory { return false }
+    let to_x = x
+    let to_y = y
+    s.goal_place = NO_PLACE
+    for i in 0u64..PLACE_COUNT {
+        let place = PLACES[i]
+        if !is_inside(place.picture, x, y) { continue }
+        s.goal_place = place.kind
+        to_x = place.x
+        to_y = place.y
+    }
+    // the open door
+    if y > GUILD_IN_Y - 50.0 && x > 836.0 && x < 1180.0 {
+        to_x = GUILD_IN_X
+        to_y = GUILD_EXIT_Y
+    }
+    let .Some(spot) = free_spot(guild_room(), to_x, to_y) else { return false }
+    s.goal = spot
+    s.goal_way = find_way(guild_room(), s.guild_hero, spot)
+    s.goal_at = 0u64
+    s.goal_ms = if s.goal_way.len() > 0u64 { GOAL_MS } else { 0u32 }
+    s.goal_ms > 0u32
+}
+
+priv fn follow_goal(mut s: Model, step: f32, ms: u32) {
+    let old = s.guild_hero
+    let far = distance(old, s.goal)
+    let is_near = s.goal_place != NO_PLACE && place_near(old) == s.goal_place
+    if is_near || far < 2.0 {
+        s.goal_ms = 0u32
+        if s.goal_place != NO_PLACE {
+            s.guild_hero.facing = FACE_UP
+            let place = s.goal_place
+            use_place(mut s, place, 0, 0)
+        }
+        return
+    }
+    s.goal_ms = less(s.goal_ms, ms)
+    // straight to the furthest corner he can already walk to
+    while s.goal_at + 1u64 < s.goal_way.len() && is_way_clear(guild_room(), old, s.goal_way[s.goal_at + 1u64]) { s.goal_at += 1u64 }
+    let corner = s.goal_way[s.goal_at]
+    let to_corner = distance(old, corner)
+    step_to(mut s.guild_hero, guild_room(), corner.x, corner.y, if to_corner < step { to_corner } else { step })
+    let went_x = s.guild_hero.x - old.x
+    let went_y = s.guild_hero.y - old.y
+    s.guild_hero.facing = if went_x == 0.0 && went_y == 0.0 { old.facing } else if went_x.abs() > went_y.abs() { if went_x > 0.0 { FACE_RIGHT } else { FACE_LEFT } } else if went_y > 0.0 { FACE_DOWN } else { FACE_UP }
+}
+
+// one moment inside, without an open list
+priv fn tick_guild(mut s: Model, dx: i32, dy: i32, held: u32, ms: u32) {
+    if held & TAPS_USE != 0u32 {
+        s.goal_ms = 0u32
+        let place = place_near(s.guild_hero)
+        use_place(mut s, place, dx, dy)
+        return
+    }
+    if dx != 0 || dy != 0 { s.goal_ms = 0u32 }
+    let step = hero_speed_px(s) * GUILD_PACE * ms.to_f32() / 1000.0
+    if s.goal_ms > 0u32 && ms > 0u32 { follow_goal(mut s, step, ms) } else { walk(mut s.guild_hero, guild_room(), dx, dy, step) }
+    if held & HOLDS_JUMP != 0u32 && s.town_jump_ms == 0u32 { s.town_jump_ms = JUMP_WAIT_MS }
+    let far = distance(s.guild_hero, Walker { x: GUILD_FIRE_X, y: GUILD_FIRE_Y })
+    rest_at_fire(mut s, far, 58.0)
+    if is_out_of_guild(s.guild_hero) { leave_guild(mut s) }
+}

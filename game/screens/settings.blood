@@ -1,0 +1,232 @@
+/// The settings window: the hero picker, the game and the account.
+namespace preview
+
+// what it does, for the hero sheet and the hero picker
+priv fn skill_text(k: Skill) -> str {
+    let secs = if k.ms % 1000u32 == 0u32 { "${k.ms / 1000u32}s" } else { "${k.ms / 1000u32}.${k.ms % 1000u32 / 100u32}s" }
+    match k.kind {
+        DASH => "${k.power}% dash"
+        RING => "${k.power}% ring"
+        SHOT => if k.shots > 1u32 { "${k.shots}x${k.power}% shot" } else { "${k.power}% shot" }
+        GUARD => "$secs guard"
+        HEAL => "+${k.power}% HP"
+        RAGE => "+${k.power}% ATK"
+        _ => "$secs slow"
+    }
+}
+
+// slots from here on are the walking heroes in the order of LOOKS, drawn by web/icons.js
+priv const LOOK_SLOTS: u32 = 200u32
+// the same pictures again for the big one, a slot can only be in one place
+priv const BIG_LOOK_SLOTS: u32 = 300u32
+priv const LOOK_GAP: f32 = 6.0
+
+priv const VOLUME_STEP: u32 = 10u32
+
+priv fn volume_row(mut v: ui.View<Msg>, key: str, label: str, percent: u32, is_muted: bool, width: f32, move less_msg: Msg, move more_msg: Msg) {
+    range_row(mut v, key, label, if is_muted { 0u32 } else { percent }, if is_muted { "Off" } else { "${percent}%" }, width, move less_msg, move more_msg)
+}
+
+// all heroes, a click shows one big
+priv fn look_grid(s: Model, mut v: ui.View<Msg>, width: f32, per_row: u32) {
+    let tile = (width - LOOK_GAP * (per_row - 1u32).to_f32()) / per_row.to_f32()
+    let picture = tile - 6.0
+    v.col("look_grid", ui.Box { w: .Fixed { pt: width }, gap: LOOK_GAP }, |mut v| {
+        for row in 0u32..(LOOK_COUNT + per_row - 1u32) / per_row {
+            v.row("looks_${row}", ui.Box { w: .Fill, gap: LOOK_GAP }, |mut v| {
+                for look in row * per_row..(row + 1u32) * per_row {
+                    if look >= LOOK_COUNT { continue }
+                    let is_picked = look == s.picked_look
+                    let style = v.style(ui.Style {
+                        bg: .Some(if is_picked { col_btn_hover() } else { col_inset() })
+                        hover_bg: .Some(col_btn_hover())
+                        pressed_bg: .Some(col_btn_press())
+                        border: .Some(if is_picked { col_gold() } else { col_stone_border() })
+                        hover_border: .Some(col_gold_light())
+                        pressed_border: .Some(col_copper())
+                        color: .Some(col_text())
+                        border_w: 2.0
+                        corners: ui.CornerShape.Sharp
+                    })
+                    v.stack("look_${look}", ui.Box { w: .Fixed { pt: tile }, h: .Fixed { pt: tile } }, |mut v| {
+                        v.col("place", ui.Box { w: .Fill, h: .Fill, align: ui.Align.Center, justify: ui.Justify.Center }, |mut v| {
+                            v.surface("picture", LOOK_SLOTS + look, .Fixed { pt: picture }, .Fixed { pt: picture })
+                        })
+                        v.button_box("pick", "", .Fixed { pt: tile }, .Fixed { pt: tile }, style, Msg.PickLook { look })
+                        v.describe_label(LOOKS[look.to_u64()].name)
+                        describe_picked(mut v, is_picked)
+                    })
+                }
+            })
+        }
+    })
+}
+
+// the picked hero, he fills the box from head to feet (LOOK_ZOOM in web/icons.js)
+priv const LOOK_SHAPE: f32 = 0.82
+
+priv fn look_picture(s: Model, mut v: ui.View<Msg>, height: f32) {
+    let style = v.style(ui.Style { bg: .Some(col_inset()) })
+    let width = height * LOOK_SHAPE
+    v.col("look_box", ui.Box { style, w: .Fixed { pt: width }, h: .Fixed { pt: height } }, |mut v| {
+        v.surface("look", BIG_LOOK_SLOTS + s.picked_look, .Fixed { pt: width }, .Fixed { pt: height })
+    })
+}
+
+// his name, how the saving goes, his two skills, and Save
+priv fn look_words(s: Model, mut v: ui.View<Msg>, is_wide: bool, is_big: bool) {
+    let align = if is_wide { ui.TextAlign.Center } else { ui.TextAlign.Left }
+    let name_style = shop_text(mut v, col_gold_light(), if is_big { 18.0 } else { 13.0 }, ui.FACE_BOLD, align)
+    let hint_style = shop_text(mut v, col_muted(), if is_wide { 12.0 } else { 11.0 }, ui.FACE_MONO, align)
+    let is_changed = s.picked_look != s.look
+    let hint = if s.look_state == LOOK_SAVING { "Saving..." } else if s.look_state == LOOK_FAILED { "Could not save. Try again" } else if !s.has_account { "Sign in to change hero" } else if is_changed { "Not saved yet" } else if s.look_state == LOOK_SAVED { "Saved" } else { "Your hero" }
+    v.text_box("look_name", LOOKS[s.picked_look.to_u64()].name, .Fill, .Fixed { pt: 22.0 }, name_style)
+    v.text_box("look_hint", hint, .Fill, .Fixed { pt: 16.0 }, hint_style)
+    for slot in 0u64..2u64 {
+        let has_it = has_skill(s.hero_level, slot)
+        let skill = SKILLS[s.picked_look.to_u64()][slot]
+        let skill_style = shop_text(mut v, if has_it { col_text() } else { col_muted() }, 11.0, ui.FACE_MONO, align)
+        v.text_box("look_skill_${slot}", "${if has_it { SKILL_KEYS[slot] } else { "Lv${SECOND_SKILL_LEVEL}" }} ${skill.name} ${skill_text(skill)}", .Fill, .Fixed { pt: 16.0 }, skill_style)
+    }
+    if s.has_account { pixel_button(mut v, "look_save", "Save hero", 140.0, is_changed && s.look_state != LOOK_SAVING, Msg.SaveLook) }
+}
+
+priv fn look_preview(s: Model, mut v: ui.View<Msg>, height: f32, is_wide: bool) {
+    if is_wide {
+        v.col("look_preview", ui.Box { w: .Fixed { pt: height * LOOK_SHAPE }, gap: 8.0, align: ui.Align.Center }, |mut v| {
+            look_picture(s, mut v, height)
+            // the longest name needs this much room in big letters
+            look_words(s, mut v, true, height * LOOK_SHAPE >= 240.0)
+        })
+    } else {
+        v.row("look_preview", ui.Box { w: .Fill, gap: 12.0, align: ui.Align.Center }, |mut v| {
+            look_picture(s, mut v, height)
+            v.col("look_words", ui.Box { w: .Fill, gap: 8.0 }, |mut v| { look_words(s, mut v, false, false) })
+        })
+    }
+}
+
+priv fn volumes(s: Model, mut v: ui.View<Msg>, width: f32) {
+    volume_row(mut v, "sound_row", "Sound", s.sound, s.is_muted, width, Msg.SetSound { percent: less(s.sound, VOLUME_STEP) }, Msg.SetSound { percent: s.sound + VOLUME_STEP })
+    volume_row(mut v, "music_row", "Music", s.music, s.is_muted, width, Msg.SetMusic { percent: less(s.music, VOLUME_STEP) }, Msg.SetMusic { percent: s.music + VOLUME_STEP })
+}
+
+// what a line does on the left, its button on the right
+priv fn setting_line(mut v: ui.View<Msg>, key: str, label: str, hint: str, button: str, move msg: Msg) {
+    let label_style = shop_text(mut v, col_text(), 13.0, ui.FACE_BOLD, ui.TextAlign.Left)
+    let hint_style = shop_text(mut v, col_muted(), 12.0, ui.FACE_MONO, ui.TextAlign.Left)
+    v.row(key, ui.Box { w: .Fill, gap: 12.0, align: ui.Align.Center }, |mut v| {
+        v.col("words", ui.Box { w: .Fill, gap: 4.0 }, |mut v| {
+            v.text_box("label", label, .Fill, .Fixed { pt: 18.0 }, label_style)
+            v.text_box("hint", hint, .Fill, .Fixed { pt: 16.0 }, hint_style)
+        })
+        pixel_button(mut v, "do", button, 112.0, false, move msg)
+    })
+}
+
+priv fn settings_tabs(s: Model, mut v: ui.View<Msg>, width: f32) {
+    let line_style = v.style(ui.Style { bg: .Some(col_gold()) })
+    let count = TAB_NAMES.len().to_u32()
+    let tab_width = (width - 8.0 * (count - 1u32).to_f32()) / count.to_f32()
+    v.row("settings_tabs", ui.Box { w: .Fixed { pt: width }, gap: 8.0 }, |mut v| {
+        for tab in 0u32..count {
+            v.col("tab_${tab}", ui.Box { w: .Fixed { pt: tab_width }, h: .Fixed { pt: TABS_HEIGHT } }, |mut v| {
+                pixel_button(mut v, "pick", TAB_NAMES[tab.to_u64()], tab_width, false, Msg.PickTab { tab })
+                describe_picked(mut v, tab == s.settings_tab)
+                if tab == s.settings_tab { v.rect("line", ui.Box { style: line_style, w: .Fill, h: .Fixed { pt: 4.0 } }) }
+            })
+        }
+    })
+}
+
+priv fn settings_page(s: Model, mut v: ui.View<Msg>, width: f32, per_row: u32) {
+    match s.settings_tab {
+        TAB_GAME => v.col("game_page", ui.Box { w: .Fill, gap: 14.0 }, |mut v| {
+            volumes(s, mut v, width)
+            setting_line(mut v, "mute", "All sound", if s.is_muted { "Off" } else { "On" }, if s.is_muted { "Unmute" } else { "Mute" }, Msg.ToggleMute)
+            range_row(mut v, "zoom_row", "Zoom", s.zoom - ZOOM_MIN, "${s.zoom}%", width, Msg.SetZoom { percent: less(s.zoom, ZOOM_STEP) }, Msg.SetZoom { percent: s.zoom + ZOOM_STEP })
+            setting_line(mut v, "full_screen", "Full screen", "Press again to leave", "Switch", Msg.Ask { what: ASK_FULL_SCREEN })
+        })
+        TAB_ACCOUNT => v.col("account_page", ui.Box { w: .Fill, gap: 14.0 }, |mut v| {
+            if s.has_account {
+                setting_line(mut v, "name", s.account_name, "Shown on the Guild board", "Rename", Msg.Ask { what: ASK_RENAME })
+                setting_line(mut v, "session", "Account", s.account_status, "Log out", Msg.Ask { what: ASK_LOG_OUT })
+            } else {
+                setting_line(mut v, "session", "Guest", s.account_status, "Sign in", Msg.Ask { what: ASK_SIGN_IN })
+            }
+            setting_line(mut v, "home", "Home page", "Leaves the game", "Open", Msg.Ask { what: ASK_HOME })
+        })
+        _ => look_grid(s, mut v, width, per_row)
+    }
+}
+
+priv const SETTINGS_PAD: f32 = 52.0
+priv const TABS_HEIGHT: f32 = 44.0
+priv const TABS_GAP: f32 = 12.0
+priv const COLUMN_GAP: f32 = 24.0
+// name, hint, two skills and Save under the big hero
+priv const LOOK_WORDS: f32 = 150.0
+priv const WIDE_PER_ROW: u32 = 5u32
+
+priv fn between(value: f32, low: f32, high: f32) -> f32 {
+    if value < low { low } else if value > high { high } else { value }
+}
+
+// the right side when the inside is `height` high: four rows of heroes under the tabs
+priv fn page_width(height: f32) -> f32 {
+    (height - TABS_HEIGHT - TABS_GAP - LOOK_GAP * 3.0) / 4.0 * WIDE_PER_ROW.to_f32() + LOOK_GAP * (WIDE_PER_ROW - 1u32).to_f32()
+}
+
+priv fn wide_settings_width(height: f32) -> f32 {
+    (height - LOOK_WORDS) * LOOK_SHAPE + COLUMN_GAP + page_width(height) + SETTINGS_PAD
+}
+
+// as high as the screen allows, less when that gets too wide. below 360 the hero goes on top
+priv fn settings_height(room: f32, screen_height: f32) -> f32 {
+    let height = between(screen_height - 272.0, 360.0, 600.0)
+    while height >= 360.0 && wide_settings_width(height) > room { height -= 4.0 }
+    height
+}
+
+priv fn settings_panel(s: Model, mut v: ui.View<Msg>, inset_style: ui.StyleId, panel_style: ui.StyleId, rivet_style: ui.StyleId) {
+    let title_style = shop_text(mut v, col_gold(), 20.0, ui.FACE_BOLD, ui.TextAlign.Left)
+    let divider_style = v.style(ui.Style { bg: .Some(col_stone_line()) })
+    let room = v.width() - 28.0
+    let height = settings_height(room, v.height())
+    let small_look = between(v.height() - 520.0, 112.0, 140.0)
+    let is_wide = height >= 360.0
+    let width = if is_wide { wide_settings_width(height) } else if room < 520.0 { room } else { 520.0 }
+    v.row("settings_wrap", ui.Box { w: .Fill, justify: ui.Justify.Center }, |mut v| {
+        v.stack("settings_frame", ui.Box { w: .Fixed { pt: width }, h: .Hug }, |mut v| {
+            v.col("settings_inset", ui.Box { style: inset_style, w: .Fill }, |mut v| {
+                v.col("settings_panel", ui.Box { style: panel_style, w: .Fill, gap: 10.0 }, |mut v| {
+                    v.row("settings_header", ui.Box { w: .Fill, align: ui.Align.Center }, |mut v| {
+                        v.text_box("settings_title", "Settings", .Fill, .Fixed { pt: 28.0 }, title_style)
+                        pixel_button(mut v, "close_settings_btn", "Close", 92.0, false, Msg.ToggleSettings)
+                    })
+                    v.rect("settings_div", ui.Box { style: divider_style, w: .Fill, h: .Fixed { pt: 2.0 } })
+                    if is_wide {
+                        v.row("settings_columns", ui.Box { w: .Fill, h: .Fixed { pt: height }, gap: COLUMN_GAP }, |mut v| {
+                            look_preview(s, mut v, height - LOOK_WORDS, true)
+                            v.col("settings_right", ui.Box { w: .Fixed { pt: page_width(height) }, gap: TABS_GAP }, |mut v| {
+                                settings_tabs(s, mut v, page_width(height))
+                                settings_page(s, mut v, page_width(height), WIDE_PER_ROW)
+                            })
+                        })
+                    } else {
+                        look_preview(s, mut v, small_look, false)
+                        settings_tabs(s, mut v, width - SETTINGS_PAD)
+                        // every tab is as high as the tallest one, so the window does not jump
+                        v.col("settings_page", ui.Box { w: .Fill, h: .Fixed { pt: 260.0 } }, |mut v| {
+                            settings_page(s, mut v, width - SETTINGS_PAD, 6u32)
+                        })
+                    }
+                })
+            })
+            v.col("settings_rivets", ui.Box { w: .Fill, h: .Fill, justify: ui.Justify.SpaceBetween }, |mut v| {
+                rivet_row(mut v, "rivets_top", rivet_style)
+                rivet_row(mut v, "rivets_bottom", rivet_style)
+            })
+        })
+    })
+}

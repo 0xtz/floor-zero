@@ -1,0 +1,136 @@
+/// The bar of keys at the bottom: attack, jump, skills and items.
+namespace preview
+
+// without words there is only the keycap and the count, so all nine fit on a phone
+priv fn slot_width(hotkey: str, label: str, count_text: str, has_words: bool) -> f32 {
+    let cap: f32 = if hotkey.len() > 2u64 { 52.0 } else { 20.0 }
+    if !has_words { return cap + 8.0 + if count_text.len() > 0u64 { 9.0 } else { 0.0 } }
+    cap + 22.0 + label.len().to_f32() * 7.0 + if count_text.len() > 0u64 { 30.0 } else { 0.0 }
+}
+
+// what has a key in the dungeon, in the order of the hotbar
+priv const USABLE: [u64; 6] = [POTION, BIG_POTION, BOMB, SPELL_BOOK, BLUE_POTION, SCROLL]
+priv const USABLE_KEYS: [str; 6] = ["H", "G", "B", "F", "E", "R"]
+priv const USABLE_NAMES: [str; 6] = ["Potion", "Big Pot", "Bomb", "Bolt", "Blue", "Scroll"]
+
+struct Slot {
+    hotkey: str
+    label: str
+    // how many are left, empty for what never runs out
+    count: str
+    is_dim: bool
+    // how far a skill is ready again, it fills the slot
+    part: f32 = 1.0
+}
+
+priv const SKILL_KEYS: [str; 2] = ["V", "Z"]
+
+// only what the hero can do now, so the bar stays short
+priv fn hotbar_slots(s: Model, has_skills: bool) -> Vec<Slot> {
+    let slots: Vec<Slot> = []
+    if !s.in_town {
+        slots.push(Slot { hotkey: "X", label: "Hit", count: "", is_dim: false })
+        if has_power_strike(s) { slots.push(Slot { hotkey: "C", label: "Power", count: "", is_dim: s.dungeon.fighters[s.me].power_ms > 0u32 }) }
+        for slot in 0u64..2u64 {
+            if !has_skills || !has_skill(s.hero_level, slot) { continue }
+            let part = ready_part(s, slot)
+            slots.push(Slot { hotkey: SKILL_KEYS[slot], label: skill_of(s, slot).name, count: "", is_dim: part < 1.0, part })
+        }
+    }
+    slots.push(Slot { hotkey: "Space", label: "Jump", count: "", is_dim: false })
+    for i in 0u64..6u64 {
+        let item = USABLE[i]
+        if s.items[item] == 0u32 { continue }
+        let is_heal_pot = item == POTION || item == BIG_POTION
+        let part = if is_heal_pot { potion_ready_part(s) } else { 1.0 }
+        let is_dim = item == SPELL_BOOK && s.dungeon.fighters[s.me].bolt_ms > 0u32 || item == BLUE_POTION && !has_power_strike(s) || is_heal_pot && part < 1.0
+        slots.push(Slot { hotkey: USABLE_KEYS[i], label: USABLE_NAMES[i], count: if SHOP[item].most > 1u32 { "${s.items[item]}" } else { "" }, is_dim, part })
+    }
+    slots
+}
+
+priv const SLOT_GAP: f32 = 6.0
+priv const TIGHT_SLOT_GAP: f32 = 3.0
+
+priv fn hotbar_width(slots: Vec<Slot>, has_words: bool) -> f32 {
+    let width = 0.0 - if has_words { SLOT_GAP } else { TIGHT_SLOT_GAP }
+    for i in 0u64..slots.len() {
+        width += slot_width(slots[i].hotkey, slots[i].label, slots[i].count, has_words) + if has_words { SLOT_GAP } else { TIGHT_SLOT_GAP }
+    }
+    width
+}
+
+// V and Z as buttons instead of hotbar slots: without keys, or in a window too narrow for that many slots
+priv fn needs_skill_buttons(s: Model, screen_width: f32) -> bool {
+    s.is_touch || hotbar_width(hotbar_slots(s, true), false) > screen_width - 28.0
+}
+
+// compact hotbar slot: keybind badge + name + optional count
+priv fn hotbar_slot(
+    mut v: ui.View<Msg>,
+    key: str,
+    hotkey: str,
+    label: str,
+    count_text: str,
+    is_dim: bool,
+    has_words: bool,
+    part: f32,
+) {
+    let back_style = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x0d1415u32, 0.88)), corners: ui.CornerShape.Sharp })
+    let fill_style = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x4d6a67u32, 0.75)), corners: ui.CornerShape.Sharp })
+    let slot_style = v.style(ui.Style { pad: ui.Insets.xy(if has_words { 7.0 } else { 4.0 }, 4.0) })
+    // a text box draws no background, so the keycap is a box around it
+    let cap_style = v.style(ui.Style { bg: .Some(if is_dim { col_btn_hover() } else { col_rivet() }), corners: ui.CornerShape.Sharp })
+    // mono: a small B in the pixel font looks like a D
+    let key_style = shop_text(mut v, if is_dim { col_text() } else { col_text_dark() }, 13.0, ui.FACE_MONO, ui.TextAlign.Center)
+    let label_style = shop_text(mut v, if is_dim { ui.Color.from_rgb(0x7c8682u32, 1.0) } else { col_text() }, 11.0, ui.FACE_MONO, ui.TextAlign.Left)
+    let count_style = shop_text(mut v, if is_dim { ui.Color.from_rgb(0x7c8682u32, 1.0) } else { col_gold() }, 11.0, ui.FACE_BOLD, ui.TextAlign.Right)
+    let key_w = if hotkey.len() > 2u64 { 52.0 } else { 20.0 }
+    let width = slot_width(hotkey, label, count_text, has_words)
+    v.stack(key, ui.Box { style: back_style, w: .Fixed { pt: width }, h: .Fixed { pt: 30.0 } }, |mut v| {
+        if part < 1.0 && part > 0.0 { v.rect("fill", ui.Box { style: fill_style, w: .Fixed { pt: width * part }, h: .Fixed { pt: 30.0 } }) }
+        v.row("slot", ui.Box { style: slot_style, w: .Fixed { pt: width }, h: .Fixed { pt: 30.0 }, gap: if has_words { 6.0 } else { 0.0 }, align: ui.Align.Center }, |mut v| {
+            v.col("cap", ui.Box { style: cap_style, w: .Fixed { pt: key_w }, h: .Fixed { pt: 20.0 }, justify: ui.Justify.Center }, |mut v| {
+                v.text_box("k", hotkey, .Fill, .Fixed { pt: 16.0 }, key_style)
+            })
+            if has_words { v.text_box("l", label, .Fill, .Fixed { pt: 15.0 }, label_style) }
+            if count_text.len() > 0u64 {
+                v.text_box("c", if has_words { "x${count_text}" } else { count_text }, if has_words { .Fixed { pt: 24.0 } } else { .Fill }, .Fixed { pt: 15.0 }, count_style)
+            }
+        })
+    })
+}
+
+priv const SKILL_BUTTON_WIDTH: f32 = 116.0
+priv const SKILL_BUTTON_HEIGHT: f32 = 48.0
+
+// see `needs_skill_buttons`. at the right edge, above the bottom rows and beside the hero
+priv fn skill_buttons(s: Model, mut v: ui.View<Msg>) {
+    let layer_style = v.style(ui.Style { pad: ui.Insets { left: 14.0, right: 14.0, top: 14.0, bottom: 104.0 } })
+    let back_style = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x0d1415u32, 0.88)), corners: ui.CornerShape.Sharp })
+    let fill_style = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x4d6a67u32, 0.75)), corners: ui.CornerShape.Sharp })
+    v.col("skill_layer", ui.Box { style: layer_style, w: .Fill, h: .Fill, align: ui.Align.End, justify: ui.Justify.End, gap: 8.0 }, |mut v| {
+        for slot in 0u64..2u64 {
+            if !has_skill(s.hero_level, slot) { continue }
+            let part = ready_part(s, slot)
+            let is_ready = part >= 1.0
+            let button_style = v.style(ui.Style {
+                // clear, or it would hide the fill behind it
+                bg: .Some(ui.Color.from_rgb(0x4d6a67u32, 0.0))
+                hover_bg: .Some(ui.Color.from_rgb(0x4d6a67u32, 0.0))
+                pressed_bg: .Some(ui.Color.from_rgb(0x4d6a67u32, 0.6))
+                border: .Some(if is_ready { col_gold() } else { col_btn_border() })
+                pressed_border: .Some(col_gold_light())
+                color: .Some(if is_ready { col_text() } else { col_muted() })
+                border_w: 2.0
+                corners: ui.CornerShape.Sharp
+                pad: ui.Insets.xy(4.0, 4.0)
+                font: ui.Font { size_pt: 12.0, face: ui.FACE_MONO, explicit_face: true, align: ui.TextAlign.Center }
+            })
+            v.stack("skill_${slot}", ui.Box { style: back_style, w: .Fixed { pt: SKILL_BUTTON_WIDTH }, h: .Fixed { pt: SKILL_BUTTON_HEIGHT } }, |mut v| {
+                if !is_ready && part > 0.0 { v.rect("fill", ui.Box { style: fill_style, w: .Fixed { pt: SKILL_BUTTON_WIDTH * part }, h: .Fixed { pt: SKILL_BUTTON_HEIGHT } }) }
+                v.button_box("use", skill_of(s, slot).name, .Fixed { pt: SKILL_BUTTON_WIDTH }, .Fixed { pt: SKILL_BUTTON_HEIGHT }, button_style, Msg.UseSkill { slot })
+            })
+        }
+    })
+}

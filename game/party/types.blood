@@ -1,0 +1,55 @@
+/// A party: its heroes, the keys they hold, and the rules in numbers.
+namespace preview
+
+// what a player holds down, and what he pressed since the last step, so a short press is never lost
+@derive(Copy)
+pub struct PartyKeys {
+    dx: i32 = 0
+    dy: i32 = 0
+    held: u32 = 0u32
+    pressed: u32 = 0u32
+}
+
+pub struct Party {
+    // during the turn of a player this is in his Model, see `lend`
+    dungeon: Dungeon = Dungeon { fighters: [] }
+    floor: u32 = 1u32
+    // the place here is also the place in Dungeon.fighters. who goes home keeps it
+    players: Vec<Model> = []
+    keys: Vec<PartyKeys> = []
+    // the first step begins the trip, then nobody can join any more
+    is_started: bool = false
+    // floor already announced as cleared on this trip, so leaving never fires clear_floor twice
+    cleared_floor: u32 = 0u32
+    // how many times each player fell on this trip (1 -> 20 s, 2 -> 15 s, 3+ -> 10 s)
+    falls: [u32; 4] = [0u32; 4]
+    // time a standing friend has stayed within REVIVE_REACH of each fallen player
+    revive_ms: [u32; 4] = [0u32; 4]
+    // time since the first standing hero reached the open stairs
+    stair_wait_ms: u32 = 0u32
+    // whether Esc has already said there is no pause in a party
+    said_no_pause: [bool; 4] = [false; 4]
+    // whether each player lost their connection and is played by the computer
+    is_lost: [bool; 4] = [false; 4]
+    // ms left in which hired helpers fight, counted from the last hit of any real connected player
+    real_lead_ms: u32 = 0u32
+    // whether this player had a solo helper hired in town before entering the party (keeps offers stable)
+    had_town_hired: [bool; 4] = [false; 4]
+}
+
+// max fighters in a real party room, hired helpers included (Blood still allows 4 for older bot tests)
+priv const MAX_PARTY_FIGHTERS: u64 = 3u64
+
+// fallen friend and stairs rules for a party
+priv const REVIVE_FALL_MS: [u32; 3] = [20000u32, 15000u32, 10000u32]
+priv const REVIVE_REACH: f32 = 50.0
+priv const REVIVE_HOLD_MS: u32 = 3000u32
+priv const REVIVE_HP_PCT: u32 = 30u32
+priv const REVIVE_GUARD_MS: u32 = 2000u32
+priv const STAIRS_GROUP_REACH: f32 = 150.0
+priv const STAIRS_WAIT_MS: u32 = 10000u32
+
+// map.js sends these once for each press, they must not count again in the next step
+priv const ALL_TAPS: u32 = TAPS_POTION | TAPS_BIG_POTION | TAPS_BOMB | TAPS_BLUE_POTION | TAPS_SCROLL | TAPS_USE | TAPS_ESCAPE | TAPS_SHEET | TAPS_SETTINGS
+// the bit after the last key
+priv const KEYS_END: u32 = HOLDS_SECOND_SKILL * 2u32

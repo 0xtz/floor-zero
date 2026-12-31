@@ -40,7 +40,7 @@ const MOST_APPEAR = 0.15
 const FAR_PX = 500
 const FAR_MS = 3000
 
-// same numbers as in map.ts and floor_zero_ui.blood
+// same numbers as in map.ts and hero/tick.blood
 const KEY = { swing: 1, power: 2, jump: 4, potion: 8, big_potion: 16, v: 32768, z: 65536 }
 const HEADER = 25, FOE = 7, STONE = 3, PROP = 5, HELPER = 8
 const TILE = 48, FEET_HALF = 15, FEET_DEPTH = 14

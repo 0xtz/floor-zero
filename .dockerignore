@@ -16,7 +16,6 @@ site/.tanstack
 site/.output
 site/.vite
 game/blood-tmp
-game/*.blood
-game/package.blood
+game/**/*.blood
 game/web/dist
 game/web/src/*.test.ts
