@@ -1002,7 +1002,7 @@ body {
   width: 60px;
   height: 60px;
   clip-path: none;
-  background: url('./art/items/shop_2.png') 100% 100% / 400% 200%;
+  background: url('./art/items/shop_2.webp') 100% 100% / 400% 200%;
   image-rendering: pixelated;
 }
 
@@ -1083,7 +1083,7 @@ body {
   height: 60px;
   margin: -51px 0 0 -30px;
   background:
-    url('./art/items/shop_2.png') 0 0 / 400% 200%,
+    url('./art/items/shop_2.webp') 0 0 / 400% 200%,
     radial-gradient(24px 6px at 50% 49px, rgb(0 0 0 / 0.55) 80%, transparent);
   image-rendering: pixelated;
 }

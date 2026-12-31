@@ -113,7 +113,9 @@ def build(src, out, rows, can_breathe):
             sprite[:cell, col * cell : (col + 1) * cell] = pose
 
     out.parent.mkdir(parents=True, exist_ok=True)
-    Image.fromarray(sprite).save(out, optimize=True)
+    # zero hidden RGB under transparent pixels for tighter lossless WebP compression
+    sprite[sprite[..., 3] == 0] = 0
+    Image.fromarray(sprite).save(out, format="WEBP", lossless=True, quality=100, method=4)
     print(f"ok: {out.relative_to(ROOT.parent)} cell {cell}px, feet {feet}{', added breathing' if is_frozen else ''}")
     return {"file": f"{out.parent.name}/{out.name}", "cell": cell, "feet": feet, "rows": rows}
 
@@ -149,7 +151,7 @@ for kind in [*ROWS, "backgrounds"]:
             else:
                 is_more = kind in MORE_ROWS and (src.stem[-2:-1] == "_" or src.stem == "badges")
                 rows = MORE_ROWS[kind] if is_more else ROWS[kind]
-                catalog[kind][src.stem] = build(src, OUT / kind / f"{src.stem}.png", rows, not is_more and kind != "items")
+                catalog[kind][src.stem] = build(src, OUT / kind / f"{src.stem}.webp", rows, not is_more and kind != "items")
 (OUT / "catalog.js").write_text(
     "// made by assets/build_art.py, do not edit\nexport default " + json.dumps(catalog, indent=2) + "\n"
 )

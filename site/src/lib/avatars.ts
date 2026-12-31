@@ -22,7 +22,7 @@ export const AVATAR_OPTIONS: readonly AvatarOption[] = [
     border: '#c99658',
     accent: '#f3c45d',
     glyph: 'E',
-    sprite_src: '/game/art/heroes_map/explorer.png',
+    sprite_src: '/game/art/heroes_map/explorer.webp',
   },
   {
     id: 'moss_scout',
@@ -33,7 +33,7 @@ export const AVATAR_OPTIONS: readonly AvatarOption[] = [
     border: '#3c8c5e',
     accent: '#62d18c',
     glyph: 'M',
-    sprite_src: '/game/art/heroes_map/moss_scout.png',
+    sprite_src: '/game/art/heroes_map/moss_scout.webp',
   },
   {
     id: 'ember_blade',
@@ -44,7 +44,7 @@ export const AVATAR_OPTIONS: readonly AvatarOption[] = [
     border: '#b85c3a',
     accent: '#f39c5d',
     glyph: 'F',
-    sprite_src: '/game/art/heroes_map/ember_blade.png',
+    sprite_src: '/game/art/heroes_map/ember_blade.webp',
   },
   {
     id: 'iron_delver',
@@ -55,7 +55,7 @@ export const AVATAR_OPTIONS: readonly AvatarOption[] = [
     border: '#6d8394',
     accent: '#d8e0e6',
     glyph: 'I',
-    sprite_src: '/game/art/heroes_map/iron_delver.png',
+    sprite_src: '/game/art/heroes_map/iron_delver.webp',
   },
   {
     id: 'lantern_sage',
@@ -66,7 +66,7 @@ export const AVATAR_OPTIONS: readonly AvatarOption[] = [
     border: '#7e63a3',
     accent: '#c7a9f3',
     glyph: 'L',
-    sprite_src: '/game/art/heroes_map/lantern_sage.png',
+    sprite_src: '/game/art/heroes_map/lantern_sage.webp',
   },
   {
     id: 'rose_blade',
@@ -77,7 +77,7 @@ export const AVATAR_OPTIONS: readonly AvatarOption[] = [
     border: '#e89bb0',
     accent: '#f6d5df',
     glyph: 'R',
-    sprite_src: '/game/art/heroes_map/rose_blade.png',
+    sprite_src: '/game/art/heroes_map/rose_blade.webp',
   },
   {
     id: 'dawn_patron',
@@ -88,7 +88,7 @@ export const AVATAR_OPTIONS: readonly AvatarOption[] = [
     border: '#4f8fd8',
     accent: '#f3c45d',
     glyph: 'L',
-    sprite_src: '/game/art/heroes_map/dawn_patron.png',
+    sprite_src: '/game/art/heroes_map/dawn_patron.webp',
   },
   {
     id: 'pack_scout',
@@ -99,7 +99,7 @@ export const AVATAR_OPTIONS: readonly AvatarOption[] = [
     border: '#8c6239',
     accent: '#d49a6a',
     glyph: 'T',
-    sprite_src: '/game/art/heroes_map/pack_scout.png',
+    sprite_src: '/game/art/heroes_map/pack_scout.webp',
   },
   {
     id: 'spark_runner',
@@ -110,7 +110,7 @@ export const AVATAR_OPTIONS: readonly AvatarOption[] = [
     border: '#4caeb6',
     accent: '#dce4ea',
     glyph: 'K',
-    sprite_src: '/game/art/heroes_map/spark_runner.png',
+    sprite_src: '/game/art/heroes_map/spark_runner.webp',
   },
   {
     id: 'forge_smith',
@@ -121,7 +121,7 @@ export const AVATAR_OPTIONS: readonly AvatarOption[] = [
     border: '#d86838',
     accent: '#f5a65b',
     glyph: 'B',
-    sprite_src: '/game/art/heroes_map/forge_smith.png',
+    sprite_src: '/game/art/heroes_map/forge_smith.webp',
   },
   {
     id: 'dusk_blade',
@@ -132,7 +132,7 @@ export const AVATAR_OPTIONS: readonly AvatarOption[] = [
     border: '#7b5ca8',
     accent: '#e8d8b8',
     glyph: 'H',
-    sprite_src: '/game/art/heroes_map/dusk_blade.png',
+    sprite_src: '/game/art/heroes_map/dusk_blade.webp',
   },
   {
     id: 'gold_fox',
@@ -143,7 +143,7 @@ export const AVATAR_OPTIONS: readonly AvatarOption[] = [
     border: '#f0b858',
     accent: '#f8e8c8',
     glyph: 'S',
-    sprite_src: '/game/art/heroes_map/gold_fox.png',
+    sprite_src: '/game/art/heroes_map/gold_fox.webp',
   },
   {
     id: 'wind_rapier',
@@ -154,7 +154,7 @@ export const AVATAR_OPTIONS: readonly AvatarOption[] = [
     border: '#8fa8c8',
     accent: '#f0d490',
     glyph: 'S',
-    sprite_src: '/game/art/heroes_map/wind_rapier.png',
+    sprite_src: '/game/art/heroes_map/wind_rapier.webp',
   },
   {
     id: 'gold_captain',
@@ -165,7 +165,7 @@ export const AVATAR_OPTIONS: readonly AvatarOption[] = [
     border: '#4888c8',
     accent: '#f2c665',
     glyph: 'C',
-    sprite_src: '/game/art/heroes_map/gold_captain.png',
+    sprite_src: '/game/art/heroes_map/gold_captain.webp',
   },
   {
     id: 'green_archmage',
@@ -176,7 +176,7 @@ export const AVATAR_OPTIONS: readonly AvatarOption[] = [
     border: '#48a878',
     accent: '#e8c45a',
     glyph: 'E',
-    sprite_src: '/game/art/heroes_map/green_archmage.png',
+    sprite_src: '/game/art/heroes_map/green_archmage.webp',
   },
   {
     id: 'axe_bulwark',
@@ -187,7 +187,7 @@ export const AVATAR_OPTIONS: readonly AvatarOption[] = [
     border: '#9898a8',
     accent: '#d47438',
     glyph: 'D',
-    sprite_src: '/game/art/heroes_map/axe_bulwark.png',
+    sprite_src: '/game/art/heroes_map/axe_bulwark.webp',
   },
   {
     id: 'twin_blades',
@@ -198,7 +198,7 @@ export const AVATAR_OPTIONS: readonly AvatarOption[] = [
     border: '#3276b8',
     accent: '#e8b848',
     glyph: 'V',
-    sprite_src: '/game/art/heroes_map/twin_blades.png',
+    sprite_src: '/game/art/heroes_map/twin_blades.webp',
   },
   {
     id: 'giant_sword',
@@ -209,7 +209,7 @@ export const AVATAR_OPTIONS: readonly AvatarOption[] = [
     border: '#d8a83c',
     accent: '#f0b884',
     glyph: 'V',
-    sprite_src: '/game/art/heroes_map/giant_sword.png',
+    sprite_src: '/game/art/heroes_map/giant_sword.webp',
   },
 ] as const
 

@@ -38,7 +38,7 @@ function show_status(text, is_error = false) {
 function show_profile({ signed_in, user_name, avatar_id }) {
   const [background, border] = AVATARS[avatar_id]
   by_id('profile_avatar').style.backgroundColor = background
-  by_id('profile_avatar').style.backgroundImage = `url('./art/heroes_map/${avatar_id}.png')`
+  by_id('profile_avatar').style.backgroundImage = `url('./art/heroes_map/${avatar_id}.webp')`
   by_id('profile_button').style.borderColor = signed_in ? border : ''
   by_id('profile_name').textContent = signed_in ? user_name : 'Guest'
   by_id('profile_sign_out').hidden = !signed_in
