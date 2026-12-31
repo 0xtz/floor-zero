@@ -148,6 +148,8 @@ pub struct Model {
     party_windows: u32 = 0u32
     // kill goal sent by the server while in a party (0 = solo, compute from s.dungeon)
     party_needed: u32 = 0u32
+    // in the browser: the server runs this trip
+    is_in_party: bool = false
     // a Refresh is on its way, see `on`
     is_refreshing: bool = false
 }
@@ -1703,6 +1705,7 @@ priv fn read_save(mut s: Model, data: [u32]) -> bool {
     s.dungeon.fighters[s.me].potion_ms = if data[5] == 0u32 { WHOLE_WAIT } else { 0u32 }
     s.party_windows = 0u32
     s.party_needed = 0u32
+    s.is_in_party = false
     end_hunt(mut s.dungeon)
     // bits nobody could have are left out: without offers nobody is hired, and only who is hired can have fallen
     s.offers = if has_offers && data[OLD_50_SAVE_WORDS] <= MOST_OFFER_NUMBER { data[OLD_50_SAVE_WORDS] } else { 0u32 }
@@ -3233,7 +3236,7 @@ priv fn top_buttons(s: Model, mut v: ui.View<Msg>) {
             }
         } else {
             if s.is_touch { pixel_button(mut v, "town_btn", "Town", 88.0, is_cleared_now(s) && s.floor == LAST_FLOOR, Msg.GoTown) }
-            if has_deeper { pixel_button(mut v, "deeper_btn", "Go Deeper", 132.0, true, Msg.GoDeeper) }
+            if has_deeper && !s.is_in_party { pixel_button(mut v, "deeper_btn", "Go Deeper", 132.0, true, Msg.GoDeeper) }
         }
     })
 }

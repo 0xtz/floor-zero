@@ -430,7 +430,7 @@ function draw_helper(i, now, [x, y, facing, look, swing_ms, hp, does, time], fri
   helper.down_badge.hidden = !show_down
   if (show_down) {
     const secs = Math.ceil(overlay.fall_left_ms / 1000)
-    const text = overlay.revive_part > 0 ? `Helping · ${secs}s` : `${secs}s`
+    const text = overlay.revive_part > 0 ? `Helping · ${secs}s` : `Help · ${secs}s`
     if (helper.down_badge.textContent !== text) helper.down_badge.textContent = text
     helper.down_badge.classList.toggle('is_helping', overlay.revive_part > 0)
     helper.down_badge.classList.toggle('is_urgent', overlay.fall_left_ms <= 5000)

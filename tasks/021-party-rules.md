@@ -9,12 +9,12 @@ Playing together is fair, and nobody has to fight over anything.
 - **Stones, crystals, fangs:** whoever touches one picks it up for all who are standing, each gets their own copy.
   Chest gold the same way. Gear from a chest goes to the one who used the key
 - **Fallen friend:** at 0 HP you lie there for 20 seconds. A friend stands within 50 px for 3 seconds: you get up with 30% HP and 2 seconds of guard.
-  Being hit does not stop it, walking away starts it again. The second fall on a trip gives 15 seconds, all after that 10
+  Who hits does not help: it stops there and goes on after the swing. Being hit does not stop it, walking away starts it again. The second fall on a trip gives 15 seconds, all after that 10
 - Time over: the normal death. You wake in town and lose this trip's XP and stones. You can watch from the room until the others are back
 - All down at once: everybody dies at once
 - **Pause:** none. Esc says so once. Rest on floor 6
 - **Going down:** the stairs open for all when the floor is cleared, or when even the weakest of the party has cleared it before. Everybody standing
-  must be within 150 px, or 10 seconds pass after the first one is there. Then all go. Nobody goes down while a friend lies on the floor
+  must be within 150 px, or 10 seconds pass after the first one walked into the doorway. Then all go. Nobody goes down while a friend lies on the floor
 - **Going home:** the south door and the scroll are for me alone, and I keep my trip. The others go on
 - **Monsters:** done in 028, as the user asked: 1.8 times as hard for 2 heroes, 2.6 times for 3, bosses stay one. Do not change these numbers here
 - The victory window does not stop the others
@@ -97,13 +97,19 @@ Playing together is fair, and nobody has to fight over anything.
 - Real two-Chrome E2E (`/tmp/fz021-measure/e2e.mjs`, 1280×800, throwaway Postgres `fz021-pg`): all 5 scenarios passed (Esc no-pause, Alice falls -> Bob sees `20s` -> Bob revives with green ring & filling bar -> Alice revived, unhelped fall -> timeout -> `You died · Watching Bob` with Bob's sprite & DB `word5=1, trip_xp=0` & key press doesn't disconnect -> Bob scrolls home ending Alice's watching, stairs wait `Waiting for Alice · 10s`). Screenshots kept in `/tmp/fz021-measure/` (`01-alice-down.png` .. `06-bob-stairs-wait.png`).
 
 ## Not reached / open
-- **3P Floor 10 boss win level:** with 028 monster numbers unchanged and passive revive while fighting together, 3P won `20/20` at Lv6 (`2` levels below 1P's Lv8 `9/20`) and `3/20` at Lv7 (razor-edge jump/potion/guard timing relative to boss cleave). Not tuned here because 028 numbers are locked.
+- Floor 10 with 3 heroes was won at level 6, because the bots helped each other up while hitting. Fixed by the parent, see below
 - **3P Floor 7 XP/min ratio:** `1.54×` (Lv5) and `1.59×` (Lv6), slightly above the `1.50×` target (F1/F3/F4/F9 are all within `1.22×–1.50×`).
 - **Pre-existing UI quirks observed in screenshots:**
-  - The local HUD `GO DEEPER` button still appears on the top-right when `local.floor <= local.best_floor` in a party (`06-bob-stairs-wait.png`), though it has no effect on the server.
   - Blood's dark toast box peeks slightly behind the left/right edges of `.party_down_banner` (`01-alice-down.png`).
   - `STATS +10` clips slightly on the right in Blood's button when 10+ unspent points exist (`02-bob-sees-down.png`).
 - **Console 404s during E2E:** 3–5 404 console logs appeared on `/game/index.html` (pre-existing asset/favicon requests); none broke gameplay.
 - **Human playtest:** two real people have not yet played floors 1 to 5 together.
 
-
+## Changed when the parent checked it (2026-12-31)
+- Who hits does not help: helping up is a choice now. Measured again, 20 fights each, best gear:
+  - Floor 5: 1, 2 and 3 heroes all 0 of 20 at level 2 and 20 of 20 at level 3
+  - Floor 10: 1 hero 0 at level 7 and 15 at level 8. 2 heroes 0 at level 7 and 20 at level 8. 3 heroes 0 at level 6, 4 at level 7, 20 at level 8
+- The stairs start only when somebody walks into the doorway. Before, a fight near them took everybody down
+- Who was helped up and goes home later is home, not dead (the server never forgot that he once lay there)
+- "Go Deeper" is hidden in a party, and no old message behind the red box
+- XP for each of 3 heroes is up to 1.55 times playing alone, a little over the 1.5 of the plan

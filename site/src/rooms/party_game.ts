@@ -586,12 +586,12 @@ export class PartyGame {
       }
 
       const place = Math.round(floats[PARTY_PLACES_AT + p.who * 2] ?? 0)
-      if (place === PLACE_DOWN) {
-        p.was_down = true
-      }
+      const was_down = p.was_down
+      // who was helped up is not dead when he goes home later
+      p.was_down = place === PLACE_DOWN
 
       if (place === PLACE_HOME) {
-        const is_dead = p.was_down || new TextDecoder().decode(text).startsWith('You died.')
+        const is_dead = was_down || new TextDecoder().decode(text).startsWith('You died.')
         p.is_done = true
         this.queue_save(p)
         if (is_dead) {

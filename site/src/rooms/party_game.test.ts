@@ -321,6 +321,24 @@ describe('party_game', () => {
     assert.equal(saves[0]!.length, saves_at_death)
   })
 
+  test('who was helped up and goes home later is home, not dead', async () => {
+    // the scroll, see the test above
+    const weak = make_save(0)
+    weak[36] = 1
+    const { game, sockets, saves, pass } = open_two(undefined, [weak, make_save(14)])
+    const place = () => read_latest_floats(sockets[0]!)[39]
+    const until = (wanted: number) => { for (let i = 0; i < 2400 && place() !== wanted; i += 1) pass(STEP_MS); assert.equal(place(), wanted) }
+    pass(STEP_MS)
+    // both stay in the doorway: the monsters come, and the friend is near enough to help
+    until(2)
+    until(1)
+    game.handle_message(sockets[0]!, encode_party_keys(0, 0, 512, 1))
+    pass(STEP_MS)
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.deepEqual(sockets[0]!.json.filter(({ t }) => t === 'done'), [{ t: 'done', why: 'home' }])
+    assert.equal(saves[0]!.length, 1)
+  })
+
   test('30 minutes of fake clock (36,000 steps) keeps wasm memory bounded', () => {
     let now = 1000
     const s1 = new FakeSocket()

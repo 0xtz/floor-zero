@@ -255,13 +255,16 @@ priv fn tick_fallen(mut p: Party, was_fallen: [bool; 4], ms: u32) {
         }
         let fallen_at = p.dungeon.fighters[i].hero
         let is_helped = false
+        // nobody helps while he hits: it stops there, and goes on after it
+        let has_free_hands = false
         for j in 0u64..count {
             if j != i && is_standing(p.players[j]) && distance(p.dungeon.fighters[j].hero, fallen_at) <= REVIVE_REACH {
                 is_helped = true
+                if p.dungeon.fighters[j].swing_ms == 0u32 { has_free_hands = true }
             }
         }
         if is_helped {
-            p.revive_ms[i] += ms
+            if has_free_hands { p.revive_ms[i] += ms }
             if p.revive_ms[i] >= REVIVE_HOLD_MS {
                 let hp = part_of(p.players[i].hero_max_hp, REVIVE_HP_PCT)
                 p.players[i].hero_hp = if hp < 1u32 { 1u32 } else { hp }
@@ -297,14 +300,16 @@ priv fn party_stairs_step(mut p: Party, ms: u32) {
     }
     let standing = 0u32
     let at_stairs = 0u32
+    // somebody has to walk into the doorway first, or a fight near it would take all of them down
+    let is_one_in = p.stair_wait_ms > 0u32
     for i in 0u64..p.players.len() {
         if !is_standing(p.players[i]) { continue }
         standing += 1u32
-        if distance(p.dungeon.fighters[i].hero, Walker { x: STAIRS_X, y: STAIRS_Y }) <= STAIRS_GROUP_REACH {
-            at_stairs += 1u32
-        }
+        let far = distance(p.dungeon.fighters[i].hero, Walker { x: STAIRS_X, y: STAIRS_Y })
+        if far <= STAIRS_GROUP_REACH { at_stairs += 1u32 }
+        if far < DOOR_REACH { is_one_in = true }
     }
-    if standing == 0u32 || at_stairs == 0u32 {
+    if standing == 0u32 || at_stairs == 0u32 || !is_one_in {
         p.stair_wait_ms = 0u32
         return
     }
@@ -400,9 +405,8 @@ priv fn party_step(mut p: Party, real_ms: u32) -> bool {
         if p.players[i].hero_hp == 0u32 {
             p.falls[i] += 1u32
             p.revive_ms[i] = 0u32
-            p.players[i].message = "A friend can help you up"
-            p.players[i].note = ""
-            p.players[i].toast_ms = TOAST_MS
+            // party.js shows the time left there
+            p.players[i].toast_ms = 0u32
         }
         give_back(mut p, i)
     }
@@ -652,6 +656,7 @@ priv fn apply_party(mut s: Model, data: [f32], text: [u8]) -> i32 {
     s.dungeon.fighters[s.me] = a
     s.dungeon.killed = data[PARTY_KILLED_AT].to_u32()
     s.party_needed = data[PARTY_NEEDED_AT].to_u32()
+    s.is_in_party = true
     s.ui_rev += 1u32
     keys.to_i32()
 }
@@ -1293,7 +1298,7 @@ test "fallen friend waits 20s then 15s then 10s; revive takes 3s within 50px for
         assert party_step(mut p, 16u32)
         assert p.players[0].hero_hp == 0u32 && p.falls[0] == fall_idx.to_u32() + 1u32
         assert fall_left_ms(p, 0u64) == expected[fall_idx] - 1u32
-        assert p.players[0].trip_xp == 33u32 && p.players[0].message == "A friend can help you up"
+        assert p.players[0].trip_xp == 33u32 && p.players[0].toast_ms == 0u32
         assert write_party(mut p, 0u64, mut out[0u64..1024u64], mut text[0u64..256u64]) > 0u32
         assert out[PARTY_FALL_AT].to_u32() == expected[fall_idx] - 1u32
         // monsters ignore the fallen hero
@@ -1330,6 +1335,15 @@ test "hits do not reset revive, walking away resets it, two helpers do not doubl
     // two friends helping for 1000 ms gives 1000 ms, not 2000 ms
     for _ in 0u32..20u32 { assert party_step(mut p, 50u32) }
     assert p.revive_ms[0] == 1000u32 && p.players[0].hero_hp == 0u32
+    // who swings does not help, but the other one still does. with both swinging it waits, and is not lost
+    p.dungeon.fighters[1].swing_ms = 200u32
+    assert party_step(mut p, 50u32) && p.revive_ms[0] == 1050u32
+    p.dungeon.fighters[1].swing_ms = 200u32
+    p.dungeon.fighters[2].swing_ms = 200u32
+    assert party_step(mut p, 50u32) && p.revive_ms[0] == 1050u32
+    p.dungeon.fighters[1].swing_ms = 0u32
+    p.dungeon.fighters[2].swing_ms = 0u32
+    p.revive_ms[0] = 1000u32
     // hitting helper 1 does not reset revive
     p.dungeon.foes.push(Foe { hp: 9000u32, at: p.dungeon.fighters[1].hero, state: FOE_WINDUP, state_ms: WINDUP_MS, target: 1u64 })
     assert party_step(mut p, 50u32)
@@ -1454,11 +1468,13 @@ test "stairs open only when floor cleared or weakest best_floor allows, wait 10s
     p.dungeon.fighters[1].is_fallen = false
     for _ in 0u32..199u32 { assert party_step(mut p, 50u32) && p.floor == 1u32 }
     assert party_step(mut p, 50u32) && p.floor == 2u32
-    // when both are within 150 px on an open floor, go down immediately
+    // both near an open stairs: nothing, until one walks in
     p.players[0].best_floor = 2u32
     p.players[1].best_floor = 2u32
     p.dungeon.fighters[0].hero = Walker { x: STAIRS_X, y: STAIRS_Y + 140.0 }
     p.dungeon.fighters[1].hero = Walker { x: STAIRS_X, y: STAIRS_Y + 145.0 }
+    assert party_step(mut p, 50u32) && p.floor == 2u32 && p.stair_wait_ms == 0u32
+    p.dungeon.fighters[0].hero = Walker { x: STAIRS_X, y: STAIRS_Y + 30.0 }
     assert party_step(mut p, 50u32) && p.floor == 3u32
 }
 
