@@ -421,6 +421,15 @@ fn deep_caves_pace(floor: u32) -> Pace {
     }
 }
 
+// monster rush: rare room ambush on regular floors from 2 on, at most one per trip
+const RUSH_ODDS: u64 = 8u64
+const RUSH_FIRST_FLOOR: u32 = 2u32
+const RUSH_WARN_MS: u32 = 2000u32
+const RUSH_ACTIVE_MS: u32 = 20000u32
+const RUSH_SPAWN_MS: u32 = 500u32
+const RUSH_MOST: u32 = 8u32
+const RUSH_HP_PCT: u32 = 70u32
+
 // what the Guild sells. gear of one kind does not add up: the strongest one owned is worn.
 // the place in this list is the picture number (shop.jpg, shop_1.jpg, shop_2.jpg) and the place in the save,
 // so put a new item at the end and raise ITEM_COUNT. from the fang blade on, web/icons.js names the picture

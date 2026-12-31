@@ -413,6 +413,19 @@ function AboutPage() {
             </li>
           </ul>
 
+          <h3 className="about_sub">Monster rush</h3>
+          <ul className="about_list">
+            <li>
+              On normal floors from floor {RULES.RUSH_FIRST_FLOOR} on, 1 floor in {RULES.RUSH_ODDS} has a monster rush. At most one can happen on a trip, and never on floor 1, 5, 6 or 10.
+            </li>
+            <li>
+              It starts after half the kills on the floor. A horn sounds, the room shakes for {sec(RULES.RUSH_WARN_MS)} seconds, and then for {sec(RULES.RUSH_ACTIVE_MS)} seconds a new monster comes every {sec(RULES.RUSH_SPAWN_MS)} seconds, up to {RULES.RUSH_MOST} at once. They have {RULES.RUSH_HP_PCT}% of their normal HP and give full XP.
+            </li>
+            <li>
+              Survive to the end and every magic stone from the rush is worth double, plus one Purple Crystal for sure. The south door stays open the whole time, and leaving counts as running away.
+            </li>
+          </ul>
+
           <h3 className="about_sub">Mini boss, safe floor and boss</h3>
           <ul className="about_list">
             <li>

@@ -1092,6 +1092,35 @@ body {
   }
 }
 
+/* monster rush: room shake during the 2 s warning and subtle static red edge tint while active */
+.map.is_rush_warn .map_world {
+  animation: rush_shake 0.14s linear infinite;
+}
+
+.map.is_rush_active::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 90px 18px rgb(160 28 24 / 0.42);
+  z-index: 2000;
+}
+
+@keyframes rush_shake {
+  0% { translate: 0 0; }
+  20% { translate: -5px 3px; }
+  40% { translate: 5px -4px; }
+  60% { translate: -4px -3px; }
+  80% { translate: 4px 4px; }
+  100% { translate: 0 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map.is_rush_warn .map_world {
+    animation: none;
+  }
+}
+
 /* a monster is about to come out of this wall, see draw_crack in map.ts. it has no z-index: it lies on the painting,
    under everyone. the element itself is the dust and the glow */
 .map_crack {

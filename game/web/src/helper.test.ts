@@ -34,8 +34,9 @@ interface Seen {
 const WALKS = 200
 const WALK_MS = 60000
 const FLOORS = 10
-// at most 1 in this many walks may need the "appears beside me" rule
-const MOST_APPEAR = 0.1
+// at most this part of the walks may need the "appears beside me" rule. floor 3 needs it most: 9 to 10% of 2000 walks,
+// so with 200 walks a limit of 10% fails by luck alone
+const MOST_APPEAR = 0.15
 const FAR_PX = 500
 const FAR_MS = 3000
 

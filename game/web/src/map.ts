@@ -683,6 +683,8 @@ function draw_prop(i: number, [raw_kind, x, y, value, more]: number[]) {
 // `state` is what read_surface_tick writes, in the same order
 function draw(now: number, state: number[], wants_to_walk: boolean) {
   const [exact_x, exact_y, facing, height, swing_ms, is_power, safe_ms, stairs_x, stairs_y, stairs_state, next_floor, power_part, count, fall_ms, heal_x, heal_y, ui_rev, guild_x, guild_y, stone_count, prop_count, next_scene, guard_ms, rage_ms, dash] = state
+  // in the dungeon out[18] (guild_y) carries rush_state: 0 none, 1 warning, 2 active
+  const rush_state = next_floor > 0 ? Math.round(guild_y) : 0
   scene = next_scene
   const is_guild = stairs_state === IN_GUILD
   const is_new_room = next_floor !== floor || is_guild !== is_in_guild
@@ -734,12 +736,14 @@ function draw(now: number, state: number[], wants_to_walk: boolean) {
   heal_spot.classList.toggle('is_exit', floor > 0 || is_in_guild)
   heal_spot.classList.toggle('is_guild_door', is_in_guild)
   heal_spot.style.transform = `translate(${heal_x}px, ${heal_y}px)`
-  guild_spot.hidden = guild_x === 0 || is_in_guild
+  guild_spot.hidden = guild_x === 0 || is_in_guild || next_floor > 0
   if (floor === 0 && !is_in_guild && Math.hypot(x - guild_x + 102, y - guild_y) < GUILD_LOAD_PX) load_guild()
   const offer_count = is_in_guild ? (state.length - HEADER) / OFFER_SIZE : 0
   for (let i = 0; i < offer_count; i++) draw_offer(i, state.slice(HEADER + i * OFFER_SIZE, HEADER + (i + 1) * OFFER_SIZE))
   for (const { root } of offers.splice(offer_count)) root.remove()
   guild_spot.style.transform = `translate(${guild_x}px, ${guild_y}px)`
+  box.classList.toggle('is_rush_warn', rush_state === 1 && !reduced_motion.matches)
+  box.classList.toggle('is_rush_active', rush_state === 1 || rush_state === 2)
   // over his head, so higher where he is drawn bigger. at a plate it is under his feet
   const is_at_plate = is_in_guild && stairs_x >= FIRST_PLATE
   // at the dungeon gate party.ts holds him and shows the same hint over his head
@@ -803,7 +807,7 @@ function draw(now: number, state: number[], wants_to_walk: boolean) {
   }
   const next_heard = {
     floor, height, swing_ms, is_power, safe_ms, fall_ms, power_part, stones: stone_count,
-    dash, stairs_state,
+    dash, stairs_state, rush_state,
     explosions: count_props(1), bolts: count_props(2), chests: count_props(4),
     shots: count_props(SHOT), rings: count_props(6),
     chills: count_props(7), heals: count_props(HEAL),

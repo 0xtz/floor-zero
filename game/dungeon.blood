@@ -18,8 +18,9 @@ const SPAWN_APART: f32 = 110.0
 const NEAR_SPAWN_MAX: f32 = 460.0
 const FLOOR_SPAWN_MIN: f32 = 220.0
 const FLOOR_SPAWN_MAX: f32 = 360.0
-// keep floor-crack ambushes clear of the south exit so fights do not accidentally push players out
-const EXIT_SPAWN_CLEAR: f32 = 220.0
+// keep floor-crack ambushes clear of the south entrance so neither the arch nor the hotbar hides them
+const EXIT_SPAWN_CLEAR: f32 = 300.0
+const SOUTH_SPAWN_MAX_Y: f32 = 1080.0
 // stagger between cracks in the same pack
 const PACK_GAP_MS: u32 = 240u32
 const FOE_REACH: f32 = 39.0
@@ -167,11 +168,23 @@ const CHEST_FLOOR_GOLD: u32 = 10u32
 // one kill in this many drops a purple crystal, next to the stone
 const CRYSTAL_ODDS: u64 = 40u64
 const CRYSTAL_ASIDE: f32 = 14.0
+// further than PICKUP_REACH
+const RUSH_CRYSTAL_ASIDE: f32 = 48.0
 // one non-boss kill in this many drops a rare fang worth 20 times its stone
 const FANG_ODDS: u64 = 60u64
 const FANG_WORTH: u32 = 20u32
 // TICK_CAP in web/window.js is 1024 numbers: stop dropping new stones once this many lie on the floor
 const MAX_FLOOR_STONES: u64 = 60u64
+
+// monster rush states stored on Dungeon.rush_state (0 and 3 report 0 to map.js)
+const RUSH_NONE: u32 = 0u32
+const RUSH_WARN: u32 = 1u32
+const RUSH_ACTIVE: u32 = 2u32
+const RUSH_DONE: u32 = 3u32
+// events returned by rush_step
+const RUSH_EVENT_NONE: u32 = 0u32
+const RUSH_EVENT_WARN: u32 = 1u32
+const RUSH_EVENT_SURVIVED: u32 = 2u32
 
 // the painted arches: stairs down (north), open when the floor is cleared, and the way to town (south), always open
 const STAIRS_X: f32 = 1008.0
@@ -240,6 +253,8 @@ pub struct Foe {
     skip_shield: bool = false
     // spawned as part of a dungeon pack: chases the nearest living hero instead of wandering behind walls
     is_pack: bool = false
+    // spawned during a monster rush: 70% HP, full XP, does not advance wave_spawned
+    is_rush: bool = false
     // HP this monster spawned with (0 = use monster_of(floor, kind).max_hp, for hand-built test foes)
     max_hp: u32 = 0u32
 }
@@ -251,6 +266,8 @@ pub struct Stone {
     at: Walker = Walker {}
     is_crystal: bool = false
     is_fang: bool = false
+    // dropped during a monster rush: worth double if the rush is survived
+    is_rush: bool = false
 }
 
 @derive(Copy)
@@ -360,6 +377,12 @@ pub struct Dungeon {
     spawn_turn: u64 = 0u64
     // true in a party of 2+ real players: helpers add +30% monster HP there (0% when playing alone)
     is_party: bool = false
+    // monster rush state (per dungeon, shared in a party)
+    had_rush: bool = false
+    is_rush_floor: bool = false
+    rush_state: u32 = RUSH_NONE
+    rush_ms: u32 = 0u32
+    rush_bonus_value: u32 = 0u32
     luck: u64 = 1u64
 }
 
@@ -412,6 +435,32 @@ fn scaled_most(d: Dungeon, floor: u32) -> u32 {
     let pace = pace_of(floor)
     if is_boss_floor(floor) || pace.most == 0u32 { return pace.most }
     pace.most + (live_heroes(d) - 1u64).to_u32() * PARTY_EXTRA_MOST + active_helpers(d).to_u32()
+}
+
+fn rush_most(d: Dungeon) -> u32 {
+    RUSH_MOST + (live_heroes(d) - 1u64).to_u32() * PARTY_EXTRA_MOST
+}
+
+fn can_rush_floor(floor: u32) -> bool {
+    floor >= RUSH_FIRST_FLOOR && !is_boss_floor(floor) && floor != DEEP_CAVES_SAFE && floor < DEEP_CAVES_FLOORS
+}
+
+// derives the 1-in-8 rush roll from dungeon luck without advancing d.luck, so non-rush floors stay identical
+fn rush_odds_hit(luck: u64, floor: u32) -> bool {
+    ((luck * 2654435761u64 + floor.to_u64() * 40503u64) % 2147483647u64) % RUSH_ODDS == 0u64
+}
+
+fn plan_rush(mut d: Dungeon, floor: u32) {
+    d.is_rush_floor = false
+    d.rush_state = RUSH_NONE
+    d.rush_ms = 0u32
+    d.rush_bonus_value = 0u32
+    if d.had_rush || !can_rush_floor(floor) { return }
+    if rush_odds_hit(d.luck, floor) { d.is_rush_floor = true }
+}
+
+fn rush_shown(d: Dungeon) -> f32 {
+    if d.rush_state == RUSH_WARN || d.rush_state == RUSH_ACTIVE { d.rush_state.to_f32() } else { 0.0 }
 }
 
 fn scaled_pack(d: Dungeon, floor: u32) -> u32 {
@@ -508,6 +557,10 @@ fn enter_floor(mut d: Dungeon) {
     d.respawn_ms = 0u32
     d.pack_left = 0u32
     d.spawn_turn = 0u64
+    d.is_rush_floor = false
+    d.rush_state = RUSH_NONE
+    d.rush_ms = 0u32
+    d.rush_bonus_value = 0u32
     let helpers = 0u64
     for i in 0u64..d.fighters.len() {
         // they come in through the south door, helpers beside the heroes
@@ -553,6 +606,10 @@ fn sees(room: str, a: Walker, b: Walker) -> bool {
     true
 }
 
+fn is_clear_of_entrance(at: Walker) -> bool {
+    at.y <= SOUTH_SPAWN_MAX_Y && distance(at, Walker { x: EXIT_X, y: EXIT_Y }) >= EXIT_SPAWN_CLEAR
+}
+
 fn is_spawn_free(d: Dungeon, at: Walker) -> bool {
     for i in 0u64..d.fighters.len() {
         // only heroes count: a helper near the stone circle must not keep the boss away
@@ -581,11 +638,17 @@ fn spawn_pack_alert(d: Dungeon, anchor: u64) -> bool {
     d.fighters[anchor].sight >= SIGHT
 }
 
-fn add_foe(mut d: Dungeon, floor: u32, kind: u32, at: Walker, is_pack: bool) {
-    let max_hp = scaled_max_hp(d, floor, kind)
-    d.foes.push(Foe { kind, at, hp: max_hp, max_hp, state: FOE_EMERGE, is_pack })
+fn add_foe(mut d: Dungeon, floor: u32, kind: u32, at: Walker, is_pack: bool, is_rush: bool = false) {
+    let base_hp = scaled_max_hp(d, floor, kind)
+    let max_hp = if is_rush {
+        let r = part_of(base_hp, RUSH_HP_PCT)
+        if r == 0u32 { 1u32 } else { r }
+    } else {
+        base_hp
+    }
+    d.foes.push(Foe { kind, at, hp: max_hp, max_hp, state: FOE_EMERGE, is_pack, is_rush })
     d.spawned += 1u32
-    d.wave_spawned += 1u32
+    if !is_rush { d.wave_spawned += 1u32 }
 }
 
 // direction table for visible floor-crack spawns around the anchor (8 compass + 8 half steps)
@@ -596,44 +659,44 @@ const FLOOR_DIRS: [(f32, f32); 16] = [
     (0.0, -1.0), (0.3827, -0.9239), (0.7071, -0.7071), (0.9239, -0.3827),
 ]
 
-fn spawn(mut d: Dungeon, floor: u32) {
+fn spawn(mut d: Dungeon, floor: u32, is_rush: bool = false) {
     // regular floors mix the main monster (2 of 3) with the floor's other monster (1 of 3)
     let is_mixed = !is_boss_floor(floor)
     let kind = if is_mixed && roll(mut d, 3u64) == 0u64 { 1u32 } else { 0u32 }
     if is_boss_floor(floor) {
-        if is_spawn_free(d, BOSS_SPAWN) { add_foe(mut d, floor, kind, BOSS_SPAWN, false) }
+        if is_spawn_free(d, BOSS_SPAWN) { add_foe(mut d, floor, kind, BOSS_SPAWN, false, false) }
         return
     }
     let anchor = spawn_anchor(mut d)
     let hero = d.fighters[anchor].hero
     let room = dungeon_room(floor)
-    let alert = spawn_pack_alert(d, anchor)
+    let alert = is_rush || spawn_pack_alert(d, anchor)
     // 1. prefer free wall cracks close to the hero and in sight
     let near_walls: Vec<Walker> = []
     for i in 0u64..CAVE_SPAWN_COUNT {
         let at = CAVE_SPAWNS[i]
-        if distance(at, hero) <= NEAR_SPAWN_MAX && is_spawn_free(d, at) && sees(room, hero, at) { near_walls.push(at) }
+        if distance(at, hero) <= NEAR_SPAWN_MAX && is_clear_of_entrance(at) && is_spawn_free(d, at) && sees(room, hero, at) { near_walls.push(at) }
     }
     if near_walls.len() > 0u64 {
-        add_foe(mut d, floor, kind, near_walls[roll(mut d, near_walls.len())], alert)
+        add_foe(mut d, floor, kind, near_walls[roll(mut d, near_walls.len())], alert, is_rush)
         return
     }
     // 2. open a visible floor crack within reach so nobody searches across the room
-    for _ in 0u32..24u32 {
+    for _ in 0u32..36u32 {
         let dir = FLOOR_DIRS[roll(mut d, 16u64)]
         let range = FLOOR_SPAWN_MIN + roll(mut d, (FLOOR_SPAWN_MAX - FLOOR_SPAWN_MIN + 1.0).to_u64()).to_f32()
         let at = Walker { x: hero.x + dir.0 * range, y: hero.y + dir.1 * range, facing: FACE_UP }
-        if distance(at, Walker { x: EXIT_X, y: EXIT_Y }) < EXIT_SPAWN_CLEAR { continue }
+        if !is_clear_of_entrance(at) { continue }
         if feet_fit(room, at.x, at.y) && sees(room, hero, at) && is_spawn_free(d, at) {
-            add_foe(mut d, floor, kind, at, alert)
+            add_foe(mut d, floor, kind, at, alert, is_rush)
             return
         }
     }
     // 3. fallback to any free wall crack (cramped corners or blocked sight)
     for _ in 0u32..20u32 {
         let at = CAVE_SPAWNS[roll(mut d, CAVE_SPAWN_COUNT)]
-        if is_spawn_free(d, at) {
-            add_foe(mut d, floor, kind, at, alert)
+        if is_clear_of_entrance(at) && is_spawn_free(d, at) {
+            add_foe(mut d, floor, kind, at, alert, is_rush)
             return
         }
     }
@@ -650,9 +713,81 @@ fn alive_foes(d: Dungeon) -> u32 {
     n
 }
 
+// the crystal for a survived rush lies one step beside a living hero. at his feet it would be picked up at once,
+// and its message would cover "You survived!"
+fn drop_rush_crystal(mut d: Dungeon, room: str) {
+    let hero = d.fighters[spawn_anchor(mut d)].hero
+    let at = hero
+    for side in [(1.0f32, 0.0f32), (-1.0f32, 0.0f32), (0.0f32, -1.0f32), (0.0f32, 1.0f32)] {
+        let x = hero.x + side.0 * RUSH_CRYSTAL_ASIDE
+        let y = hero.y + side.1 * RUSH_CRYSTAL_ASIDE
+        if !feet_fit(room, x, y) || !sees(room, hero, Walker { x, y }) { continue }
+        at = Walker { x, y }
+        break
+    }
+    // on a full floor it takes the place of the last stone
+    let count = d.stones.len()
+    if count >= MAX_FLOOR_STONES {
+        d.stones[count - 1u64] = Stone { at, is_crystal: true }
+    } else {
+        d.stones.push(Stone { at, is_crystal: true })
+    }
+}
+
+// advances the monster rush timer. returns RUSH_EVENT_WARN when it begins, RUSH_EVENT_SURVIVED when it ends
+fn rush_step(mut d: Dungeon, floor: u32, ms: u32) -> u32 {
+    if d.is_rush_floor && d.rush_state == RUSH_NONE {
+        let needed = scaled_kills_needed(d, floor)
+        let half = (needed + 1u32) / 2u32
+        if d.killed >= half && d.killed < needed {
+            d.rush_state = RUSH_WARN
+            d.rush_ms = RUSH_WARN_MS
+            d.pack_left = 0u32
+            d.spawn_ms = RUSH_WARN_MS
+            d.had_rush = true
+            return RUSH_EVENT_WARN
+        }
+        return RUSH_EVENT_NONE
+    }
+    if d.rush_state == RUSH_WARN {
+        d.rush_ms = less(d.rush_ms, ms)
+        if d.rush_ms == 0u32 {
+            d.rush_state = RUSH_ACTIVE
+            d.rush_ms = RUSH_ACTIVE_MS
+            d.spawn_ms = 0u32
+        }
+        return RUSH_EVENT_NONE
+    }
+    if d.rush_state == RUSH_ACTIVE {
+        d.rush_ms = less(d.rush_ms, ms)
+        if d.rush_ms == 0u32 {
+            d.rush_state = RUSH_DONE
+            let pace = pace_of(floor)
+            d.spawn_ms = pace.spawn_ms
+            if is_cleared(d, floor) {
+                let needed = scaled_kills_needed(d, floor)
+                if d.wave_spawned < needed { d.wave_spawned = needed }
+                d.respawn_ms = pace.wave_ms
+            }
+            drop_rush_crystal(mut d, dungeon_room(floor))
+            return RUSH_EVENT_SURVIVED
+        }
+    }
+    RUSH_EVENT_NONE
+}
+
 // fills the floor in small packs with a short breath between them.
+// during a rush warning nothing spawns; during an active rush monsters spawn every RUSH_SPAWN_MS up to rush_most.
 // once a regular floor is emptied, waits a cooldown and spawns a fresh wave
 fn spawn_some(mut d: Dungeon, floor: u32, ms: u32) {
+    if d.rush_state == RUSH_WARN { return }
+    if d.rush_state == RUSH_ACTIVE {
+        d.spawn_ms = less(d.spawn_ms, ms)
+        if alive_foes(d) >= rush_most(d) || d.spawn_ms > 0u32 { return }
+        spawn(mut d, floor, true)
+        d.spawn_ms = RUSH_SPAWN_MS
+        return
+    }
     d.spawn_ms = less(d.spawn_ms, ms)
     let pace = pace_of(floor)
     let needed = scaled_kills_needed(d, floor)
@@ -1309,7 +1444,7 @@ fn hurt(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, damage: u32, fr
         f.hp = 0u32
         set_state(mut f, FOE_DYING)
         // monsters and the hero fit in the same places, so the hero can always stand here
-        drop_stone(mut d, Stone { kind: f.kind, at: f.at })
+        drop_stone(mut d, Stone { kind: f.kind, at: f.at, is_rush: d.rush_state == RUSH_ACTIVE })
         if roll(mut d, CRYSTAL_ODDS) == 0u64 {
             drop_stone(mut d, Stone { at: Walker { x: f.at.x + CRYSTAL_ASIDE, y: f.at.y }, is_crystal: true })
         }
@@ -1563,7 +1698,15 @@ fn pick_up_stones(mut d: Dungeon, who: u64, floor: u32) -> Found {
             found.crystals += 1u32
             found.value += SHOP[CRYSTAL].amount
         } else {
-            found.value += monster_of(floor, stone.kind).stone_value
+            let worth = monster_of(floor, stone.kind).stone_value
+            if stone.is_rush && d.rush_state == RUSH_DONE {
+                found.value += worth * 2u32
+            } else if stone.is_rush && d.rush_state == RUSH_ACTIVE {
+                found.value += worth
+                d.rush_bonus_value += worth
+            } else {
+                found.value += worth
+            }
         }
     }
     if found.count > 0u32 { d.stones.retain(|g: Stone| -> bool { distance(g.at, hero) >= PICKUP_REACH }) }
@@ -2132,4 +2275,91 @@ test "monsters ignore a helper without a role" {
         hurt_hero += hits[0]
     }
     assert hurt_hero > 0u32
+}
+
+test "monster rush triggers 1 in 8, never on floors 1, 5, 6 or 10, and never twice on a trip" {
+    let hits = 0u32
+    let total = 800u32
+    for seed in 1u64..=total.to_u64() {
+        let d = Dungeon { luck: seed * 1337u64 }
+        // excluded floors never get a rush
+        for bad in [1u32, 5u32, 6u32, 10u32] {
+            plan_rush(mut d, bad)
+            assert !d.is_rush_floor
+        }
+        plan_rush(mut d, 2u32)
+        if d.is_rush_floor { hits += 1u32 }
+        // after a rush happened, no later floor in the same trip can get one
+        d.had_rush = true
+        for f in 2u32..=9u32 {
+            plan_rush(mut d, f)
+            assert !d.is_rush_floor
+        }
+    }
+    // expect ~100/800 (12.5%); wide band so hash changes don't flake
+    assert hits >= 70u32 && hits <= 130u32
+}
+
+test "monster rush warns, spawns 70 percent HP without advancing wave, ends with crystal and double stones" {
+    let d = Dungeon { luck: 100u64, is_rush_floor: true, wave_spawned: 3u32, spawned: 3u32, killed: 3u32 }
+    // floor 2 needs 6 kills -> half is 3
+    assert rush_step(mut d, 2u32, 50u32) == RUSH_EVENT_WARN
+    assert d.rush_state == RUSH_WARN && d.had_rush && rush_shown(d) == 1.0
+    // no spawning during the 2 s warning
+    for _ in 0u32..39u32 {
+        assert rush_step(mut d, 2u32, 50u32) == RUSH_EVENT_NONE
+        spawn_some(mut d, 2u32, 50u32)
+    }
+    assert d.foes.len() == 0u64 && d.rush_state == RUSH_WARN
+    // 2 s finishes -> active rush begins
+    assert rush_step(mut d, 2u32, 50u32) == RUSH_EVENT_NONE
+    assert d.rush_state == RUSH_ACTIVE && rush_shown(d) == 2.0
+    spawn_some(mut d, 2u32, 50u32)
+    assert d.foes.len() == 1u64
+    let f = d.foes[0]
+    let expected_hp = part_of(scaled_max_hp(d, 2u32, f.kind), RUSH_HP_PCT)
+    assert f.is_rush && f.hp == expected_hp && d.wave_spawned == 3u32
+    // rush stone picked up during active rush banks bonus until survived
+    let worth = monster_of(2u32, f.kind).stone_value
+    d.stones.push(Stone { kind: f.kind, at: d.fighters[0].hero, is_rush: true })
+    let found = pick_up_stones(mut d, 0u64, 2u32)
+    assert found.count == 1u32 && found.value == worth && d.rush_bonus_value == worth
+    // another rush stone stays on floor until after survival
+    d.stones.push(Stone { kind: f.kind, at: d.fighters[0].hero, is_rush: true })
+    // finish remaining 20 s: kills clear the floor, wave_spawned must not leave a fresh wave waiting
+    d.killed = kills_needed(2u32)
+    for _ in 0u32..399u32 {
+        assert rush_step(mut d, 2u32, 50u32) == RUSH_EVENT_NONE
+    }
+    assert rush_step(mut d, 2u32, 50u32) == RUSH_EVENT_SURVIVED
+    assert d.rush_state == RUSH_DONE && rush_shown(d) == 0.0
+    assert d.wave_spawned >= kills_needed(2u32) && d.respawn_ms == pace_of(2u32).wave_ms
+    // the crystal lies beside him, and the rush stone he did not pick up yet pays double
+    assert d.stones.len() == 2u64 && distance(d.stones[1].at, d.fighters[0].hero) > PICKUP_REACH
+    d.stones[1].at = d.fighters[0].hero
+    let after = pick_up_stones(mut d, 0u64, 2u32)
+    assert after.crystals == 1u32 && after.value == worth * 2u32 + SHOP[CRYSTAL].amount
+    // surviving again never fires
+    assert rush_step(mut d, 2u32, 50u32) == RUSH_EVENT_NONE
+}
+
+test "no monster spawns in or close to the south entrance on any floor" {
+    for floor in 1u32..=DEEP_CAVES_FLOORS {
+        if floor == DEEP_CAVES_SAFE { continue }
+        let room = dungeon_room(floor)
+        for seed in 1u64..=30u64 {
+            let d = Dungeon { luck: seed * 4999u64 + floor.to_u64() * 31u64, fighters: [Fighter { hero: Walker { x: EXIT_X, y: EXIT_Y, facing: FACE_UP } }] }
+            // normal wave spawn + rush spawn
+            spawn(mut d, floor, false)
+            if !is_boss_floor(floor) { spawn(mut d, floor, true) }
+            assert d.foes.len() >= 1u64
+            for f in d.foes {
+                assert feet_fit(room, f.at.x, f.at.y)
+                assert is_clear_of_entrance(f.at)
+            }
+        }
+    }
+    // every fixed wall crack and boss spawn is also clear of the south entrance
+    for i in 0u64..CAVE_SPAWN_COUNT { assert is_clear_of_entrance(CAVE_SPAWNS[i]) }
+    assert is_clear_of_entrance(BOSS_SPAWN)
 }
