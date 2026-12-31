@@ -1,9 +1,10 @@
 // the question at the dungeon gate, and the buttons of the window
 import { DOOR_AWAY, DOOR_REACH, MAX_PARTY_FIGHTERS } from '../../../../site/src/shared/blood_numbers.ts'
 import { CODE_LENGTH, CODE_SIGNS } from '../../../../site/src/shared/party_protocol.ts'
-import { ask_rooms, disconnect, enter, forget_room, toggle_ready } from './connection.ts'
+import { ask_rooms, disconnect, enter, forget_room } from './connection.ts'
 import { send } from './messages.ts'
 import { render_offers } from './room.ts'
+import { toggle_ready } from './room_bar.ts'
 import { net, party } from './state.ts'
 import { code_input, dialog, find, heroes_el, message_el, offer_list_el, show_friends, show_login, show_view, status_el } from './window.ts'
 
@@ -53,7 +54,6 @@ const ACTIONS: Record<string, (() => void) | undefined> = {
     render_offers(true)
     find('[data-do="open_hire"]')?.focus()
   },
-  ready: undefined,
   reload: () => location.reload(),
   close: () => dialog.close(),
 }
@@ -144,6 +144,7 @@ function catch_gate_button(e: PointerEvent) {
   if (e.target !== button && !is_hit) return
   e.stopImmediatePropagation()
   if (e.type !== 'click') return
+  if (party.room) return void toggle_ready()
   is_by_button = true
   show_view('gate')
 }

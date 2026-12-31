@@ -2,19 +2,18 @@
 // the server decides everything (site/src/rooms), this only sends keys and shows the answer
 import { DOOR_AWAY, IS_GUILD_ROOM } from '../../../../site/src/shared/blood_numbers.ts'
 import type { Point } from '../types.ts'
-import { enter, toggle_ready, try_reconnect, try_rejoin_on_reload } from './connection.ts'
+import { enter, try_reconnect, try_rejoin_on_reload } from './connection.ts'
 import { update_playing_bar } from './banners.ts'
 import { CODE, IS_GATE, gate, has_rooms } from './gate.ts'
 import { read_rejoin_code } from './rejoin_code.ts'
+import { toggle_ready } from './room_bar.ts'
 import { type PartyOptions, net, party, trip } from './state.ts'
-import { get_town_friends, is_seat_in_guild, send_my_town_pos } from './town.ts'
+import { get_town_friends, is_seat_in_guild, send_my_town_pos, stop_before_gate } from './town.ts'
 import { get_friend_names, get_party_overlays, tick_party } from './trip.ts'
 import { NO_CODE, code_input, dialog, is_busy_with, set_room_in_address, show_busy, show_friends } from './window.ts'
 
 // the "X With friends" / "X Ready" hint shows this close to the gate
 const GATE_HINT = 140
-// while in a room in town, stop just before Blood's DOOR_REACH (44 px) so walking north never enters alone
-const GATE_STOP_PX = 76
 // walking this far from the gate takes Ready back
 const GATE_READY_LEAVE_PX = 160
 
@@ -126,10 +125,7 @@ export function create_party(options: PartyOptions) {
       if (party.room) {
         // in a room: show Ready prompt near the gate, and never walk into the gate alone
         gate.is_asking = dist < GATE_HINT
-        if (dy < 0 && Math.abs(x) < GATE_STOP_PX && gate.hero_y <= gate.y + GATE_STOP_PX) {
-          return [dx, 0]
-        }
-        return [dx, dy]
+        return stop_before_gate(dx, dy, x, y)
       }
       const to_gate = (part: number) => Math.abs(part) < 4 ? 0 : Math.sign(part)
       // "Alone" from the touch button: he goes the last steps by himself

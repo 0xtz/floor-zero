@@ -4,12 +4,12 @@ import {
   MSG_TOWN_POS, PARTY_VERSION, type ServerMessage,
 } from '../../../../site/src/shared/party_protocol.ts'
 import {
-  down_banner, party_toast, playing_bar, playing_copy_btn, playing_helpers_btn, playing_leave_btn, playing_watch_btn,
+  down_banner, party_toast, playing_bar, playing_leave_btn,
   reset_playing_bar_cache, show_party_toast, stop_reconnect, update_lost_banner, update_party_banners, update_playing_bar, watch_banner,
 } from './banners.ts'
 import { CLOSED, REFUSALS, send } from './messages.ts'
 import { save_rejoin_code } from './rejoin_code.ts'
-import { open_helpers_dialog, set_town_reload_handler, show_room } from './room.ts'
+import { set_town_reload_handler, show_room } from './room.ts'
 import { net, party, trip } from './state.ts'
 import { clear_town_friends, is_seat_in_guild, receive_town_pos } from './town.ts'
 import { receive_binary } from './trip.ts'
@@ -26,80 +26,7 @@ const NO_RETRY_CODES = new Set<number>([CLOSE_STOPPING, CLOSE_BAD_MESSAGE, CLOSE
 
 const wait_ms = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms) })
 
-async function copy_room_link() {
-  if (!party.room) return
-  const link = `${location.origin}/game/index.html?room=${party.room.code}`
-  try {
-    await navigator.clipboard.writeText(link)
-    show_party_toast('Link copied. Send it to a friend.')
-  } catch {
-    show_party_toast(link)
-  }
-}
-
-export async function toggle_ready(want?: boolean) {
-  if (!party.room || party.is_playing || party.room.is_playing) return
-  const me = party.room.seats.find(({ seat }) => seat === party.room!.me)
-  if (!me) return
-  const next = want ?? !me.is_ready
-  if (next === me.is_ready) return
-  if (!next) {
-    send({ t: 'ready', on: false })
-    return
-  }
-  if (party.is_saving_ready) return
-  party.is_saving_ready = true
-  try {
-    // flush any town shopping to the account before telling the server we are ready
-    net.save()
-    const is_saved = await net.account.sendLastSave()
-    if (!is_saved) {
-      show_party_toast('Could not save your hero. Try again.')
-      return
-    }
-    if (!party.room || party.is_playing || party.room.is_playing) return
-    send({ t: 'ready', on: true })
-  } finally {
-    party.is_saving_ready = false
-  }
-}
-
-function toggle_watch() {
-  if (!party.room || !party.room.is_playing) return
-  if (party.is_watching) {
-    party.is_watching = false
-    party.is_playing = false
-    party.can_watch = true
-    update_playing_bar(is_seat_in_guild)
-    update_party_banners()
-    return
-  }
-  if (!party.can_watch) return
-  party.is_watching = true
-  party.is_playing = true
-  trip.is_still = true
-  update_playing_bar(is_seat_in_guild)
-  update_party_banners()
-}
-
-async function open_helpers() {
-  if (!party.room || party.is_playing || party.room.is_playing || party.is_reloading) return
-  if (!net.is_reconnecting_town) {
-    net.save()
-    const is_saved = await net.account.sendLastSave()
-    if (!is_saved) {
-      show_party_toast('Could not save your hero. Try again.')
-      return
-    }
-    send({ t: 'refresh' })
-  }
-  open_helpers_dialog()
-}
-
 set_town_reload_handler(() => { void come_home('', true) })
-playing_copy_btn.addEventListener('click', () => { void copy_room_link() })
-playing_helpers_btn.addEventListener('click', () => { void open_helpers() })
-playing_watch_btn.addEventListener('click', () => { toggle_watch() })
 playing_leave_btn.addEventListener('click', () => { leave_party() })
 
 function start_reconnect(code: string, is_town = false) {
@@ -313,9 +240,9 @@ export function forget_room() {
 
 function leave_party() {
   net.is_leaving = true
-  const was_playing = party.is_playing || net.is_reconnecting
-  const had_room = party.room !== null
-  if (was_playing || had_room) send({ t: 'leave' })
+  // in town nothing has to be loaded again: what he bought there may not be saved yet
+  const was_playing = party.is_playing || (net.is_reconnecting && !net.is_reconnecting_town)
+  if (was_playing || party.room) send({ t: 'leave' })
   disconnect()
   forget_room()
   net.is_leaving = false
@@ -323,7 +250,7 @@ function leave_party() {
 }
 
 // the server saves him first, then he is loaded here. keeps the room open when `stay_in_room` is true
-async function come_home(text = '', stay_in_room = false) {
+export async function come_home(text = '', stay_in_room = false) {
   const mine = ++net.attempt
   party.is_reloading = true
   // no button: nothing moves in town before he is here, and who still hits with Space would press it
@@ -362,7 +289,7 @@ function handle_close(code: number) {
       show_view('other_tab')
       return
     }
-    const was_playing = party.is_playing || net.is_reconnecting
+    const was_playing = party.is_playing || (net.is_reconnecting && !net.is_reconnecting_town)
     forget_room()
     if (was_playing) return void come_home(CLOSED[code])
     show_friends(CLOSED[code])
@@ -384,7 +311,9 @@ function handle_close(code: number) {
     return
   }
   if (!party.is_playing && !party.is_watching && !party.is_reloading) {
-    // quiet reconnect in town: keep walking without opening a modal or pausing saves
+    // quiet reconnect in town: keep walking without opening a modal or pausing saves.
+    // the server only lets him watch on the connection he died with
+    party.can_watch = false
     start_reconnect(party.room.code, true)
     return
   }
@@ -416,9 +345,8 @@ function receive(data: string | ArrayBuffer) {
       if (guild_changed) update_playing_bar(is_seat_in_guild)
       return
     }
-    if (party.is_playing || party.is_watching || party.can_watch) {
-      receive_binary(bytes)
-    }
+    // who died gets the trip too, so he can watch. in town it must not touch his own game
+    if (party.is_playing) receive_binary(bytes)
     return
   }
   const message = JSON.parse(data) as ServerMessage
@@ -474,7 +402,6 @@ function receive(data: string | ArrayBuffer) {
     }
     // stay in the same room back in town after the trip
     const still_in_room = party.room !== null
-    const was_watching = party.is_watching
     if (message.watching) {
       party.can_watch = true
       party.is_playing = false
@@ -483,19 +410,15 @@ function receive(data: string | ArrayBuffer) {
       void come_home('You died. Watch your friends from the bar, or wait here in town.', true)
       return
     }
-    if (was_watching) {
-      // the trip ended while watching: return smoothly to town in the same room
-      party.is_watching = false
-      party.is_playing = false
-      party.can_watch = false
+    party.can_watch = false
+    if (still_in_room && !party.is_playing) {
+      // he died before and is in town already. loading him again could lose what he just bought
       update_playing_bar(is_seat_in_guild)
-      update_party_banners()
       return
     }
     if (still_in_room) {
       party.is_playing = false
       party.is_watching = false
-      party.can_watch = party.room?.is_playing === true
       trip.last_tick_state = null
       trip.has_pos = false
       trip.state_history = []

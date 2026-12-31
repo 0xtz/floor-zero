@@ -174,6 +174,7 @@ One package, one `namespace preview`: a folder only says where to look. Each fil
 - [connection.ts](../game/web/src/party/connection.ts) — Coming in, staying connected, coming back after a cut, and leaving.
 - [create_party.ts](../game/web/src/party/create_party.ts) — Playing with friends: what window.ts gets of it.
 - [gate.ts](../game/web/src/party/gate.ts) — The question at the dungeon gate, and the buttons of the window.
+- [room_bar.ts](../game/web/src/party/room_bar.ts) — The buttons of the room bar: copy the link, Helpers, Watch; and Ready at the gate.
 - [messages.ts](../game/web/src/party/messages.ts) — The texts for what the party server says, and sending. the messages themselves are in site/src/shared/party_protocol.ts.
 - [rejoin_code.ts](../game/web/src/party/rejoin_code.ts) — The room this tab goes back to after a reload.
 - [room.ts](../game/web/src/party/room.ts) — The room: joining in town, returning from trips, and helper cards.
@@ -219,6 +220,8 @@ It is in `site/src` because the party server on Railway only gets that folder.
 - [party_game.ts](../site/src/rooms/party_game.ts) — Runs one real party dungeon on the server with the same surface.wasm as playing alone.
 - [party_offers.ts](../site/src/rooms/party_offers.ts) — Who the Guild offers a player in the room.
 - [party_player.ts](../site/src/rooms/party_player.ts) — One player of a party that runs: what the lobby gives, and what the trip remembers about him.
+- [refresh_hero.ts](../site/src/rooms/refresh_hero.ts) — Reads the hero and his helper offers again after he bought something in town.
+- [town_places.ts](../site/src/rooms/town_places.ts) — Passes on where friends stand in town, and stops who sends too much.
 - [party_room.ts](../site/src/rooms/party_room.ts) — One room with its players and helpers: who is ready, who is hired, and what everybody sees.
 - [party_saves.ts](../site/src/rooms/party_saves.ts) — Saves the heroes of a party to the database, one write at a time for each, and tries again when it fails.
 - [party_wire.ts](../site/src/rooms/party_wire.ts) — The bytes of a party trip on the server: what the keys say, and packing the state.

@@ -41,6 +41,7 @@ export interface Member {
   // newest town position kept when dropping excess packets above the soft rate limit
   pending_town_pos?: Uint8Array | null
   is_in_guild?: boolean
+  refreshing?: Promise<void> | null
   pos_window_ms?: number
   pos_count?: number
 }

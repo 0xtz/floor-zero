@@ -1,7 +1,7 @@
 // the room: who is here, which hero I take, and hiring a helper
 import { MAX_PARTY_FIGHTERS } from '../../../../site/src/shared/blood_numbers.ts'
 import { type RoomHelper, type RoomMessage, type Seat } from '../../../../site/src/shared/party_protocol.ts'
-import { party_toast, playing_bar, reset_playing_bar_cache, stop_reconnect, update_playing_bar } from './banners.ts'
+import { party_toast, playing_bar, stop_reconnect, update_playing_bar } from './banners.ts'
 import { save_rejoin_code } from './rejoin_code.ts'
 import { net, party } from './state.ts'
 import { is_seat_in_guild, remove_missing_town_seats, reset_town_sender } from './town.ts'
@@ -34,9 +34,13 @@ export function show_room(next: RoomMessage) {
     return
   }
 
-  // reloaded while in a town room: try_rejoin_on_reload froze saves at frame 1, so reload cleanly via on_end
-  if (net.needs_reload_on_town && !next.is_playing) {
+  const is_in_trip = next.is_playing && (party.is_watching || next.seats.some(({ seat, is_in_trip }) => seat === next.me && is_in_trip === true))
+  // the page was opened again, or his trip ended while he was away: his saves are off until he is loaded again
+  if (!is_in_trip && (net.needs_reload_on_town || was_playing)) {
     net.needs_reload_on_town = false
+    party.is_playing = false
+    party.is_watching = false
+    party.can_watch = false
     stop_reconnect()
     update_playing_bar(is_seat_in_guild)
     on_town_reload()
@@ -50,14 +54,11 @@ export function show_room(next: RoomMessage) {
 
   if (party.room.is_playing) {
     net.needs_reload_on_town = false
-    const me_seat = party.room.seats.find(({ seat }) => seat === party.room!.me)
-    const should_play = party.is_playing || me_seat?.is_in_trip === true
-    if (should_play) {
+    if (is_in_trip) {
       update_playing_bar(is_seat_in_guild)
       return start_playing()
     }
     // I returned to town early while friends are still fighting
-    party.can_watch = true
     document.body.append(party_toast)
     playing_bar.hidden = false
     update_playing_bar(is_seat_in_guild)
@@ -69,7 +70,7 @@ export function show_room(next: RoomMessage) {
   party.is_playing = false
   party.can_watch = false
   party.is_watching = false
-  if (is_new_room || was_playing) reset_town_sender()
+  if (is_new_room) reset_town_sender()
   const sorted = [...party.room.seats].sort((a, b) => a.seat - b.seat)
   party.names = sorted.map(({ name }) => name)
   party.seat_heroes = sorted.map(({ hero }) => hero)
@@ -89,10 +90,6 @@ export function open_helpers_dialog() {
   party.is_picking_helper = false
   show_room_dialog()
   show_view('room')
-}
-
-export function clear_room_bar() {
-  reset_playing_bar_cache()
 }
 
 export function show_room_dialog() {

@@ -4,26 +4,21 @@ import { AVATAR_OPTIONS, VALID_AVATAR_IDS } from '../shared/avatars'
 import { MAX_PARTY_FIGHTERS } from '../shared/blood_numbers'
 import {
   CLOSE_BAD_MESSAGE, CLOSE_BROKEN, CLOSE_IDLE, CLOSE_OTHER_TAB, CLOSE_STOPPING, MSG_TOWN_POS, PARTY_VERSION,
-  encode_town_pos,
 } from '../shared/party_protocol'
 import {
   EMPTY_ROOM_MS, IDLE_ROOM_MS, MAX_NAME_SIGNS, MAX_ROOMS, MAX_SOCKETS, close, parse_message, random_code, send,
 } from './lobby_messages'
 import type { PartyGame } from './party_game'
-import { type PlayerOffers, read_party_offers } from './party_offers'
 import {
   type Account, type Member, type PartyHero, type PartyRoom, add_helper, check_ready, is_only_room_of, new_room,
   refresh_helpers, show_room,
 } from './party_room'
-import { decode_town_pos } from './party_wire'
 import { MAX_CLIENT_MSG_BYTES, type RoomSocket } from './room'
+import { load_offers, refresh_member } from './refresh_hero'
 import { start_party } from './start_party'
+import { flush_town_pos, relay_town_pos } from './town_places'
 import { WrongCodes } from './wrong_codes'
 
-// town pictures are sent at most 10 times a second; drop excess softly and keep the newest, close only on spam
-const TOWN_POS_DROP_PER_SEC = 15
-const TOWN_POS_CLOSE_PER_SEC = 100
-const TOWN_POS_WINDOW_MS = 1000
 // save word 52 bits 0..2 mark helpers hired in the Guild (game/hero/save.blood)
 const HELPER_BITS_WORD = 52
 const GUILD_HELPER_NOTICE = 'Your helper from the Guild stays home, you get the gold back. For the party use Helpers.'
@@ -119,7 +114,12 @@ export class Lobby {
         }
         // picture only: ignore cleanly if this player is currently fighting in the dungeon
         if (room.game?.is_player_active(member.account.id)) return
-        this.relay_town_pos(socket, room, member, raw)
+        const problem = relay_town_pos(room, member, raw, this.now())
+        if (problem === 'bad') this.close_bad(socket)
+        if (problem === 'spam') {
+          this.disconnect(socket)
+          close(socket, 1008, 'Too many messages')
+        }
         return
       }
       // the held keys, checked by the party game. one may still be on its way when the trip is over
@@ -161,7 +161,7 @@ export class Lobby {
     if (!room || !member || room.game) return
     if (message.t === 'hero') {
       member.hero.avatar_id = message.id
-      member.offers = this.load_offers(member.hero)
+      member.offers = load_offers(this.module, member.hero)
       refresh_helpers(room, member)
     } else if (message.t === 'refresh') {
       await this.refresh_member(room, member)
@@ -311,7 +311,7 @@ export class Lobby {
       seat,
       hero: clean_hero,
       is_ready: false,
-      offers: this.load_offers(clean_hero),
+      offers: load_offers(this.module, clean_hero),
     }
     // a real friend always gets a place: the helper hired last makes room (no gold was taken yet)
     let bumped: PartyRoom['helpers'][number] | null = null
@@ -338,78 +338,13 @@ export class Lobby {
     }
   }
 
-  private async refresh_member(room: PartyRoom, member: Member): Promise<void> {
-    try {
-      const fresh = await member.account.load_hero()
-      if (!fresh || room.members.get(member.seat) !== member) return
-      // keep the hero picture chosen for this room
-      const chosen_avatar = member.hero.avatar_id
-      member.hero = {
-        ...fresh,
-        name: [...fresh.name].slice(0, MAX_NAME_SIGNS).join(''),
-        avatar_id: VALID_AVATAR_IDS.has(chosen_avatar) ? chosen_avatar : fresh.avatar_id,
-      }
-      member.offers = this.load_offers(member.hero)
-      refresh_helpers(room, member)
-    } catch (error) {
-      console.error('lobby:refresh_member', error)
-    }
+  private refresh_member(room: PartyRoom, member: Member): Promise<void> {
+    return refresh_member(this.module, room, member)
   }
 
   private async refresh_room(room: PartyRoom): Promise<void> {
     await Promise.all([...room.members.values()].map((member) => this.refresh_member(room, member)))
     if (!room.game && this.rooms.get(room.code) === room) show_room(room)
-  }
-
-  private broadcast_town_pos(room: PartyRoom, member: Member, stamped: Uint8Array, is_in_guild: boolean, now: number): void {
-    const guild_changed = Boolean(member.is_in_guild) !== is_in_guild
-    member.town_pos = stamped
-    member.is_in_guild = is_in_guild
-    room.last_active_ms = now
-    for (const other of room.members.values()) {
-      if (other === member || room.game?.is_player_active(other.account.id)) continue
-      try { other.socket.send(stamped) } catch { /* closed */ }
-    }
-    if (guild_changed) show_room(room)
-  }
-
-  private relay_town_pos(socket: RoomSocket, room: PartyRoom, member: Member, raw: Uint8Array): void {
-    const now = this.now()
-    const window_ms = member.pos_window_ms ?? now
-    if (now - window_ms >= TOWN_POS_WINDOW_MS) {
-      member.pos_window_ms = now
-      member.pos_count = 0
-    } else {
-      member.pos_window_ms = window_ms
-    }
-    member.pos_count = (member.pos_count ?? 0) + 1
-    if (member.pos_count > TOWN_POS_CLOSE_PER_SEC) {
-      this.disconnect(socket)
-      close(socket, 1008, 'Too many messages')
-      return
-    }
-    const decoded = decode_town_pos(raw)
-    if (!decoded) {
-      this.close_bad(socket)
-      return
-    }
-    const stamped = encode_town_pos(member.seat, decoded.x, decoded.y, decoded.facing, decoded.is_walking, decoded.is_in_guild)
-    if (member.pos_count > TOWN_POS_DROP_PER_SEC) {
-      // soft limit: drop excess without closing, keeping the newest place so stopping always arrives
-      member.pending_town_pos = stamped
-      return
-    }
-    member.pending_town_pos = null
-    this.broadcast_town_pos(room, member, stamped, decoded.is_in_guild, now)
-  }
-
-  private load_offers(hero: PartyHero): PlayerOffers | null {
-    try {
-      return read_party_offers(this.module, hero.save_words ?? null, hero.avatar_id)
-    } catch (error) {
-      console.error('lobby:offers', error)
-      return null
-    }
   }
 
   private close_bad(socket: RoomSocket): void {
@@ -496,17 +431,7 @@ export class Lobby {
             show_room(room)
           }
         }
-        // flush any newest town position held back by the soft rate limit once its window rolls over
-        for (const member of room.members.values()) {
-          if (!member.pending_town_pos) continue
-          if (now - (member.pos_window_ms ?? 0) < TOWN_POS_WINDOW_MS) continue
-          const pending = member.pending_town_pos
-          member.pending_town_pos = null
-          member.pos_window_ms = now
-          member.pos_count = 1
-          const decoded = decode_town_pos(encode_town_pos(0, new DataView(pending.buffer, pending.byteOffset).getUint16(2, true), new DataView(pending.buffer, pending.byteOffset).getUint16(4, true), pending[6]! & 3, (pending[6]! & 4) !== 0, (pending[6]! & 8) !== 0))
-          if (decoded) this.broadcast_town_pos(room, member, pending, decoded.is_in_guild, now)
-        }
+        flush_town_pos(room, now)
         room.game?.advance(now)
       } catch (error) {
         console.error('lobby:advance', error)

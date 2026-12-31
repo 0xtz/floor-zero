@@ -14,6 +14,8 @@ const LOOK_IDS = AVATAR_OPTIONS.map(({ id }) => id)
 const INTERP_DELAY_MS = 120
 const HISTORY_LIMIT = 20
 const REMOTE_SNAP_PX = 300
+// in a room nobody comes nearer to the gate than this. inside DOOR_REACH (44 px) Blood lets him in alone
+const GATE_STOP_PX = 76
 
 interface TownSample {
   t: number
@@ -169,4 +171,10 @@ export function get_town_friends(now = performance.now()): DrawnTownFriend[] {
     out.push({ name: seat.name, numbers })
   }
   return out
+}
+
+// x and y point from the hero to the gate. near it only steps away from it are left, from every side
+export function stop_before_gate(dx: number, dy: number, x: number, y: number): [number, number] {
+  if (Math.hypot(x, y) > GATE_STOP_PX) return [dx, dy]
+  return [dx * x > 0 ? 0 : dx, dy * y > 0 ? 0 : dy]
 }

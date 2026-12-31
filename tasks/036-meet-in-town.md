@@ -97,3 +97,13 @@ Friends who make or join a room stand together in the town first, see each other
 - `bun run --cwd site test:game`: passed
 - `docker build -f Dockerfile.rooms .`: succeeded
 - Headless Chrome E2E (`e2e_review.mjs` on `127.0.0.1:8126`, throwaway Postgres `fz036-pg` on `127.0.0.1:55436`, removed): passed all 8 checks, screenshots in `/tmp/fz036/review-*.png`.
+
+Found in the last check, and fixed:
+
+- Walking into the gate from the side still started a dungeon alone while in a room. `stop_before_gate` now holds him from every side (test in `town.test.ts`).
+- After dying, the trip was still written into his own game in town, with saving on. The trip is now only shown while he plays or watches, saves are off while watching, and he is loaded again when he goes back to town.
+- Opening the page again, or coming back after a cut, while the friends' trip runs or is over, loads him again. Before, he could stay frozen.
+- Watch is only offered to who died. The server sends nothing to who walked home early.
+- A trip that ends while he shops in town does not load him again, so nothing he just bought is lost.
+- `lobby.ts` and `connection.ts` were over 500 lines: split into `town_places.ts`, `refresh_hero.ts` and `room_bar.ts`.
+- Browser test, 2 players: a real 3 s cut in town, buying and starting at once (gold exact in the database), dying, watching, back to town, and a second trip in the same room.
