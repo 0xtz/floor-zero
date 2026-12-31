@@ -96,6 +96,11 @@ special items, X and C keys).
   - Depends on: `017`
   - Update: Built and merged. The user tests it later: two windows, only on this computer. It also fixed the Docker image, which did not start since 017
   - Validation: 47 server tests, and by the parent in the final Docker image: two accounts in two Chrome profiles, 24 checks. Real phone, Safari, Firefox and two houses are open
+- [~] `019-party-in-blood` - 2 to 4 heroes in one dungeon, played by bots
+  - Owner: `Claude Opus 5.6, medium`
+  - Depends on: `011`
+  - Update: Built and merged, not online yet. Nothing to see before 020. Until 021 whoever reaches open stairs takes everybody down
+  - Validation: Playing alone equal in 800,000 steps, 159 Blood tests, 4 bots clear floors 1 to 5, checked again by the parent. One step with 4 players 0.005 ms, measured by the worker
 - [x] `009-go-online` - The game has a real address, on Vercel, for one player
   - Owner: `parent`
   - Depends on: `007`, `008`
