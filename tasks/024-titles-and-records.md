@@ -32,10 +32,13 @@ Titles as bits, the chosen title, and 10 best times in tenths of a second, 0 = n
   a time for a floor that was never cleared, or under 5 seconds
 
 ## Done when
-- Test: each title comes for its deed, once, and not for almost
-- Test: pause, sheet and settings do not count, and a party or helpers give no record
-- Test: older saves load without titles and times
-- I see: beat a floor faster, and the hero sheet shows the new best time
+- [x] Test: each title comes for its deed, once, and not for almost
+- [x] Test: pause, sheet and settings do not count, and a party or helpers give no record
+- [x] Test: older saves load without titles and times
+- [ ] I see: beat a floor faster, and the hero sheet shows the new best time
+
+## Status (2026-12-31)
+Implemented (save 53 -> 65 words, fixed 6-title list, solo game-step timers, Hero Sheet Titles + Best times, Status Update `"New!"`, server validation, missing-column fallback, Guild board title + `Best F10`). Ready for user confirmation.
 
 ## Plan (2026-12-31)
 1. **Content & save format (`game/content.blood`, `game/floor_zero_ui.blood`, `game/party.blood`):**

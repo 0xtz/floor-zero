@@ -14,7 +14,7 @@ export const PARTY_CLIENT_MSG_BYTES = 12
 export const MAX_PARTY_CLIENT_BYTES = 16
 export const PARTY_STATE_HEADER_BYTES = 16
 
-export const PARTY_SAVE_WORDS = 53
+export const PARTY_SAVE_WORDS = 65
 export const PARTY_HEADER = 62
 export const PARTY_PLACES_AT = 39
 export const PARTY_FALL_AT = 50

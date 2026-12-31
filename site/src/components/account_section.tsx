@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { auth_client } from '../lib/auth-client'
 import { get_avatar_option } from '../lib/avatars'
+import { format_tenths } from '../lib/titles'
 
 interface BoardEntry {
   hero_name: string
@@ -10,6 +11,8 @@ interface BoardEntry {
   deepest_floor: number
   gold: number
   skills: string[]
+  title?: string | null
+  best_floor10_tenths?: number | null
 }
 
 interface HeroStats {
@@ -28,7 +31,7 @@ interface StatsResponse {
   board: BoardEntry[]
 }
 
-const BOARD_COLUMNS = ['Hero', 'Level', 'Floors Cleared', 'Gold', 'Skills'] as const
+const BOARD_COLUMNS = ['Hero', 'Level', 'Floors Cleared', 'Best F10', 'Gold', 'Skills'] as const
 
 export function AccountSection() {
   const { data: session } = auth_client.useSession()
@@ -201,11 +204,17 @@ export function AccountSection() {
                                   {avatar.glyph}
                                 </span>
                               )}
-                              <span>{entry.hero_name}</span>
+                              <span className="board_hero_name_wrap">
+                                <span>{entry.hero_name}</span>
+                                {entry.title ? (
+                                  <span className="board_hero_title">{entry.title}</span>
+                                ) : null}
+                              </span>
                             </span>
                           </td>
                           <td>{entry.level}</td>
                           <td>{entry.deepest_floor}</td>
+                          <td>{format_tenths(entry.best_floor10_tenths)}</td>
                           <td>{entry.gold}</td>
                           <td>{entry.skills.length > 0 ? entry.skills.join(', ') : '—'}</td>
                         </tr>

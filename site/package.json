@@ -6,7 +6,7 @@
     "dev": "vite dev --port 8080",
     "build": "vite build",
     "start": "bun server.ts",
-    "test": "bun test server.test.ts party.test.ts src/rooms/room.test.ts src/rooms/lobby.test.ts src/rooms/party_game.test.ts",
+    "test": "bun test server.test.ts party.test.ts src/lib/save-hero.test.ts src/rooms/room.test.ts src/rooms/lobby.test.ts src/rooms/party_game.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -1797,6 +1797,18 @@ body {
   gap: var(--space_xs);
 }
 
+.board_hero_name_wrap {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.board_hero_title {
+  color: var(--color_gold);
+  font-size: 0.8em;
+  white-space: nowrap;
+}
+
 .board_avatar_crest {
   display: inline-grid;
   place-items: center;

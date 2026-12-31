@@ -483,6 +483,39 @@ const SHOP: [Item; 21] = [
     Item { name: "Fang Blade", kind: SWORDS, price: 850u32, amount: 14u32, most: 1u32 },
 ]
 
+// titles earned for special deeds. only a name, no strength.
+// same order as TITLE_NAMES in site/src/lib/save-hero.ts, web/account.test.mjs checks it
+const TITLE_COUNT: u64 = 6u64
+const TITLE_SLIME_SWEEPER: u32 = 0u32
+const TITLE_UNTOUCHED: u32 = 1u32
+const TITLE_FAST_FEET: u32 = 2u32
+const TITLE_EMPTY_POCKETS: u32 = 3u32
+const TITLE_FANG_COLLECTOR: u32 = 4u32
+const TITLE_DEEP_WALKER: u32 = 5u32
+const ALL_TITLE_BITS: u32 = 63u32
+const SLIME_SWEEPER_AT: u32 = 100u32
+const FAST_FEET_MS: u32 = 360000u32
+const FANG_COLLECTOR_AT: u32 = 3u32
+const MIN_RECORD_TENTHS: u32 = 50u32
+
+const TITLES: [str; 6] = [
+    "Slime Sweeper",
+    "Untouched",
+    "Fast Feet",
+    "Empty Pockets",
+    "Fang Collector",
+    "Deep Walker",
+]
+
+const TITLE_HINTS: [str; 6] = [
+    "100 fights won",
+    "boss beaten without a hit",
+    "floors 1-5 under 6 min",
+    "floor 10 with no potion",
+    "3 fangs carried home",
+    "floor 10 cleared",
+]
+
 // towns
 
 fn first_town_background() -> str { "first_town" }

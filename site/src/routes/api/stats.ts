@@ -3,11 +3,13 @@ import { get_auth } from '../../lib/auth'
 import { VALID_AVATAR_IDS } from '../../lib/avatars'
 import { get_db_pool } from '../../lib/db'
 import {
+  ensure_title_cols,
   is_in_party,
   is_older_than_party,
   is_party_lock_fresh_db,
   parse_save_words,
   read_save_stats,
+  title_name_for,
   write_hero,
   type HeroStatsRow,
 } from '../../lib/save-hero'
@@ -21,6 +23,19 @@ export interface BoardEntry {
   deepest_floor: number
   gold: number
   skills: string[]
+  title: string | null
+  best_floor10_tenths: number | null
+}
+
+interface RawBoardRow {
+  hero_name: string
+  avatar_id: string
+  level: number
+  deepest_floor: number
+  gold: number
+  skills: string[]
+  chosen_title: number | null
+  best_floor10_tenths: number | null
 }
 
 const MAX_BODY_BYTES = 8 * 1024
@@ -48,18 +63,36 @@ export const Route = createFileRoute('/api/stats')({
           const pool = get_db_pool()
           const session = await get_auth().api.getSession({ headers: request.headers })
 
-          const board_result = await pool.query<BoardEntry>(
-            `SELECT hero_name, avatar_id, level, deepest_floor, gold, skills
+          const has_title_cols = await ensure_title_cols().catch(() => false)
+          const title_select = has_title_cols
+            ? 'chosen_title, best_floor10_tenths'
+            : 'NULL::integer AS chosen_title, NULL::integer AS best_floor10_tenths'
+
+          const board_result = await pool.query<RawBoardRow>(
+            `SELECT hero_name, avatar_id, level, deepest_floor, gold, skills, ${title_select}
              FROM hero_stats
              WHERE save_words IS NOT NULL
-             ORDER BY deepest_floor DESC, level DESC, updated_at ASC
+             ORDER BY deepest_floor DESC, level DESC, best_floor10_tenths ASC NULLS LAST, updated_at ASC
              LIMIT 10`,
           )
+
+          const board: BoardEntry[] = board_result.rows.map((row) => ({
+            hero_name: row.hero_name,
+            avatar_id: row.avatar_id,
+            level: row.level,
+            deepest_floor: row.deepest_floor,
+            gold: row.gold,
+            skills: row.skills,
+            title: title_name_for(row.chosen_title),
+            best_floor10_tenths: typeof row.best_floor10_tenths === 'number' && row.best_floor10_tenths > 0
+              ? row.best_floor10_tenths
+              : null,
+          }))
 
           let my_stats: HeroStatsRow | null = null
           if (session?.user?.id) {
             const mine_result = await pool.query<HeroStatsRow>(
-              `SELECT user_id, hero_name, avatar_id, level, deepest_floor, gold, xp, skills, save_words, updated_at::text
+              `SELECT user_id, hero_name, avatar_id, level, deepest_floor, gold, xp, skills, save_words, updated_at::text, ${title_select}
                FROM hero_stats
                WHERE user_id = $1`,
               [session.user.id],
@@ -78,7 +111,7 @@ export const Route = createFileRoute('/api/stats')({
             stats: my_stats,
             // the server has him: these stats are old in a moment
             in_party: locked_in_mem || locked_in_db,
-            board: board_result.rows,
+            board,
           })
         } catch (error) {
           console.error('/api/stats GET', error)
@@ -129,7 +162,7 @@ export const Route = createFileRoute('/api/stats')({
             return json_response({ error: 'Your hero went down with friends. Load him again.' }, 409)
           }
 
-          const { level, xp, gold, skills, deepest_floor } = read_save_stats(save_words)
+          const { level, xp, gold, skills, deepest_floor, chosen_title, best_floor10_tenths } = read_save_stats(save_words)
 
           const hero_name =
             (session.user.name?.trim() || 'Adventurer').slice(0, 48)
@@ -138,7 +171,7 @@ export const Route = createFileRoute('/api/stats')({
             session.user.id,
             save_words,
             [session.user.id, hero_name, avatar_id, level, deepest_floor, gold, xp, skills, save_words],
-            { clear_party_lock: true },
+            { clear_party_lock: true, chosen_title, best_floor10_tenths },
           )
 
           return json_response({ stats: row })

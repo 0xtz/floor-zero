@@ -594,6 +594,11 @@ const flush_microtasks = () => new Promise(resolve => setImmediate(resolve))
   assert.equal(skills.length, in_menu.length * 2)
   assert.deepEqual([...on_site.matchAll(/\['([^']+)', '([A-Z]+)'\]/g)].map(([, name, kind]) => `${name} ${kind}`), skills)
   assert.deepEqual(ids(on_site, /^  (\w+): \[\[/gm), in_menu)
+  // and the same titles
+  const blood_titles = [...looks.split('const TITLES: [str; 6] = [')[1].split(']')[0].matchAll(/"([^"]+)"/g)].map(m => m[1])
+  const site_titles = [...read('../../site/src/lib/titles.ts').split('TITLE_NAMES = [')[1].split(']')[0].matchAll(/'([^']+)'/g)].map(m => m[1])
+  assert.equal(blood_titles.length, 6)
+  assert.deepEqual(site_titles, blood_titles, 'TITLE_NAMES in site/src/lib/titles.ts')
 }
 
 // the rest is about the hero in the browser. a game that knows some save lengths,
@@ -604,8 +609,8 @@ const silently = fn => {
   try { return fn() } finally { console.error = log }
 }
 const KNOWS_50 = words => words.length <= 50
-const KNOWS_60 = words => words.length <= 60
-const make_60 = options => [...make_save(options), ...new Array(9).fill(0), 7]
+const KNOWS_70 = words => words.length <= 70
+const make_70 = options => [...make_save(options), ...new Array(19).fill(0), 7]
 const stored = (storage, key) => JSON.parse(storage.getItem(key))
 const kept_words = storage => (stored(storage, KEPT_KEY) ?? []).map(kept => kept.words)
 function start_game(storage, load) {
@@ -629,14 +634,14 @@ function storage_with(words, marker = null) {
     new Uint32Array(e.memory.buffer, ptr, words.length).set(words)
     return !!e.read_surface_load(handle, ptr, words.length)
   }
-  const hero = make_60({ level: 6, gold: 320 })
+  const hero = make_70({ level: 6, gold: 320 })
   const storage = storage_with(hero)
   const old_game = start_game(storage, real_game)
   assert.equal(old_game.hero, null)
   assert.deepEqual(kept_words(storage), [hero])
   const count = e.read_surface_save(handle, ptr, 128) >>> 0
   const new_hero = [...new Uint32Array(e.memory.buffer, ptr, count)]
-  assert.equal(count, 53)
+  assert.equal(count, 65)
   assert.equal(is_fresh_hero(new_hero), true)
   // looking who is for hire is no progress yet, hiring one is
   assert.equal(is_fresh_hero(new_hero.with(50, 7)), true)
@@ -648,12 +653,12 @@ function storage_with(words, marker = null) {
     const words = [...make_save(), ...new Array(20).fill(0)].slice(0, length)
     assert.equal(server_takes(length), real_game(words), `${length} words`)
   }
-  assert.ok(server_takes(50) && server_takes(53))
+  assert.ok(server_takes(50) && server_takes(53) && server_takes(65))
   real_game(new_hero)
   old_game.write(new_hero)
   assert.deepEqual(kept_words(storage), [hero])
 
-  assert.deepEqual(start_game(storage, KNOWS_60).hero, hero)
+  assert.deepEqual(start_game(storage, KNOWS_70).hero, hero)
   assert.deepEqual(stored(storage, SAVE_KEY), hero)
   assert.equal(storage.getItem(KEPT_KEY), null)
 
@@ -670,7 +675,7 @@ function storage_with(words, marker = null) {
 
 // 14. a kept hero that is still refused stays, and a new hero with progress is never replaced
 {
-  const hero = make_60({ level: 6 })
+  const hero = make_70({ level: 6 })
   const other = make_save({ level: 1 })
   const storage = storage_with(hero)
   start_game(storage, KNOWS_50).write(make_save())
@@ -678,23 +683,23 @@ function storage_with(words, marker = null) {
   assert.deepEqual(again.hero, make_save())
   assert.deepEqual(kept_words(storage), [hero])
   again.write(other)
-  assert.deepEqual(start_game(storage, KNOWS_60).hero, other)
+  assert.deepEqual(start_game(storage, KNOWS_70).hero, other)
   assert.deepEqual(stored(storage, SAVE_KEY), other)
   assert.deepEqual(kept_words(storage), [hero])
 
   // going back a second time keeps the second hero too
-  const second = make_60({ level: 2 })
+  const second = make_70({ level: 2 })
   storage.setItem(SAVE_KEY, JSON.stringify(second))
   start_game(storage, KNOWS_50).write(make_save())
   assert.deepEqual(kept_words(storage), [hero, second])
   // the newest comes back first, the other one stays
-  assert.deepEqual(start_game(storage, KNOWS_60).hero, second)
+  assert.deepEqual(start_game(storage, KNOWS_70).hero, second)
   assert.deepEqual(kept_words(storage), [hero])
 }
 
 // 15. rubbish and a new hero are not kept and do not push out a kept one
 {
-  const hero = make_60({ level: 6 })
+  const hero = make_70({ level: 6 })
   for (const text of ['{oops', 'null', '[1,2]', '["a"]', JSON.stringify(new Array(60).fill(-1)), JSON.stringify([...make_save(), ...new Array(10).fill(0)])]) {
     const storage = storage_with(hero)
     start_game(storage, KNOWS_50)
@@ -715,7 +720,7 @@ function storage_with(words, marker = null) {
 
 // 16. when the copy cannot be stored the refused hero is not written over
 {
-  const hero = make_60({ level: 6 })
+  const hero = make_70({ level: 6 })
   const storage = storage_with(hero)
   const { setItem } = storage
   storage.setItem = (key, value) => {
@@ -735,7 +740,7 @@ function storage_with(words, marker = null) {
   // coming back into a full browser: he plays and the copy stays
   storage.setItem(SAVE_KEY, JSON.stringify(make_save()))
   storage.setItem = () => { throw new Error('full') }
-  assert.deepEqual(silently(() => start_game(storage, KNOWS_60)).hero, hero)
+  assert.deepEqual(silently(() => start_game(storage, KNOWS_70)).hero, hero)
   assert.deepEqual(kept_words(storage), [hero])
 
   // blocked storage: the game runs unsaved
@@ -749,7 +754,7 @@ function storage_with(words, marker = null) {
 
 // 17. at every single write the hero is still in one of the two places
 {
-  const hero = make_60({ level: 6 })
+  const hero = make_70({ level: 6 })
   const storage = storage_with(hero)
   const text = JSON.stringify(hero)
   for (const name of ['setItem', 'removeItem']) {
@@ -760,14 +765,14 @@ function storage_with(words, marker = null) {
     }
   }
   start_game(storage, KNOWS_50).write(make_save())
-  start_game(storage, KNOWS_60)
+  start_game(storage, KNOWS_70)
   assert.deepEqual(stored(storage, SAVE_KEY), hero)
 }
 
 // 18. two tabs
 {
   // both start with the refused hero: one copy
-  const hero = make_60({ level: 6 })
+  const hero = make_70({ level: 6 })
   const storage = storage_with(hero)
   const first = start_game(storage, KNOWS_50)
   storage.setItem(SAVE_KEY, JSON.stringify(hero))
@@ -776,7 +781,7 @@ function storage_with(words, marker = null) {
   second.write(make_save())
   assert.deepEqual(kept_words(storage), [hero])
   // he comes back in a new tab while an old one still has a new hero: that one keeps him first
-  assert.deepEqual(start_game(storage, KNOWS_60).hero, hero)
+  assert.deepEqual(start_game(storage, KNOWS_70).hero, hero)
   assert.equal(storage.getItem(KEPT_KEY), null)
   first.write(make_save({ level: 1 }))
   assert.deepEqual(kept_words(storage), [hero])
@@ -791,22 +796,22 @@ function storage_with(words, marker = null) {
 // 19. a kept hero remembers his account and never moves to another one
 {
   const marker = { user_id: 'alice', synced: false, updated_at: 'T1' }
-  const hero = make_60({ level: 6 })
+  const hero = make_70({ level: 6 })
   const storage = storage_with(hero, marker)
   start_game(storage, KNOWS_50)
   // the next hero of this browser does not count as a newer save of alice
   assert.equal(read_marker(storage), null)
   write_marker(storage, { user_id: 'bob', synced: true, updated_at: 'T9' })
-  assert.equal(start_game(storage, KNOWS_60).hero, null)
+  assert.equal(start_game(storage, KNOWS_70).hero, null)
   assert.deepEqual(kept_words(storage), [hero])
   clear_marker(storage)
-  assert.deepEqual(start_game(storage, KNOWS_60).hero, hero)
+  assert.deepEqual(start_game(storage, KNOWS_70).hero, hero)
   assert.deepEqual(read_marker(storage), marker)
 }
 
 // 20. signed in, version taken back: the new hero is not uploaded over the account's, not even after the next update
 {
-  const hero = make_60({ level: 6 })
+  const hero = make_70({ level: 6 })
   const storage = storage_with(hero, { user_id: 'alice', synced: true, updated_at: 'T1' })
   const posts = []
   const game = start_game(storage, KNOWS_50)
@@ -837,9 +842,9 @@ function storage_with(words, marker = null) {
   old_runner.close()
   assert.equal(read_marker(storage), null)
 
-  const updated = start_game(storage, KNOWS_60)
+  const updated = start_game(storage, KNOWS_70)
   assert.deepEqual(updated.hero, new_hero)
-  const new_runner = make_runner(updated.hero, KNOWS_60)
+  const new_runner = make_runner(updated.hero, KNOWS_70)
   await new_runner.boot()
   assert.equal(asked, 1)
   assert.deepEqual(posts, [])

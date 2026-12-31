@@ -30,6 +30,7 @@ pub enum Msg {
     ToggleMute,
     CloseVictory,
     UseSkill { slot: u64 },
+    PickTitle { title: u32 },
     Refresh,
 }
 
@@ -100,6 +101,19 @@ pub struct Model {
     offers: u32 = 0u32
     offers_at: u32 = 0u32
     hired: u32 = 0u32
+    // titles earned (bits 0..5), chosen title (0 = none, 1..6 = title index + 1), best floor times in tenths of a second (0 = none)
+    title_bits: u32 = 0u32
+    chosen_title: u32 = 0u32
+    best_times: [u32; 10] = [0u32; 10]
+    // solo record & "in one trip" tracking (not saved: a reload ends them)
+    is_record_run: bool = false
+    floor_started: bool = false
+    floor_ms: u32 = 0u32
+    is_fast_run: bool = false
+    trip_started: bool = false
+    trip_ms: u32 = 0u32
+    was_hit_on_floor: bool = false
+    is_no_potion_run: bool = false
     // what the gold frame is on: a place in SHOP, CHOOSE_SELL, CHOOSE_FANG, CHOOSE_HIRE or CHOOSE_CLOSE
     choice: u64 = CHOOSE_CLOSE
     // the choice the list was last scrolled to
@@ -165,6 +179,7 @@ pub struct Status {
     has_tough_skin: bool = false
     has_power_strike: bool = false
     has_quick_feet: bool = false
+    titles: u32 = 0u32
 }
 
 // my place when I play alone, see Model.me
@@ -184,6 +199,79 @@ priv fn current_hero() -> Hero { explorer() }
 priv fn has_tough_skin(s: Model) -> bool { s.damage_taken >= TOUGH_SKIN_AT }
 priv fn has_power_strike(s: Model) -> bool { s.fights_won >= POWER_STRIKE_AT }
 priv fn has_quick_feet(s: Model) -> bool { s.times_run >= QUICK_FEET_AT }
+
+priv fn is_solo_run(s: Model) -> bool {
+    !s.is_in_party && s.dungeon.fighters.len() <= 1u64 && s.hired == 0u32
+}
+
+priv fn title_bit(title: u32) -> u32 { 1u32 << title }
+
+priv fn has_title(s: Model, title: u32) -> bool {
+    title < TITLE_COUNT.to_u32() && (s.title_bits & title_bit(title)) != 0u32
+}
+
+priv fn grant_title(mut s: Model, title: u32) {
+    if !is_solo_run(s) || title >= TITLE_COUNT.to_u32() { return }
+    let bit = title_bit(title)
+    if (s.title_bits & bit) != 0u32 { return }
+    s.title_bits = s.title_bits | bit
+}
+
+priv fn pick_title(mut s: Model, title: u32) {
+    if title == 0u32 {
+        s.chosen_title = 0u32
+        s.ui_rev += 1u32
+        return
+    }
+    if title <= TITLE_COUNT.to_u32() && has_title(s, title - 1u32) {
+        s.chosen_title = title
+        s.ui_rev += 1u32
+    }
+}
+
+priv fn reset_run_timers(mut s: Model) {
+    s.is_record_run = false
+    s.floor_started = false
+    s.floor_ms = 0u32
+    s.is_fast_run = false
+    s.trip_started = false
+    s.trip_ms = 0u32
+    s.was_hit_on_floor = false
+    s.is_no_potion_run = false
+}
+
+priv fn record_floor_clear(mut s: Model) {
+    if !s.is_record_run || !is_solo_run(s) { return }
+    if s.floor != DEEP_CAVES_SAFE && s.floor >= 1u32 && s.floor <= LAST_FLOOR {
+        let tenths = s.floor_ms / 100u32
+        let idx = (s.floor - 1u32).to_u64()
+        if tenths >= MIN_RECORD_TENTHS && (s.best_times[idx] == 0u32 || tenths < s.best_times[idx]) {
+            s.best_times[idx] = tenths
+        }
+    }
+    s.floor_started = false
+    if s.floor == DEEP_CAVES_MINI_BOSS {
+        if s.is_fast_run && s.trip_ms < FAST_FEET_MS { grant_title(mut s, TITLE_FAST_FEET) }
+        s.is_fast_run = false
+    }
+    if is_boss_floor(s.floor) && !s.was_hit_on_floor {
+        grant_title(mut s, TITLE_UNTOUCHED)
+    }
+    if s.floor == LAST_FLOOR {
+        grant_title(mut s, TITLE_DEEP_WALKER)
+        if s.is_no_potion_run { grant_title(mut s, TITLE_EMPTY_POCKETS) }
+    }
+}
+
+priv fn format_tenths(tenths: u32) -> str {
+    if tenths == 0u32 { return "—" }
+    let t = tenths % 10u32
+    let total_secs = tenths / 10u32
+    if total_secs < 60u32 { return "${total_secs}.${t}s" }
+    let mins = total_secs / 60u32
+    let secs = total_secs % 60u32
+    "${mins}:${if secs < 10u32 { "0" } else { "" }}${secs}.${t}"
+}
 
 // the V (0) or Z (1) skill of the hero he looks like
 priv fn skill_of(s: Model, slot: u64) -> Skill { SKILLS[s.look.to_u64()][slot] }
@@ -206,12 +294,13 @@ priv fn status_of(s: Model) -> Status {
         has_tough_skin: has_tough_skin(s)
         has_power_strike: has_power_strike(s)
         has_quick_feet: has_quick_feet(s)
+        titles: s.title_bits
     }
 }
 
-// a new level or a new skill. gear alone is no reason for a status update
+// a new level, skill or title. gear alone is no reason for a status update
 priv fn has_grown(before: Status, now: Status) -> bool {
-    now.level > before.level || now.has_tough_skin && !before.has_tough_skin || now.has_power_strike && !before.has_power_strike || now.has_quick_feet && !before.has_quick_feet
+    now.level > before.level || now.has_tough_skin && !before.has_tough_skin || now.has_power_strike && !before.has_power_strike || now.has_quick_feet && !before.has_quick_feet || (now.titles & ~before.titles) != 0u32
 }
 
 // hp left after a hit, never below 0
@@ -691,6 +780,7 @@ priv fn take_hit(mut s: Model, strength: u32, keep_trip: bool = false) {
     let block = if had_skill { s.hero_defense + 2u32 } else { s.hero_defense }
     let damage = damage_dealt(strength, block)
     s.damage_taken += damage
+    s.was_hit_on_floor = true
     if has_tough_skin(s) && !had_skill { s.note = "Tough Skin unlocked: hits do 2 less" }
     s.hero_hp = hp_after_hit(s.hero_hp, damage)
     s.ui_rev += 1u32
@@ -712,6 +802,7 @@ priv fn fall(mut s: Model, ms: u32) {
     s.has_fallen = true
     s.in_town = true
     s.hired = 0u32
+    reset_run_timers(mut s)
     reset_town_spawn(mut s)
     s.is_status_update = has_grown(s.before, status_of(s))
     s.show_stats = s.is_status_update
@@ -1022,6 +1113,7 @@ priv fn drink(mut s: Model, item: u64) {
     if s.in_town || s.hero_hp == 0u32 || s.hero_hp >= s.hero_max_hp || s.items[item] == 0u32 || s.dungeon.fighters[s.me].potion_ms > 0u32 { return }
     let hp = s.hero_hp + s.hero_max_hp * SHOP[item].amount / 100u32
     s.items[item] -= 1u32
+    s.is_no_potion_run = false
     s.hero_hp = if hp > s.hero_max_hp { s.hero_max_hp } else { hp }
     s.dungeon.fighters[s.me].potion_ms = POTION_WAIT_MS
     s.message = "Drank ${SHOP[item].name}"
@@ -1045,6 +1137,10 @@ priv fn arrive(mut s: Model) {
     s.show_settings = false
     s.show_victory = false
     s.is_at_guild = false
+    s.floor_started = false
+    s.floor_ms = 0u32
+    s.was_hit_on_floor = false
+    if s.floor > DEEP_CAVES_MINI_BOSS { s.is_fast_run = false }
     s.dungeon.fighters[s.me].sight = if s.items[LANTERN] > 0u32 { LANTERN_SIGHT } else { SIGHT }
     let is_safe = s.floor == DEEP_CAVES_SAFE
     if is_safe {
@@ -1091,6 +1187,15 @@ priv fn enter_dungeon(mut s: Model) {
     s.before = status_of(s)
     s.floor = 1u32
     bring_hired(mut s)
+    let solo = is_solo_run(s)
+    s.is_record_run = solo
+    s.is_fast_run = solo
+    s.is_no_potion_run = solo
+    s.trip_started = false
+    s.trip_ms = 0u32
+    s.floor_started = false
+    s.floor_ms = 0u32
+    s.was_hit_on_floor = false
     enter_floor_now(mut s)
 }
 
@@ -1110,6 +1215,7 @@ priv fn go_town(mut s: Model) {
     s.note = ""
     let had_skill = has_quick_feet(s)
     let is_running = is_hunted(s.dungeon, s.me)
+    let was_solo = is_solo_run(s)
     if is_running { s.times_run += 1u32 }
     if has_quick_feet(s) && !had_skill { s.note = "Quick Feet unlocked: you walk faster" }
     // they take it from what I bring home, once. a death leaves nothing to share
@@ -1118,6 +1224,8 @@ priv fn go_town(mut s: Model) {
     if share > 0u32 { s.note = "${if s.note.len() > 0u64 { "Quick Feet unlocked · " } else { "" }}Your helpers took $share XP" }
     s.hired = 0u32
     return_home(mut s, if is_running { "You got away" } else { "Back in town" })
+    if was_solo && s.fangs >= FANG_COLLECTOR_AT { grant_title(mut s, TITLE_FANG_COLLECTOR) }
+    reset_run_timers(mut s)
     // he comes out of the dungeon gate. after dying or loading he wakes in the middle of town
     s.town_hero = Walker { x: TOWN_GATE_X, y: TOWN_GATE_Y, facing: FACE_DOWN }
     s.is_status_update = has_grown(s.before, status_of(s))
@@ -1262,6 +1370,7 @@ priv fn reward(mut s: Model, mine: Kills, helped: Kills = Kills {}) {
     let was_cleared = s.dungeon.killed - won.count >= scaled_kills_needed(s.dungeon, s.floor)
     s.trip_xp += won.xp
     s.fights_won += mine.count
+    if mine.count > 0u32 && is_solo_run(s) && s.fights_won >= SLIME_SWEEPER_AT { grant_title(mut s, TITLE_SLIME_SWEEPER) }
     s.message = "Defeated ${won.name} · +${won.xp} XP"
     s.note = ""
     if has_power_strike(s) && !had_skill { s.note = "Power Strike unlocked: C hits all around, x2" }
@@ -1273,6 +1382,7 @@ priv fn reward(mut s: Model, mine: Kills, helped: Kills = Kills {}) {
 // the last kill this floor needed, `name` is who died. doing it twice in one moment changes nothing
 priv fn clear_floor(mut s: Model, name: str) {
     if s.floor > s.best_floor { s.best_floor = s.floor }
+    record_floor_clear(mut s)
     if s.floor == LAST_FLOOR {
         let is_first = !s.boss_beaten
         s.boss_beaten = true
@@ -1483,6 +1593,15 @@ priv fn tick_town(mut s: Model, dx: i32, dy: i32, held: u32, ms: u32) {
 
 // what one hero does in the dungeon: keys, walking, hits, items. false when he left or won, then alone the world waits too
 priv fn tick_hero(mut s: Model, dx: i32, dy: i32, held: u32, ms: u32) -> bool {
+    let is_action = dx != 0 || dy != 0 || (held & (HOLDS_SWING | HOLDS_POWER | HOLDS_JUMP | HOLDS_SKILL | HOLDS_SECOND_SKILL | TAPS_BOMB | HOLDS_BOLT)) != 0u32
+    if s.is_record_run && is_solo_run(s) && s.floor != DEEP_CAVES_SAFE {
+        if is_action && !is_cleared(s.dungeon, s.floor) {
+            if !s.floor_started { s.floor_started = true }
+            if s.is_fast_run && !s.trip_started { s.trip_started = true }
+        }
+        if s.floor_started && !is_cleared(s.dungeon, s.floor) { s.floor_ms += ms }
+        if s.is_fast_run && s.trip_started && s.floor <= DEEP_CAVES_MINI_BOSS { s.trip_ms += ms }
+    }
     if held & TAPS_POTION != 0u32 { drink(mut s, POTION) }
     if held & TAPS_BIG_POTION != 0u32 { drink(mut s, BIG_POTION) }
     if held & TAPS_SCROLL != 0u32 && s.items[SCROLL] > 0u32 {
@@ -1494,6 +1613,7 @@ priv fn tick_hero(mut s: Model, dx: i32, dy: i32, held: u32, ms: u32) -> bool {
     pass_time(mut s.dungeon.fighters[s.me], ms)
     if held & TAPS_BLUE_POTION != 0u32 && s.items[BLUE_POTION] > 0u32 && has_power_strike(s) && s.dungeon.fighters[s.me].power_ms > 0u32 {
         s.items[BLUE_POTION] -= 1u32
+        s.is_no_potion_run = false
         s.dungeon.fighters[s.me].power_ms = 0u32
         s.ui_rev += 1u32
     }
@@ -1571,8 +1691,10 @@ priv fn takes_doors(mut s: Model) -> bool {
 // 45 and 46 are the fangs at home and of this trip, 47 and 48 their value,
 // 49 the skills known when the trip began, so a reload does not hide a new one from the status update,
 // 50 the number the helpers for hire come from (1 to MOST_OFFER_NUMBER, 0 = not made yet), 51 the fights won when it was made,
-// 52 bits: 1, 2, 4 who is hired, 8, 16, 32 who of them has fallen on this floor.
-// older saves stop after 13, 15, 18..35, 43, 44 or 50 words: missing words count as zero
+// 52 bits: 1, 2, 4 who is hired, 8, 16, 32 who of them has fallen on this floor,
+// 53 title_bits (bits 0..5), 54 chosen_title (0 = none, 1..6 = title index + 1),
+// 55..65 best floor times in tenths of a second (0 = none, floor 6 always 0).
+// older saves stop after 13, 15, 18..35, 43, 44, 50 or 53 words: missing words count as zero
 priv const SAVE_VERSION: u32 = 1u32
 priv const ITEMS_AT: u64 = 18u64
 priv const ITEM_WORDS: u64 = 20u64
@@ -1580,7 +1702,9 @@ priv const STATS_AT: u64 = ITEMS_AT + ITEM_WORDS
 priv const OLD_43_SAVE_WORDS: u64 = STATS_AT + 5u64
 priv const OLD_44_SAVE_WORDS: u64 = OLD_43_SAVE_WORDS + 1u64
 priv const OLD_50_SAVE_WORDS: u64 = OLD_44_SAVE_WORDS + 6u64
-priv const SAVE_WORDS: u64 = OLD_50_SAVE_WORDS + 3u64
+priv const OLD_53_SAVE_WORDS: u64 = OLD_50_SAVE_WORDS + 3u64
+priv const TIMES_AT: u64 = OLD_53_SAVE_WORDS + 2u64
+priv const SAVE_WORDS: u64 = TIMES_AT + 10u64
 priv const OLD_SAVE_WORDS: u64 = 13u64
 priv const OLD_ITEM_COUNT: u64 = 12u64
 priv const OLD_ITEMS_SAVE_WORDS: u64 = ITEMS_AT + OLD_ITEM_COUNT + 5u64
@@ -1627,13 +1751,19 @@ priv fn write_save(s: Model, mut out: [u32]) -> u32 {
     out[OLD_50_SAVE_WORDS] = s.offers
     out[OLD_50_SAVE_WORDS + 1u64] = s.offers_at
     out[OLD_50_SAVE_WORDS + 2u64] = hired_bits(s)
+    out[OLD_53_SAVE_WORDS] = s.title_bits & ALL_TITLE_BITS
+    out[OLD_53_SAVE_WORDS + 1u64] = if s.chosen_title >= 1u32 && s.chosen_title <= TITLE_COUNT.to_u32() && (s.title_bits & title_bit(s.chosen_title - 1u32)) != 0u32 { s.chosen_title } else { 0u32 }
+    for i in 0u64..10u64 {
+        out[TIMES_AT + i] = if i + 1u64 == DEEP_CAVES_SAFE.to_u64() { 0u32 } else { s.best_times[i] }
+    }
     SAVE_WORDS.to_u32()
 }
 
 // browser storage can be stale or edited: refuse anything the game could not have written.
 // word 5 = 0 resumes at the south door of the saved floor with saved hp, trip xp and stones
 priv fn read_save(mut s: Model, data: [u32]) -> bool {
-    let has_offers = data.len() == SAVE_WORDS
+    let has_titles = data.len() == SAVE_WORDS
+    let has_offers = data.len() == OLD_53_SAVE_WORDS || has_titles
     let has_fangs = data.len() == OLD_50_SAVE_WORDS || has_offers
     let has_best_floor = data.len() == OLD_44_SAVE_WORDS || has_fangs
     let has_all_items = data.len() == OLD_43_SAVE_WORDS || has_best_floor
@@ -1713,6 +1843,18 @@ priv fn read_save(mut s: Model, data: [u32]) -> bool {
     let bits = if s.offers > 0u32 { data[OLD_50_SAVE_WORDS + 2u64] } else { 0u32 }
     s.offers_at = if s.offers == 0u32 { 0u32 } else if data[OLD_50_SAVE_WORDS + 1u64] > s.fights_won { s.fights_won } else { data[OLD_50_SAVE_WORDS + 1u64] }
     s.hired = bits & 7u32
+    s.title_bits = if has_titles { data[OLD_53_SAVE_WORDS] & ALL_TITLE_BITS } else { 0u32 }
+    let saved_title = if has_titles { data[OLD_53_SAVE_WORDS + 1u64] } else { 0u32 }
+    s.chosen_title = if saved_title >= 1u32 && saved_title <= TITLE_COUNT.to_u32() && (s.title_bits & title_bit(saved_title - 1u32)) != 0u32 { saved_title } else { 0u32 }
+    s.best_times = [0u32; 10]
+    if has_titles {
+        for i in 0u64..10u64 {
+            let floor_num = (i + 1u64).to_u32()
+            let t = data[TIMES_AT + i]
+            s.best_times[i] = if floor_num == DEEP_CAVES_SAFE || floor_num > s.best_floor || t < MIN_RECORD_TENTHS { 0u32 } else { t }
+        }
+    }
+    reset_run_timers(mut s)
     if data[5] == 0u32 {
         bring_hired(mut s)
         enter_floor_now(mut s)
@@ -2108,11 +2250,11 @@ test "a falling hero cannot act, be hit or leave, and is saved as dead at once" 
     s.dungeon.foes.push(Foe { hp: 12u32, state: FOE_WINDUP, state_ms: 440u32, at: Walker { x: ROOM_SPAWN_X + 30.0 } })
     tick(mut s, 0, 0, 0u32, 16u32)
     assert s.hero_hp == 0u32 && !s.in_town
-    let words: [u32; 53] = [0u32; 53]
-    assert write_save(s, mut words[0u64..53u64]) == 53u32
+    let words: [u32; 65] = [0u32; 65]
+    assert write_save(s, mut words[0u64..65u64]) == 65u32
     assert words[5] == 1u32
     let loaded = Model {}
-    assert read_save(mut loaded, words[0u64..53u64])
+    assert read_save(mut loaded, words[0u64..65u64])
     assert loaded.in_town && loaded.hero_xp == 7u32 && loaded.magic_stones == 2u32 && loaded.hero_hp == 20u32
     let taken = s.damage_taken
     // longer than a monster needs to hit again
@@ -2191,29 +2333,29 @@ test "coming home with a new level or skill opens the status update, and only th
 
 test "a skill won before a reload is still new in town, and no save shows an old one as new" {
     let s = Model { fights_won: POWER_STRIKE_AT - 1u32, damage_taken: TOUGH_SKIN_AT }
-    let words: [u32; 53] = [0u32; 53]
+    let words: [u32; 65] = [0u32; 65]
     enter_middle(mut s)
     s.fights_won += 1u32
     // twice, a second reload must not forget it
     for _ in 0u32..2u32 {
-        assert write_save(s, mut words[0u64..53u64]) == 53u32
+        assert write_save(s, mut words[0u64..65u64]) == 65u32
         s = Model {}
-        assert read_save(mut s, words[0u64..53u64]) && !s.in_town && !s.show_stats
+        assert read_save(mut s, words[0u64..65u64]) && !s.in_town && !s.show_stats
     }
     let falling = Model {}
-    assert read_save(mut falling, words[0u64..53u64])
+    assert read_save(mut falling, words[0u64..65u64])
     go_town(mut s)
     assert s.show_stats && s.is_status_update && !s.before.has_power_strike && s.before.has_tough_skin && s.before.level == s.hero_level
     // shown once: a reload in town and the next trip are quiet
-    assert write_save(s, mut words[0u64..53u64]) == 53u32
-    assert read_save(mut s, words[0u64..53u64]) && s.in_town && !s.show_stats && !s.is_status_update
+    assert write_save(s, mut words[0u64..65u64]) == 65u32
+    assert read_save(mut s, words[0u64..65u64]) && s.in_town && !s.show_stats && !s.is_status_update
     enter_middle(mut s)
     go_town(mut s)
     assert !s.show_stats
     // a reload while he falls wakes him in town with the news
     take_hit(mut falling, 999u32)
-    assert write_save(falling, mut words[0u64..53u64]) == 53u32
-    assert read_save(mut falling, words[0u64..53u64]) && falling.in_town && falling.is_status_update && !falling.before.has_power_strike
+    assert write_save(falling, mut words[0u64..65u64]) == 65u32
+    assert read_save(mut falling, words[0u64..65u64]) && falling.in_town && falling.is_status_update && !falling.before.has_power_strike
     // older saves do not know, in town and in the dungeon
     for len in [13u64, 15u64, 20u64, 35u64, 43u64, 44u64] {
         for in_town in 0u32..=1u32 {
@@ -2372,13 +2514,13 @@ test "quick feet unlocks from running away, not from walking out" {
 }
 
 test "a save round trips in town and in the dungeon, and a bad one is refused" {
-    let words: [u32; 53] = [0u32; 53]
+    let words: [u32; 65] = [0u32; 65]
     let s = Model { hero_hp: 11u32, hero_xp: 2u32, trip_xp: 5u32, magic_stones: 4u32, trip_stones: 3u32, stones_value: 9u32, trip_stones_value: 12u32, floor: 3u32, best_floor: 4u32, in_town: false, times_run: 3u32 }
     s.dungeon.killed = 2u32
-    assert write_save(s, mut words[0u64..53u64]) == 53u32
+    assert write_save(s, mut words[0u64..65u64]) == 65u32
     // word 5 = 0 resumes at the south door of the saved floor with saved hp, trip xp and stones
     let loaded = Model {}
-    assert read_save(mut loaded, words[0u64..53u64])
+    assert read_save(mut loaded, words[0u64..65u64])
     assert !loaded.in_town && loaded.floor == 3u32 && loaded.best_floor == 4u32
     assert loaded.dungeon.fighters[ME].hero.x == EXIT_X && loaded.dungeon.fighters[ME].hero.y == EXIT_Y && loaded.dungeon.killed == 0u32
     assert loaded.hero_hp == 11u32 && loaded.hero_xp == 2u32 && loaded.trip_xp == 5u32
@@ -2390,7 +2532,7 @@ test "a save round trips in town and in the dungeon, and a bad one is refused" {
     // word 5 = 1 wakes in town
     words[5] = 1u32
     let in_town = Model {}
-    assert read_save(mut in_town, words[0u64..53u64])
+    assert read_save(mut in_town, words[0u64..65u64])
     assert in_town.in_town && in_town.magic_stones == 7u32 && in_town.trip_stones == 0u32
     assert in_town.hero_xp == 7u32 && in_town.trip_xp == 0u32 && in_town.best_floor == 4u32
     // a save from before magic stones still loads, with none
@@ -2406,11 +2548,11 @@ test "a save round trips in town and in the dungeon, and a bad one is refused" {
     // floor > 10 or best_floor > 10 is refused
     words[6] = 11u32
     let fresh = Model {}
-    assert !read_save(mut fresh, words[0u64..53u64])
+    assert !read_save(mut fresh, words[0u64..65u64])
     assert fresh.hero_xp == 0u32
     words[6] = 3u32
     words[43] = 11u32
-    assert !read_save(mut fresh, words[0u64..53u64])
+    assert !read_save(mut fresh, words[0u64..65u64])
 }
 
 // the keys of the skills that make sense now, with the nearest monster this far away and this far beside the way he looks
@@ -3346,6 +3488,56 @@ priv fn hero_sheet(s: Model, mut v: ui.View<Msg>, inset_style: ui.StyleId, panel
                                     if has_it { "${SKILL_KEYS[slot]}, ${skill_text(skill)}" } else { "level ${SECOND_SKILL_LEVEL}" }, has_it, has_skill(before.level, slot))
                             }
                         })
+                        v.col("titles_box", ui.Box { w: .Fill, gap: 4.0 }, |mut v| {
+                            let sec_style = shop_text(mut v, col_gold(), 12.0, ui.FACE_BOLD, ui.TextAlign.Left)
+                            let hint_style = shop_text(mut v, ui.Color.from_rgb(0x9ca6a1u32, 1.0), 11.0, ui.FACE_MONO, ui.TextAlign.Right)
+                            v.row("titles_head", ui.Box { w: .Fill, align: ui.Align.Center }, |mut v| {
+                                v.text_box("titles_lbl", "Titles", .Fill, .Fixed { pt: 18.0 }, sec_style)
+                                if s.title_bits > 0u32 {
+                                    pixel_button(mut v, "no_title_btn", "No title", 96.0, s.chosen_title == 0u32, Msg.PickTitle { title: 0u32 })
+                                }
+                            })
+                            for idx in 0u32..TITLE_COUNT.to_u32() {
+                                let has_it = has_title(s, idx)
+                                let is_new = has_it && (before.titles & title_bit(idx)) == 0u32
+                                let is_picked = s.chosen_title == idx + 1u32
+                                let t_name = TITLES[idx.to_u64()]
+                                let t_hint = TITLE_HINTS[idx.to_u64()]
+                                let t_name_style = shop_text(mut v, if has_it { col_text() } else { ui.Color.from_rgb(0x9ca6a1u32, 1.0) }, 11.0, ui.FACE_BOLD, ui.TextAlign.Left)
+                                let t_new_style = shop_text(mut v, col_gold_light(), 11.0, ui.FACE_BOLD, ui.TextAlign.Left)
+                                v.row("title_row_${idx}", ui.Box { w: .Fill, h: .Fixed { pt: if has_it { 42.0 } else { 20.0 } }, align: ui.Align.Center, gap: 6.0 }, |mut v| {
+                                    v.text_box("t_name", if is_new { "New! ${t_name}" } else { t_name }, .Fill, .Fixed { pt: 16.0 }, if is_new { t_new_style } else { t_name_style })
+                                    if has_it {
+                                        pixel_button(mut v, "use_title_${idx}", if is_picked { "Using" } else { "Use" }, 76.0, is_picked, Msg.PickTitle { title: idx + 1u32 })
+                                    } else {
+                                        v.text_box("t_hint", t_hint, .Fixed { pt: 190.0 }, .Fixed { pt: 16.0 }, hint_style)
+                                    }
+                                })
+                            }
+                        })
+                        v.col("records_box", ui.Box { w: .Fill, gap: 4.0 }, |mut v| {
+                            let sec_style = shop_text(mut v, col_gold(), 12.0, ui.FACE_BOLD, ui.TextAlign.Left)
+                            let fl_style = shop_text(mut v, col_text(), 11.0, ui.FACE_BOLD, ui.TextAlign.Left)
+                            let val_style = shop_text(mut v, col_gold_light(), 11.0, ui.FACE_MONO, ui.TextAlign.Right)
+                            let none_style = shop_text(mut v, ui.Color.from_rgb(0x9ca6a1u32, 1.0), 11.0, ui.FACE_MONO, ui.TextAlign.Right)
+                            v.text_box("records_lbl", "Best times", .Fill, .Fixed { pt: 18.0 }, sec_style)
+                            for row in 0u64..5u64 {
+                                let left_f = row + 1u64
+                                let right_f = row + 6u64
+                                let left_t = s.best_times[row]
+                                let right_t = s.best_times[row + 5u64]
+                                v.row("rec_row_${row}", ui.Box { w: .Fill, h: .Fixed { pt: 16.0 }, gap: 16.0, align: ui.Align.Center }, |mut v| {
+                                    v.row("rec_l", ui.Box { w: .Fill, align: ui.Align.Center }, |mut v| {
+                                        v.text_box("lf", "F${left_f}", .Fixed { pt: 32.0 }, .Fixed { pt: 16.0 }, fl_style)
+                                        v.text_box("lt", format_tenths(left_t), .Fill, .Fixed { pt: 16.0 }, if left_t > 0u32 { val_style } else { none_style })
+                                    })
+                                    v.row("rec_r", ui.Box { w: .Fill, align: ui.Align.Center }, |mut v| {
+                                        v.text_box("rf", "F${right_f}", .Fixed { pt: 32.0 }, .Fixed { pt: 16.0 }, fl_style)
+                                        v.text_box("rt", if right_f == DEEP_CAVES_SAFE.to_u64() { "safe" } else { format_tenths(right_t) }, .Fill, .Fixed { pt: 16.0 }, if right_f != DEEP_CAVES_SAFE.to_u64() && right_t > 0u32 { val_style } else { none_style })
+                                    })
+                                })
+                            }
+                        })
                     })
                 })
             })
@@ -4158,18 +4350,18 @@ test "potions heal in the dungeon only, share an 8s wait, not at full hp, not wh
     tick(mut s, 0, 0, TAPS_POTION, 16u32)
     assert s.items[POTION] == 1u32
     // reload sets WHOLE_WAIT so reloading never shortens the cooldown
-    let words: [u32; 53] = [0u32; 53]
-    assert write_save(s, mut words[0u64..53u64]) == 53u32
+    let words: [u32; 65] = [0u32; 65]
+    assert write_save(s, mut words[0u64..65u64]) == 65u32
     // reload in town resets party flags and starts potion ready
     words[5] = 1u32
     let town_loaded = Model { party_windows: 6u32, party_needed: 12u32 }
-    assert read_save(mut town_loaded, words[0u64..53u64])
+    assert read_save(mut town_loaded, words[0u64..65u64])
     assert town_loaded.party_windows == 0u32 && town_loaded.party_needed == 0u32
     assert town_loaded.dungeon.fighters[ME].potion_ms == 0u32
     // reload inside the dungeon sets WHOLE_WAIT so reloading never shortens the cooldown
     words[5] = 0u32
     let loaded = Model { party_windows: 6u32, party_needed: 12u32 }
-    assert read_save(mut loaded, words[0u64..53u64])
+    assert read_save(mut loaded, words[0u64..65u64])
     assert loaded.party_windows == 0u32 && loaded.party_needed == 0u32
     assert loaded.dungeon.fighters[ME].potion_ms == WHOLE_WAIT
     pass_waits(mut loaded, 16u32)
@@ -4192,19 +4384,19 @@ test "death and a reload keep gold, gear, potions and best floor" {
     take_hit(mut s, 999u32)
     for _ in 0u32..19u32 { tick(mut s, 0, 0, 0u32, 50u32) }
     assert s.in_town && s.stones_value == 0u32 && s.trip_stones_value == 0u32 && s.best_floor == 4u32
-    let words: [u32; 53] = [0u32; 53]
-    assert write_save(s, mut words[0u64..53u64]) == 53u32
+    let words: [u32; 65] = [0u32; 65]
+    assert write_save(s, mut words[0u64..65u64]) == 65u32
     let loaded = Model {}
-    assert read_save(mut loaded, words[0u64..53u64])
+    assert read_save(mut loaded, words[0u64..65u64])
     assert loaded.gold == 165u32 && loaded.hero_attack == 12u32 && loaded.hero_hp == 40u32 && loaded.items[POTION] == 1u32 && loaded.best_floor == 4u32
     // an edited save cannot carry more than allowed
     words[18] = 99u32
-    assert read_save(mut loaded, words[0u64..53u64]) && loaded.items[POTION] == 5u32
+    assert read_save(mut loaded, words[0u64..65u64]) && loaded.items[POTION] == 5u32
 }
 
 // an 18 word base: level 3 with 77 gold
-priv fn old_words() -> [u32; 53] {
-    let words: [u32; 53] = [0u32; 53]
+priv fn old_words() -> [u32; 65] {
+    let words: [u32; 65] = [0u32; 65]
     words[0] = 1u32
     words[1] = 3u32
     words[2] = 28u32
@@ -4231,10 +4423,10 @@ test "saves from before the special items and 10 floors keep their gear, gold an
     assert s.stat_points == 1u32 && s.spent_hp == 2u32 && s.spent_attack == 3u32 && s.hero_attack == 18u32 && s.hero_max_hp == 45u32
     for i in 12u64..ITEM_COUNT { assert s.items[i] == 0u32 }
     // written again in the new length, nothing moves
-    let again: [u32; 53] = [0u32; 53]
-    assert write_save(s, mut again[0u64..53u64]) == 53u32
+    let again: [u32; 65] = [0u32; 65]
+    assert write_save(s, mut again[0u64..65u64]) == 65u32
     let loaded = Model {}
-    assert read_save(mut loaded, again[0u64..53u64])
+    assert read_save(mut loaded, again[0u64..65u64])
     assert loaded.gold == 77u32 && loaded.stat_points == 1u32 && loaded.hero_attack == 18u32 && loaded.items[11] == 1u32 && loaded.items[BOMB] == 0u32
     // old 43-word saves migrate best_floor and reset boss_beaten (boss moved to floor 10)
     let old43 = old_words()
@@ -4249,9 +4441,9 @@ test "saves from before the special items and 10 floors keep their gear, gold an
     assert read_save(mut migrated_boss, old43[0u64..43u64])
     assert migrated_boss.best_floor == 5u32 && !migrated_boss.boss_beaten
     // every length that loaded before plus 49, and no other
-    for len in 1u64..=53u64 {
+    for len in 1u64..=65u64 {
         let any = Model {}
-        let is_known = len == 13u64 || len == 15u64 || len >= 18u64 && len <= 35u64 || len == 43u64 || len == 44u64 || len == 50u64 || len == 53u64
+        let is_known = len == 13u64 || len == 15u64 || len >= 18u64 && len <= 35u64 || len == 43u64 || len == 44u64 || len == 50u64 || len == 53u64 || len == 65u64
         assert read_save(mut any, words[0u64..len]) == is_known
         if len >= 21u64 && is_known { assert any.gold == 77u32 && any.items[2] == 1u32 }
     }
@@ -4264,11 +4456,11 @@ test "the new items are saved, and what is not sold cannot be bought or owned" {
     assert s.items[BLUE_POTION] == 3u32 && s.items[LANTERN] == 1u32 && s.items[SCROLL] == 2u32
     assert s.items[14] == 0u32 && s.items[CRYSTAL] == 0u32 && s.gold == 1000u32 - 50u32 - 60u32 - 300u32 - 30u32 - 60u32 - 30u32
     s.stat_points = 0u32
-    let words: [u32; 53] = [0u32; 53]
-    assert write_save(s, mut words[0u64..53u64]) == 53u32
+    let words: [u32; 65] = [0u32; 65]
+    assert write_save(s, mut words[0u64..65u64]) == 65u32
     words[32] = 1u32
     let loaded = Model {}
-    assert read_save(mut loaded, words[0u64..53u64])
+    assert read_save(mut loaded, words[0u64..65u64])
     for i in 0u64..ITEM_COUNT { assert loaded.items[i] == s.items[i] }
 }
 
@@ -4542,10 +4734,10 @@ test "fangs and the fang blade are saved, and a 44 word save loads unchanged wit
     let s = Model { hero_hp: 11u32, trip_xp: 5u32, gold: 7u32, best_floor: 10u32, boss_beaten: true, floor: 3u32, in_town: false, fangs: 2u32, fangs_value: 140u32, trip_fangs: 1u32, trip_fangs_value: 80u32 }
     s.items[FANG_BLADE] = 1u32
     s.items[POTION] = 3u32
-    let words: [u32; 53] = [0u32; 53]
-    assert write_save(s, mut words[0u64..53u64]) == 53u32
+    let words: [u32; 65] = [0u32; 65]
+    assert write_save(s, mut words[0u64..65u64]) == 65u32
     let loaded = Model {}
-    assert read_save(mut loaded, words[0u64..53u64])
+    assert read_save(mut loaded, words[0u64..65u64])
     assert loaded.fangs == 2u32 && loaded.fangs_value == 140u32 && loaded.trip_fangs == 1u32 && loaded.trip_fangs_value == 80u32
     assert loaded.items[FANG_BLADE] == 1u32 && loaded.hero_attack == 19u32
     // the first 44 words are the save of before
@@ -4553,12 +4745,12 @@ test "fangs and the fang blade are saved, and a 44 word save loads unchanged wit
     assert read_save(mut old, words[0u64..44u64])
     assert old.fangs == 0u32 && old.trip_fangs == 0u32 && old.fangs_value == 0u32 && old.items[FANG_BLADE] == 0u32 && old.hero_attack == 5u32
     assert old.gold == 7u32 && old.items[POTION] == 3u32 && old.best_floor == 10u32 && old.boss_beaten && old.floor == 3u32 && old.trip_xp == 5u32 && !old.in_town
-    let again: [u32; 53] = [0u32; 53]
-    assert write_save(old, mut again[0u64..53u64]) == 53u32
+    let again: [u32; 65] = [0u32; 65]
+    assert write_save(old, mut again[0u64..65u64]) == 65u32
     for i in 0u64..44u64 { assert again[i] == words[i] }
     // a falling hero is saved without the fang of this trip
     take_hit(mut s, 999u32)
-    assert write_save(s, mut words[0u64..53u64]) == 53u32 && read_save(mut loaded, words[0u64..53u64])
+    assert write_save(s, mut words[0u64..65u64]) == 65u32 && read_save(mut loaded, words[0u64..65u64])
     assert loaded.in_town && loaded.fangs == 2u32 && loaded.fangs_value == 140u32
 }
 
@@ -5020,8 +5212,8 @@ test "another hero or a reload does not end a wait" {
     assert read_settings(mut s, account[0u64..6u64]) && skill_of(s, 0u64).name == "Ember Sweep" && s.dungeon.fighters[ME].skill_ms[0] == left
     tick(mut s, 0, 0, HOLDS_SKILL, 16u32)
     assert s.dungeon.fighters[ME].skill_ms[0] == left - 16u32
-    let words: [u32; 53] = [0u32; 53]
-    assert write_save(s, mut words[0u64..53u64]) == 53u32 && read_save(mut s, words[0u64..53u64])
+    let words: [u32; 65] = [0u32; 65]
+    assert write_save(s, mut words[0u64..65u64]) == 65u32 && read_save(mut s, words[0u64..65u64])
     // the page starts with the default hero, the account answers a moment later
     s.look = 0u32
     s.has_account = false
@@ -5071,8 +5263,8 @@ test "a helper without a role comes along to the next floor, and changes nothing
     let s = as_hero(1u32, 5u32)
     s.best_floor = 9u32
     assert add_helper(mut s, 2u32) && s.dungeon.fighters[1].is_helper && s.dungeon.fighters[1].look == 2u32
-    let words: [u32; 53] = [0u32; 53]
-    let other_words: [u32; 53] = [0u32; 53]
+    let words: [u32; 65] = [0u32; 65]
+    let other_words: [u32; 65] = [0u32; 65]
     let hurt = false
     for floor in 1u32..5u32 {
         // one monster is about to hit
@@ -5088,8 +5280,8 @@ test "a helper without a role comes along to the next floor, and changes nothing
             tick(mut s, dx, dy, held, 33u32)
             if s.hero_hp < s.hero_max_hp { hurt = true }
             assert distance(alone.dungeon.fighters[ME].hero, s.dungeon.fighters[ME].hero) == 0.0
-            assert write_save(alone, mut other_words[0u64..53u64]) == 53u32 && write_save(s, mut words[0u64..53u64]) == 53u32
-            for w in 0u64..53u64 { assert words[w] == other_words[w] }
+            assert write_save(alone, mut other_words[0u64..65u64]) == 65u32 && write_save(s, mut words[0u64..65u64]) == 65u32
+            for w in 0u64..65u64 { assert words[w] == other_words[w] }
             // enough hp to stay in the fight
             if s.hero_hp < 10u32 { s.hero_hp = s.hero_max_hp; alone.hero_hp = alone.hero_max_hp }
         }
@@ -5762,6 +5954,7 @@ pub fn on(mut s: Model, move change: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Ms
         Msg.ToggleMute => { s.is_muted = !s.is_muted }
         Msg.CloseVictory => { s.show_victory = false }
         Msg.UseSkill { slot } => use_skill(mut s, slot, 0, 0)
+        Msg.PickTitle { title } => pick_title(mut s, title)
         Msg.Refresh => { s.is_refreshing = false }
     }
     // fallback refresh while in dungeon (instant updates also trigger via ui_rev in map.js)
@@ -5807,10 +6000,10 @@ priv fn in_guild() -> Model {
     s
 }
 
-priv fn save_of(s: Model) -> [u32; 53] {
-    let words = [0u32; 53]
+priv fn save_of(s: Model) -> [u32; 65] {
+    let words = [0u32; 65]
     let len = words.len()
-    assert write_save(s, mut words[0u64..len]) == 53u32
+    assert write_save(s, mut words[0u64..len]) == 65u32
     words
 }
 
@@ -6178,7 +6371,7 @@ test "10000 offers: each rank as often as the table says, never me, never the sa
 priv fn reload(mut s: Model) {
     let words = save_of(s)
     let loaded = Model { look: s.look }
-    assert read_save(mut loaded, words[0u64..53u64])
+    assert read_save(mut loaded, words[0u64..65u64])
     s = move loaded
 }
 
@@ -6390,14 +6583,14 @@ test "a save with three hired: in town one stays and his gold comes back, in the
     let s = Model { offers: 5u32, hired: 7u32, gold: 10u32 }
     let words = save_of(s)
     let loaded = Model {}
-    assert read_save(mut loaded, words[0u64..53u64])
+    assert read_save(mut loaded, words[0u64..65u64])
     assert loaded.hired == 6u32 && loaded.gold == 10u32 + price_on(s, 0u64)
     // once
     reload(mut loaded)
     assert loaded.hired == 6u32 && loaded.gold == 10u32 + price_on(s, 0u64)
     words[5] = 0u32
     let down = Model {}
-    assert read_save(mut down, words[0u64..53u64])
+    assert read_save(mut down, words[0u64..65u64])
     assert down.hired == 7u32 && down.gold == 10u32 && down.dungeon.fighters.len() == 4u64
 }
 
@@ -6414,7 +6607,7 @@ test "my own hero never comes along, also when the account answers after a reloa
     // the save does not know who I am: loaded as the explorer, then the account says it. the same ones again
     let words = save_of(s)
     let loaded = Model {}
-    assert read_save(mut loaded, words[0u64..53u64]) && read_settings(mut loaded, settings[0u64..6u64])
+    assert read_save(mut loaded, words[0u64..65u64]) && read_settings(mut loaded, settings[0u64..6u64])
     for i in 1u64..3u64 { assert loaded.dungeon.fighters[i].look == s.dungeon.fighters[i].look && is_down(loaded.dungeon.fighters[i]) == (i == 1u64) }
 }
 
@@ -6446,7 +6639,7 @@ test "a 50 word save loads without helpers, a 53 word one with them, and wrong b
         for in_town in [0u32, 1u32] {
             words[5] = in_town
             let loaded = Model {}
-            assert read_save(mut loaded, words[0u64..53u64])
+            assert read_save(mut loaded, words[0u64..65u64])
             // nobody lies in town, and only two are hired there
             let bits = if in_town == 0u32 { t[5] } else if t[5] == 7u32 { 6u32 } else { t[5] & 7u32 }
             assert loaded.offers == t[3] && loaded.offers_at == t[4] && loaded.hired == bits & 7u32
@@ -6455,7 +6648,7 @@ test "a 50 word save loads without helpers, a 53 word one with them, and wrong b
     }
     words[50] = 1000001u32
     let refused = Model {}
-    assert !read_save(mut refused, words[0u64..53u64])
+    assert !read_save(mut refused, words[0u64..65u64])
 }
 
 test "from rank C on a helper uses his RING, CHILL or RAGE too, below that never" {
@@ -6912,4 +7105,160 @@ test "a boss switches off a shield after attacking him and comes back after the 
     assert c.dungeon.foes[0].chill_ms == chill_skill.ms / 2u32
     let _ = cast(mut c.dungeon, ME, 1u64, chill_skill, 1.0, 0.0, 0u32, boss_room, DEEP_CAVES_MINI_BOSS)
     assert c.dungeon.foes[0].chill_ms == chill_skill.ms
+}
+
+test "titles are earned for their deeds once, not for almost" {
+    // Slime Sweeper: 99 no, 100 yes, 101 stays once
+    let s = Model { in_town: false, floor: 1u32, fights_won: 98u32 }
+    s.dungeon.killed = 1u32
+    reward(mut s, Kills { count: 1u32, xp: 5u32, name: "Cave Slime" })
+    assert !has_title(s, TITLE_SLIME_SWEEPER)
+    reward(mut s, Kills { count: 1u32, xp: 5u32, name: "Cave Slime" })
+    assert has_title(s, TITLE_SLIME_SWEEPER)
+    let bits = s.title_bits
+    reward(mut s, Kills { count: 1u32, xp: 5u32, name: "Cave Slime" })
+    assert s.title_bits == bits
+
+    // Fang Collector: 2 no, 3 yes on solo return home
+    let fc = Model { in_town: false, floor: 1u32, fangs: 2u32, trip_fangs: 0u32 }
+    go_town(mut fc)
+    assert !has_title(fc, TITLE_FANG_COLLECTOR)
+    let fc2 = Model { in_town: false, floor: 1u32, fangs: 2u32, trip_fangs: 1u32 }
+    go_town(mut fc2)
+    assert has_title(fc2, TITLE_FANG_COLLECTOR)
+
+    // Deep Walker: floor 9 no, floor 10 yes
+    let dw = Model { in_town: false, floor: 9u32, is_record_run: true }
+    clear_floor(mut dw, "Silver Ape")
+    assert !has_title(dw, TITLE_DEEP_WALKER)
+    let dw2 = Model { in_town: false, floor: LAST_FLOOR, is_record_run: true }
+    clear_floor(mut dw2, "Deep Wraith")
+    assert has_title(dw2, TITLE_DEEP_WALKER) && dw2.best_floor == LAST_FLOOR
+
+    // Untouched: boss hit -> no, boss no hit -> yes
+    let ut_hit = Model { in_town: false, floor: DEEP_CAVES_MINI_BOSS, is_record_run: true, was_hit_on_floor: false }
+    take_hit(mut ut_hit, 10u32)
+    assert ut_hit.was_hit_on_floor
+    clear_floor(mut ut_hit, "Horn Brute")
+    assert !has_title(ut_hit, TITLE_UNTOUCHED)
+    let ut_ok = Model { in_town: false, floor: DEEP_CAVES_MINI_BOSS, is_record_run: true, was_hit_on_floor: false }
+    clear_floor(mut ut_ok, "Horn Brute")
+    assert has_title(ut_ok, TITLE_UNTOUCHED)
+
+    // Fast Feet: < 360000 ms yes, == 360000 ms no
+    let ff_no = Model { in_town: false, floor: DEEP_CAVES_MINI_BOSS, is_record_run: true, is_fast_run: true, trip_ms: FAST_FEET_MS }
+    clear_floor(mut ff_no, "Horn Brute")
+    assert !has_title(ff_no, TITLE_FAST_FEET)
+    let ff_ok = Model { in_town: false, floor: DEEP_CAVES_MINI_BOSS, is_record_run: true, is_fast_run: true, trip_ms: FAST_FEET_MS - 50u32 }
+    clear_floor(mut ff_ok, "Horn Brute")
+    assert has_title(ff_ok, TITLE_FAST_FEET)
+
+    // Empty Pockets: potion or blue potion ends it
+    let ep_pot = Model { in_town: false, floor: LAST_FLOOR, is_record_run: true, is_no_potion_run: true, hero_hp: 5u32 }
+    ep_pot.items[POTION] = 1u32
+    drink(mut ep_pot, POTION)
+    assert !ep_pot.is_no_potion_run
+    clear_floor(mut ep_pot, "Deep Wraith")
+    assert !has_title(ep_pot, TITLE_EMPTY_POCKETS)
+
+    let ep_ok = Model { in_town: false, floor: LAST_FLOOR, is_record_run: true, is_no_potion_run: true }
+    clear_floor(mut ep_ok, "Deep Wraith")
+    assert has_title(ep_ok, TITLE_EMPTY_POCKETS)
+
+    // Status Update triggers once on a new title
+    assert has_grown(Status { titles: 0u32 }, Status { titles: title_bit(TITLE_DEEP_WALKER) })
+    assert !has_grown(Status { titles: title_bit(TITLE_DEEP_WALKER) }, Status { titles: title_bit(TITLE_DEEP_WALKER) })
+}
+
+test "pause, sheet, settings, reload, helpers and party give no record" {
+    let s = Model {}
+    enter_dungeon(mut s)
+    assert s.is_record_run && s.is_fast_run && s.is_no_potion_run && !s.floor_started
+    // first step starts timers
+    tick(mut s, 0, -1, 0u32, 50u32)
+    assert s.floor_started && s.floor_ms == 50u32 && s.trip_ms == 50u32
+    // paused: time stands still
+    s.is_paused = true
+    tick(mut s, 0, -1, 0u32, 50u32)
+    assert s.floor_ms == 50u32 && s.trip_ms == 50u32
+    // hero sheet open: time stands still
+    s.is_paused = false
+    s.show_stats = true
+    tick(mut s, 0, -1, 0u32, 50u32)
+    assert s.floor_ms == 50u32 && s.trip_ms == 50u32
+    // settings open: time stands still
+    s.show_stats = false
+    s.show_settings = true
+    tick(mut s, 0, -1, 0u32, 50u32)
+    assert s.floor_ms == 50u32 && s.trip_ms == 50u32
+    // reload in dungeon ends record run and fast run
+    s.show_settings = false
+    let words = [0u32; 65]
+    assert write_save(s, mut words[0u64..65u64]) == 65u32
+    let loaded = Model {}
+    assert read_save(mut loaded, words[0u64..65u64])
+    assert !loaded.is_record_run && !loaded.is_fast_run && !loaded.is_no_potion_run
+
+    // with a helper hired, no record run or title
+    let h = Model { hired: 1u32, offers: 7u32 }
+    enter_dungeon(mut h)
+    assert !h.is_record_run && !h.is_fast_run && !h.is_no_potion_run
+    h.floor = LAST_FLOOR
+    clear_floor(mut h, "Deep Wraith")
+    assert h.title_bits == 0u32 && h.best_times[9] == 0u32
+
+    // in a party, no record or title
+    let p = Model { is_in_party: true, is_record_run: true, floor: LAST_FLOOR }
+    clear_floor(mut p, "Deep Wraith")
+    assert p.title_bits == 0u32 && p.best_times[9] == 0u32
+}
+
+test "best floor times keep faster runs and clean invalid saves" {
+    let s = Model { in_town: false, floor: 1u32, is_record_run: true, floor_ms: 8200u32 }
+    clear_floor(mut s, "Cave Slime")
+    assert s.best_times[0] == 82u32
+    // slower time does not overwrite
+    s.floor_ms = 9500u32
+    clear_floor(mut s, "Cave Slime")
+    assert s.best_times[0] == 82u32
+    // faster time replaces
+    s.floor_ms = 6400u32
+    clear_floor(mut s, "Cave Slime")
+    assert s.best_times[0] == 64u32
+    // sub-5s time is ignored
+    s.floor_ms = 4900u32
+    clear_floor(mut s, "Cave Slime")
+    assert s.best_times[0] == 64u32
+
+    // pick title works only for owned titles
+    pick_title(mut s, 1u32)
+    assert s.chosen_title == 0u32
+    s.title_bits = title_bit(TITLE_DEEP_WALKER)
+    pick_title(mut s, 6u32)
+    assert s.chosen_title == 6u32
+    pick_title(mut s, 0u32)
+    assert s.chosen_title == 0u32
+    pick_title(mut s, 6u32)
+
+    // save & load keeps valid values and cleans invalid ones
+    s.best_floor = 5u32
+    let words = [0u32; 65]
+    assert write_save(s, mut words[0u64..65u64]) == 65u32
+    words[OLD_53_SAVE_WORDS] = 0b100000u32 | 64u32
+    words[TIMES_AT + 5u64] = 100u32
+    words[TIMES_AT + 6u64] = 100u32
+    words[TIMES_AT + 1u64] = 49u32
+    let loaded = Model {}
+    assert read_save(mut loaded, words[0u64..65u64])
+    assert loaded.title_bits == title_bit(TITLE_DEEP_WALKER)
+    assert loaded.chosen_title == 6u32
+    assert loaded.best_times[0] == 64u32
+    assert loaded.best_times[1] == 0u32
+    assert loaded.best_times[5] == 0u32
+    assert loaded.best_times[6] == 0u32
+
+    // old 53-word save loads with no titles and no times
+    let old53 = Model {}
+    assert read_save(mut old53, words[0u64..53u64])
+    assert old53.title_bits == 0u32 && old53.chosen_title == 0u32 && old53.best_times[0] == 0u32
 }

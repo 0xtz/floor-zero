@@ -35,3 +35,11 @@ Before running a party server on Railway (or rolling deploys):
    (Also included in `site/db/schema.sql`.)
 2. **Railway shutdown grace period:** set Railway to wait at least **10 seconds** after `SIGTERM` before `SIGKILL` (`RAILWAY_DEPLOYMENT_DRAINING_SECONDS=10` or service shutdown timeout >= 10 s). On `SIGTERM`, `site/server.ts` stops accepting new rooms, sends every party hero home, saves all of them, tells everyone "The game was updated", and exits within 9 seconds (`SHUTDOWN_TIMEOUT_MS = 9_000`, `STOP_MAX_MS = 7_500`).
 3. **Crash recovery:** while a party runs, the server refreshes `in_party_since = NOW()` every 5 seconds. If the server dies with `kill -9`, heartbeats stop and the lock automatically expires **15 seconds** after the last heartbeat, so nobody is locked forever. Heroes keep what was saved on the last new floor.
+
+## Titles and floor records (step 024, owner steps by hand)
+After a `pg_dump` backup, add the 2 new nullable columns to the real database (safe to run twice). The site and game still work fully before these columns are added (login, save, load, and board all fall back gracefully):
+```sql
+ALTER TABLE hero_stats ADD COLUMN IF NOT EXISTS chosen_title INTEGER;
+ALTER TABLE hero_stats ADD COLUMN IF NOT EXISTS best_floor10_tenths INTEGER;
+```
+(Also included in `site/db/schema.sql`.)
