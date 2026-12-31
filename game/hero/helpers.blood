@@ -1,0 +1,58 @@
+/// The helpers who came along with him.
+namespace preview
+
+priv fn move_my_helpers(mut s: Model, ms: u32) -> Kills {
+    if s.dungeon.fighters.len() <= 1u64 { return Kills {} }
+    s.dungeon.fighters[s.me].hp = s.hero_hp
+    s.dungeon.fighters[s.me].max_hp = s.hero_max_hp
+    let step = hero_speed_px(s) * ms.to_f32() / 1000.0
+    let won = move_helpers(mut s.dungeon, s.me, dungeon_room(s.floor), s.floor, step, ms)
+    if s.dungeon.fighters[s.me].hp != s.hero_hp {
+        s.hero_hp = s.dungeon.fighters[s.me].hp
+        s.ui_rev += 1u32
+    }
+    won
+}
+
+priv fn helper_of(look: u32, level: u32) -> Fighter {
+    let hero = current_hero()
+    let kind = LOOKS[look.to_u64()].role
+    let role = ROLES[kind.to_u64()]
+    let max_hp = part_of(hero.max_hp + level * 5u32, role.hp)
+    Fighter {
+        is_helper: true
+        look
+        role: kind
+        hp: max_hp
+        max_hp
+        attack: part_of(hero.attack + level, role.attack)
+        defense: hero.defense + level + role.defense
+        speed: hero.speed + level
+    }
+}
+
+// one more helper of this level who looks like `look`: a hero without gear and stat points, and his role on top.
+// false when there is no such look or level, or no place left
+priv fn add_helper(mut s: Model, look: u32, level: u32 = 0u32) -> bool {
+    if look >= LOOK_COUNT || level > 1000u32 || s.dungeon.fighters.len() >= MOST_FIGHTERS { return false }
+    let a = helper_of(look, level)
+    // on a floor that is already loaded he comes to where I am
+    a.hero = s.dungeon.fighters[s.me].hero
+    s.dungeon.fighters.push(a)
+    true
+}
+
+// what the monsters hit in one moment, see `move_foes`
+priv fn hit_helpers(mut s: Model, hits: [u32; 4]) {
+    for i in 0u64..s.dungeon.fighters.len() {
+        let a = s.dungeon.fighters[i]
+        if !a.is_helper || hits[i] == 0u32 { continue }
+        a.hp = hp_after_hit(a.hp, damage_dealt(hits[i], a.defense))
+        if a.hp == 0u32 {
+            a.fall_ms = 1u32
+            a.is_walking = false
+            end_skills(mut a)
+        }
+        s.dungeon.fighters[i] = a
+    }
+}

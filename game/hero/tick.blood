@@ -1,0 +1,203 @@
+/// One moment of the game alone: the keys, the windows, the hero, then the world.
+namespace preview
+
+priv fn hero_speed_px(s: Model) -> f32 {
+    let speed = walk_speed(s.hero_speed)
+    let running = if has_quick_feet(s) { speed * 1.2 } else { speed }
+    if s.dungeon.fighters[s.me].rage_ms > 0u32 { running * 1.2 } else { running }
+}
+
+// what the player holds down, same bits as in web/map.js
+priv const HOLDS_SWING: u32 = 1u32
+priv const HOLDS_POWER: u32 = 2u32
+priv const HOLDS_JUMP: u32 = 4u32
+// map.js sends these two once for each press
+priv const TAPS_POTION: u32 = 8u32
+priv const TAPS_BIG_POTION: u32 = 16u32
+priv const TAPS_BOMB: u32 = 64u32
+priv const HOLDS_BOLT: u32 = 128u32
+priv const TAPS_BLUE_POTION: u32 = 256u32
+priv const TAPS_SCROLL: u32 = 512u32
+// not a key: map.js sets it on a touch screen without a keyboard
+priv const IS_TOUCH: u32 = 32u32
+priv const IS_TABBED: u32 = 1024u32
+// X or Enter: uses what he stands at, and presses what is chosen in a list
+priv const TAPS_USE: u32 = 2048u32
+priv const TAPS_ESCAPE: u32 = 4096u32
+// the I key or the profile menu
+priv const TAPS_SHEET: u32 = 8192u32
+// the O key or the profile menu
+priv const TAPS_SETTINGS: u32 = 16384u32
+// V and Z
+priv const HOLDS_SKILL: u32 = 32768u32
+priv const HOLDS_SECOND_SKILL: u32 = 65536u32
+
+// a slow frame must not carry anyone through a wall
+priv const MOST_MS: u32 = 50u32
+
+// one moment of the world (town or dungeon) for one who plays alone. a party has its own, see `party_step`
+priv fn tick(mut s: Model, dx: i32, dy: i32, held: u32, real_ms: u32) {
+    let ms = if real_ms > MOST_MS { MOST_MS } else { real_ms }
+    // the game waits, in town too
+    if !use_windows(mut s, held) { return }
+    s.dungeon.luck += ms.to_u64()
+    pass_moment(mut s, ms)
+    if s.in_town {
+        tick_town(mut s, dx, dy, held, ms)
+        return
+    }
+    if s.hero_hp == 0u32 {
+        // the monsters go on, but hit nobody
+        let _ = move_foes(mut s.dungeon, dungeon_room(s.floor), s.floor, ms)
+        let _ = move_props(mut s.dungeon, dungeon_room(s.floor), s.floor, [s.hero_attack; 4], ms)
+        // they do not fight on alone
+        let _ = move_my_helpers(mut s, ms)
+        fall(mut s, ms)
+        return
+    }
+    if tick_hero(mut s, dx, dy, held, ms) { tick_world(mut s, ms) }
+}
+
+// pause and windows, and the keys for them. false while the hero has to stand still
+priv fn use_windows(mut s: Model, held: u32, allow_pause: bool = true) -> bool {
+    if held & TAPS_ESCAPE != 0u32 {
+        if s.show_victory { s.show_victory = false } else if s.is_at_guild { s.is_at_guild = false } else if s.show_settings { s.show_settings = false } else if s.show_stats { s.show_stats = false } else if allow_pause { s.is_paused = !s.is_paused } else { return true }
+        s.ui_rev += 1u32
+        return false
+    }
+    if s.is_paused { return false }
+    let is_touch = held & IS_TOUCH != 0u32
+    if is_touch != s.is_touch {
+        s.is_touch = is_touch
+        s.ui_rev += 1u32
+    }
+    let is_tabbed = held & IS_TABBED != 0u32
+    if is_tabbed != s.is_tabbed {
+        s.is_tabbed = is_tabbed
+        s.ui_rev += 1u32
+    }
+    if s.show_victory {
+        if held & TAPS_USE != 0u32 {
+            s.show_victory = false
+            s.ui_rev += 1u32
+        }
+        return false
+    }
+    if held & TAPS_SHEET != 0u32 {
+        toggle_stats(mut s)
+        s.ui_rev += 1u32
+    }
+    if held & TAPS_SETTINGS != 0u32 {
+        toggle_settings(mut s)
+        s.ui_rev += 1u32
+    }
+    !s.show_settings && (s.in_town || !s.show_stats)
+}
+
+// what goes on also in town
+priv fn pass_moment(mut s: Model, ms: u32) {
+    pass_waits(mut s, ms)
+    if s.toast_ms > 0u32 {
+        s.toast_ms = less(s.toast_ms, ms)
+        if s.toast_ms == 0u32 { s.ui_rev += 1u32 }
+    }
+}
+
+// what one hero does in the dungeon: keys, walking, hits, items. false when he left or won, then alone the world waits too
+priv fn tick_hero(mut s: Model, dx: i32, dy: i32, held: u32, ms: u32) -> bool {
+    let is_action = dx != 0 || dy != 0 || (held & (HOLDS_SWING | HOLDS_POWER | HOLDS_JUMP | HOLDS_SKILL | HOLDS_SECOND_SKILL | TAPS_BOMB | HOLDS_BOLT)) != 0u32
+    if s.is_record_run && is_solo_run(s) && s.floor != DEEP_CAVES_SAFE {
+        if is_action && !is_cleared(s.dungeon, s.floor) {
+            if !s.floor_started { s.floor_started = true }
+            if s.is_fast_run && !s.trip_started { s.trip_started = true }
+        }
+        // it stops at 10 hours: the server refuses words above a million, and with them the whole save
+        if s.floor_started && !is_cleared(s.dungeon, s.floor) && s.floor_ms < MOST_RECORD_MS { s.floor_ms += ms }
+        if s.is_fast_run && s.trip_started && s.floor <= DEEP_CAVES_MINI_BOSS && s.trip_ms < FAST_FEET_MS { s.trip_ms += ms }
+    }
+    if held & TAPS_POTION != 0u32 { drink(mut s, POTION) }
+    if held & TAPS_BIG_POTION != 0u32 { drink(mut s, BIG_POTION) }
+    if held & TAPS_SCROLL != 0u32 && s.items[SCROLL] > 0u32 {
+        s.items[SCROLL] -= 1u32
+        go_town(mut s)
+        return false
+    }
+    let room = dungeon_room(s.floor)
+    pass_time(mut s.dungeon.fighters[s.me], ms)
+    if held & TAPS_BLUE_POTION != 0u32 && s.items[BLUE_POTION] > 0u32 && has_power_strike(s) && s.dungeon.fighters[s.me].power_ms > 0u32 {
+        s.items[BLUE_POTION] -= 1u32
+        s.is_no_potion_run = false
+        s.dungeon.fighters[s.me].power_ms = 0u32
+        s.ui_rev += 1u32
+    }
+    if held & HOLDS_SKILL != 0u32 { use_skill(mut s, 0u64, dx, dy) }
+    if held & HOLDS_SECOND_SKILL != 0u32 { use_skill(mut s, 1u64, dx, dy) }
+    if s.dungeon.fighters[s.me].dash > 0.0 {
+        let won = rush(mut s.dungeon, s.me, room, s.floor, ms)
+        reward(mut s, won)
+    } else {
+        walk(mut s.dungeon.fighters[s.me].hero, room, dx, dy, hero_speed_px(s) * ms.to_f32() / 1000.0)
+    }
+    if s.show_victory { return false }
+    if held & HOLDS_JUMP != 0u32 && s.dungeon.fighters[s.me].jump_ms == 0u32 { s.dungeon.fighters[s.me].jump_ms = JUMP_WAIT_MS }
+    if s.dungeon.fighters[s.me].swing_ms == 0u32 {
+        let is_power = held & HOLDS_POWER != 0u32 && has_power_strike(s) && s.dungeon.fighters[s.me].power_ms == 0u32
+        if is_power || held & HOLDS_SWING != 0u32 {
+            swing_at_foes(mut s, is_power)
+            if s.show_victory { return false }
+        }
+    }
+    let hero = s.dungeon.fighters[s.me].hero
+    if held & TAPS_BOMB != 0u32 && s.items[BOMB] > 0u32 {
+        s.items[BOMB] -= 1u32
+        s.dungeon.props.push(Prop { kind: PROP_BOMB, at: hero, owner: s.me, ms: BOMB_MS })
+        s.ui_rev += 1u32
+    }
+    if held & HOLDS_BOLT != 0u32 && s.items[SPELL_BOOK] > 0u32 && s.dungeon.fighters[s.me].bolt_ms == 0u32 {
+        s.dungeon.fighters[s.me].bolt_ms = BOLT_WAIT_MS
+        s.dungeon.props.push(Prop { kind: PROP_BOLT, at: hero, owner: s.me })
+        s.ui_rev += 1u32
+    }
+    if s.floor == DEEP_CAVES_SAFE { rest_at_fire(mut s, distance(hero, Walker { x: CAMP_X, y: CAMP_Y }), 90.0) }
+    true
+}
+
+// what comes after the hero: bombs, bolts and helpers, what lies there for him, spawning and monsters
+priv fn tick_world(mut s: Model, ms: u32) {
+    let room = dungeon_room(s.floor)
+    let attacks = attacks_now(s)
+    let won = move_props(mut s.dungeon, room, s.floor, attacks, ms)
+    let helped = move_my_helpers(mut s, ms)
+    for i in 0u64..MOST_FIGHTERS { if i != s.me { add_kills(mut helped, won[i]) } }
+    reward(mut s, won[s.me], helped)
+    if s.show_victory { return }
+    find_things(mut s)
+    let rush_event = rush_step(mut s.dungeon, s.floor, ms)
+    if rush_event == RUSH_EVENT_WARN {
+        s.message = "Monster rush!"
+        s.note = "Walls are shaking! South door stays open"
+        s.toast_ms = RUSH_WARN_MS + 1500u32
+        s.ui_rev += 1u32
+    } else if rush_event == RUSH_EVENT_SURVIVED {
+        let bonus = s.dungeon.rush_bonus_value
+        s.dungeon.rush_bonus_value = 0u32
+        s.trip_stones_value += bonus
+        s.message = "You survived!"
+        s.note = if bonus > 0u32 { "Double stones (+${bonus} g) · +1 crystal" } else { "Double stones · +1 crystal" }
+        s.toast_ms = 4500u32
+        s.ui_rev += 1u32
+    }
+    spawn_some(mut s.dungeon, s.floor, ms)
+    let hits = move_foes(mut s.dungeon, room, s.floor, ms)
+    hit_helpers(mut s, hits)
+    if hits[s.me] > 0u32 { take_hit(mut s, hits[s.me]) }
+    if takes_doors(mut s) { go_deeper(mut s) }
+}
+
+// the chest and the stones he stands at
+priv fn find_things(mut s: Model) {
+    use_chest(mut s)
+    for i in 0u64..s.dungeon.fighters.len() {
+        if i == s.me || s.dungeon.fighters[i].role == SCOUT && !is_down(s.dungeon.fighters[i]) { pick_up(mut s, i) }
+    }
+}

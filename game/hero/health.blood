@@ -1,0 +1,81 @@
+/// How he loses HP, gets it back, falls and dies.
+namespace preview
+
+// hp left after a hit, never below 0
+priv fn hp_after_hit(hp: u32, damage: u32) -> u32 {
+    if damage >= hp { 0u32 } else { hp - damage }
+}
+
+// defense blocks damage, but a hit always does at least a quarter of the attack, rounded up
+priv fn damage_dealt(attack: u32, defense: u32) -> u32 {
+    let least = if attack == 0u32 { 1u32 } else { (attack + 3u32) / 4u32 }
+    if attack > defense + least { attack - defense } else { least }
+}
+
+priv fn lose_trip(mut s: Model) {
+    s.trip_xp = 0u32
+    s.trip_stones = 0u32
+    s.trip_stones_value = 0u32
+    s.trip_fangs = 0u32
+    s.trip_fangs_value = 0u32
+}
+
+// a monster hits the hero; at 0 hp the trip is lost and the hero falls, see `fall`.
+// in a party `keep_trip` keeps the trip while lying there so a friend can help him up
+priv fn take_hit(mut s: Model, strength: u32, keep_trip: bool = false) {
+    let had_skill = has_tough_skin(s)
+    let block = if had_skill { s.hero_defense + 2u32 } else { s.hero_defense }
+    let damage = damage_dealt(strength, block)
+    s.damage_taken += damage
+    s.was_hit_on_floor = true
+    if has_tough_skin(s) && !had_skill { s.note = "Tough Skin unlocked: hits do 2 less" }
+    s.hero_hp = hp_after_hit(s.hero_hp, damage)
+    s.ui_rev += 1u32
+    if s.hero_hp == 0u32 {
+        if !keep_trip {
+            s.message = "You died. Lost ${trip_text(s)}"
+            lose_trip(mut s)
+        }
+        s.dungeon.fighters[s.me].fall_ms = 1u32
+        end_skills(mut s.dungeon.fighters[s.me])
+    }
+}
+
+// the dying hero lies there for a moment, then wakes in town
+priv fn fall(mut s: Model, ms: u32) {
+    s.dungeon.fighters[s.me].fall_ms += ms
+    if s.dungeon.fighters[s.me].fall_ms < FALL_MS { return }
+    s.hero_hp = s.hero_max_hp
+    s.has_fallen = true
+    s.in_town = true
+    s.hired = 0u32
+    reset_run_timers(mut s)
+    reset_town_spawn(mut s)
+    s.is_status_update = has_grown(s.before, status_of(s))
+    s.show_stats = s.is_status_update
+    s.show_settings = false
+    s.ui_rev += 1u32
+}
+
+priv fn heal(mut s: Model) {
+    if !s.in_town && s.floor != DEEP_CAVES_SAFE { return }
+    s.hero_hp = s.hero_max_hp
+    for i in 0u64..s.dungeon.fighters.len() {
+        if !is_down(s.dungeon.fighters[i]) { s.dungeon.fighters[i].hp = s.dungeon.fighters[i].max_hp }
+    }
+    s.message = if s.in_town { "You rest by the fire. HP is full" } else { "You rest at the camp fire. HP is full" }
+    s.note = ""
+    s.toast_ms = TOAST_MS
+    s.ui_rev += 1u32
+}
+
+// heals once each time the hero comes this close to a fire
+priv fn rest_at_fire(mut s: Model, far: f32, reach: f32) {
+    if far > reach + 12.0 { s.is_off_heal = true }
+    if s.is_off_heal && far < reach {
+        s.is_off_heal = false
+        let is_hurt = s.hero_hp < s.hero_max_hp
+        for a in s.dungeon.fighters { if a.is_helper && a.hp < a.max_hp { is_hurt = true } }
+        if is_hurt { heal(mut s) }
+    }
+}

@@ -1,0 +1,177 @@
+/// Everything the game knows about one hero, and the short questions about it.
+namespace preview
+
+pub struct Model {
+    hero_level: u32 = 0u32
+    hero_hp: u32 = 20u32
+    hero_max_hp: u32 = 20u32
+    hero_attack: u32 = 5u32
+    hero_defense: u32 = 2u32
+    hero_speed: u32 = 3u32
+    hero_xp: u32 = 0u32
+    // xp won since leaving town: kept on return, lost on death
+    trip_xp: u32 = 0u32
+    // spendable stat points earned on level up (2 per level)
+    stat_points: u32 = 0u32
+    spent_hp: u32 = 0u32
+    spent_attack: u32 = 0u32
+    spent_defense: u32 = 0u32
+    spent_speed: u32 = 0u32
+    magic_stones: u32 = 0u32
+    // same rule as trip_xp
+    trip_stones: u32 = 0u32
+    // what those stones sell for, see stone_value in content.blood
+    stones_value: u32 = 0u32
+    trip_stones_value: u32 = 0u32
+    // rare fangs, apart from the stones: the Guild buys them one by one or makes one into the Fang Blade
+    fangs: u32 = 0u32
+    trip_fangs: u32 = 0u32
+    // what all of them together sell for
+    fangs_value: u32 = 0u32
+    trip_fangs_value: u32 = 0u32
+    gold: u32 = 0u32
+    // how many of each SHOP item the hero has
+    items: [u32; 21] = [0u32; 21]
+    in_town: bool = true
+    floor: u32 = 1u32
+    // deepest floor ever cleared (0..10), the safe floor counts on entering. kept across death and reloads
+    best_floor: u32 = 0u32
+    // play counters that unlock skills
+    damage_taken: u32 = 0u32
+    fights_won: u32 = 0u32
+    times_run: u32 = 0u32
+    boss_beaten: bool = false
+    message: str = "You are in town"
+    note: str = "WASD walk · North: Dungeon · West: Heal · East: Guild"
+    town_hero: Walker = Walker { x: TOWN_SPAWN_X, y: TOWN_SPAWN_Y, facing: FACE_DOWN }
+    town_jump_ms: u32 = 0u32
+    is_off_gate: bool = false
+    is_off_heal: bool = false
+    // inside the Guild. that is still town: in_town stays true, and the save does not know it
+    is_in_guild: bool = false
+    guild_hero: Walker = Walker { x: GUILD_IN_X, y: GUILD_IN_Y, facing: FACE_UP }
+    // where a tap sent him, what he wants there, and the time until he gives up
+    goal: Walker = Walker {}
+    goal_place: u32 = NO_PLACE
+    goal_ms: u32 = 0u32
+    // the corners on the way there, and the one he goes to now
+    goal_way: Vec<Walker> = []
+    goal_at: u64 = 0u64
+    // for Mumble, he says something about it once
+    has_fallen: bool = false
+    // a list is open. the hero stands still meanwhile
+    is_at_guild: bool = false
+    // whose list: RECEPTION only sells, SHOP_CORNER has everything. on a plate it is the card of the helper there
+    counter: u32 = SHOP_CORNER
+    // the helpers for hire: the number they come from (0 = none yet), fights_won when they came,
+    // and who is hired, one bit for each plate. all three are saved
+    offers: u32 = 0u32
+    offers_at: u32 = 0u32
+    hired: u32 = 0u32
+    // titles earned (bits 0..5), chosen title (0 = none, 1..6 = title index + 1), best floor times in tenths of a second (0 = none)
+    title_bits: u32 = 0u32
+    chosen_title: u32 = 0u32
+    best_times: [u32; 10] = [0u32; 10]
+    // solo record & "in one trip" tracking (not saved: a reload ends them)
+    is_record_run: bool = false
+    floor_started: bool = false
+    floor_ms: u32 = 0u32
+    is_fast_run: bool = false
+    trip_started: bool = false
+    trip_ms: u32 = 0u32
+    was_hit_on_floor: bool = false
+    is_no_potion_run: bool = false
+    // he walks home with a key held down: that key must not scroll the news away before he reads it
+    is_sheet_waiting: bool = false
+    // what the gold frame is on: a place in SHOP, CHOOSE_SELL, CHOOSE_FANG, CHOOSE_HIRE or CHOOSE_CLOSE
+    choice: u64 = CHOOSE_CLOSE
+    // the choice the list was last scrolled to
+    shown_choice: u64 = CHOOSE_CLOSE
+    // the way held in the shop, and the time until it moves on
+    menu_dx: i32 = 0
+    menu_dy: i32 = 0
+    menu_wait_ms: u32 = 0u32
+    shop_columns: u64 = 3u64
+    // the browser's own focus ring is shown instead of the gold frame
+    is_tabbed: bool = false
+    is_paused: bool = false
+    show_stats: bool = false
+    show_settings: bool = false
+    // numbers of LOOKS: the one of the account, and the one shown in the settings
+    look: u32 = 0u32
+    picked_look: u32 = 0u32
+    look_state: u32 = 0u32
+    // only an account can keep another look
+    has_account: bool = false
+    settings_tab: u32 = TAB_HERO
+    // waits for web/window.js, which does it once
+    asked: u32 = 0u32
+    account_name: str = "Guest"
+    account_status: str = ""
+    // percent. web/audio.js keeps and plays them
+    sound: u32 = 60u32
+    music: u32 = 40u32
+    is_muted: bool = false
+    // percent (100 to 200 in steps of 25). web/zoom.js keeps it in this browser
+    zoom: u32 = ZOOM_MIN
+    show_victory: bool = false
+    // the hero as he left town, and whether the sheet shows what grew since then
+    before: Status = Status {}
+    is_status_update: bool = false
+    toast_ms: u32 = 0u32
+    // time left to show the town's name
+    title_ms: u32 = TITLE_MS
+    // no keyboard, so no way to walk: the town keeps its Heal and Enter Dungeon buttons
+    is_touch: bool = false
+    ui_rev: u32 = 0u32
+    dungeon: Dungeon = Dungeon {}
+    // my place in Dungeon.fighters. only in a party it is not 0
+    me: u64 = 0u64
+    // in the browser, in a party: which windows the server said are open, see `apply_party`
+    party_windows: u32 = 0u32
+    // kill goal sent by the server while in a party (0 = solo, compute from s.dungeon)
+    party_needed: u32 = 0u32
+    // in the browser: the server runs this trip
+    is_in_party: bool = false
+    // a Refresh is on its way, see `on`
+    is_refreshing: bool = false
+}
+
+// my place when I play alone, see Model.me
+priv const ME: u64 = 0u64
+
+priv const TOAST_MS: u32 = 3400u32
+priv const TITLE_MS: u32 = 2000u32
+
+priv const LAST_FLOOR: u32 = DEEP_CAVES_FLOORS
+
+// the current hero. there is one today: a choice between several goes here
+priv fn current_hero() -> Hero { explorer() }
+
+priv fn needed_now(s: Model) -> u32 {
+    if s.party_needed > 0u32 { s.party_needed } else { scaled_kills_needed(s.dungeon, s.floor) }
+}
+
+priv fn is_cleared_now(s: Model) -> bool { s.dungeon.killed >= needed_now(s) }
+
+priv fn is_floor_open(s: Model) -> bool {
+    s.floor <= s.best_floor || is_cleared_now(s)
+}
+
+priv fn stones_text(count: u32) -> str {
+    if count == 1u32 { "1 magic stone" } else { "${count} magic stones" }
+}
+
+// what a trip brought or lost
+priv fn trip_text(s: Model) -> str {
+    let stones = stones_text(s.trip_stones)
+    if s.trip_fangs == 0u32 { return "${s.trip_xp} XP and $stones" }
+    "${s.trip_xp} XP, $stones and ${s.trip_fangs} ${if s.trip_fangs == 1u32 { "fang" } else { "fangs" }}"
+}
+
+priv fn say(mut s: Model, message: str) {
+    s.message = message.clone()
+    s.note = ""
+    s.toast_ms = TOAST_MS
+    s.ui_rev += 1u32
+}

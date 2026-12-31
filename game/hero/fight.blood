@@ -1,0 +1,96 @@
+/// What he does to monsters: swings, skills, their waits, and the reward.
+namespace preview
+
+// the V (0) or Z (1) skill of the hero he looks like
+priv fn skill_of(s: Model, slot: u64) -> Skill { SKILLS[s.look.to_u64()][slot] }
+priv fn has_skill(level: u32, slot: u64) -> bool { slot == 0u64 || level >= SECOND_SKILL_LEVEL }
+
+// how far a skill is on its way to ready, 0 to 1. another hero's skill may have a shorter wait than what is left
+priv fn ready_part(s: Model, slot: u64) -> f32 {
+    let wait = skill_of(s, slot).wait_ms
+    let left = s.dungeon.fighters[s.me].skill_ms[slot]
+    if left >= wait { 0.0 } else { 1.0 - left.to_f32() / wait.to_f32() }
+}
+
+// how long Power Strike needs to be ready again
+priv fn power_wait(s: Model) -> u32 { POWER_MS * (100u32 - bonus(s, POWER_RINGS)) / 100u32 }
+
+// his attack now, a RAGE counts for everything he does
+priv fn attack_now(s: Model) -> u32 { part_of(s.hero_attack, 100u32 + s.dungeon.fighters[s.me].rage) }
+
+// what each fighter's things on the floor do now
+priv fn attacks_now(s: Model) -> [u32; 4] {
+    let attacks = [0u32; 4]
+    for i in 0u64..s.dungeon.fighters.len() { attacks[i] = if i == s.me { attack_now(s) } else { s.dungeon.fighters[i].attack } }
+    attacks
+}
+
+// the waits also go on in town, or loading a save there would shorten them
+priv fn pass_waits(mut s: Model, ms: u32) {
+    if ms == 0u32 { return }
+    for slot in 0u64..2u64 {
+        let old = s.dungeon.fighters[s.me].skill_ms[slot]
+        if old == 0u32 { continue }
+        let old_part = ready_part(s, slot)
+        s.dungeon.fighters[s.me].skill_ms[slot] = if old == WHOLE_WAIT { skill_of(s, slot).wait_ms } else { less(old, ms) }
+        // the hotbar fills in steps, drawing it every frame would be a waste
+        let part = ready_part(s, slot)
+        if !s.in_town && (old_part * FILL_STEPS).to_u32() != (part * FILL_STEPS).to_u32() { s.ui_rev += 1u32 }
+    }
+    let old_pot = s.dungeon.fighters[s.me].potion_ms
+    if old_pot > 0u32 {
+        let old_pot_part = potion_ready_part(s)
+        s.dungeon.fighters[s.me].potion_ms = if old_pot == WHOLE_WAIT { POTION_WAIT_MS } else { less(old_pot, ms) }
+        let pot_part = potion_ready_part(s)
+        if !s.in_town && (old_pot_part * FILL_STEPS).to_u32() != (pot_part * FILL_STEPS).to_u32() { s.ui_rev += 1u32 }
+    }
+}
+
+// V or Z. dx and dy are the way he walks, standing still he aims where he looks
+priv fn use_skill(mut s: Model, slot: u64, dx: i32, dy: i32) {
+    if s.in_town || s.hero_hp == 0u32 || s.is_paused || s.show_stats || s.show_settings || s.show_victory { return }
+    if !has_skill(s.hero_level, slot) || s.dungeon.fighters[s.me].skill_ms[slot] > 0u32 || s.dungeon.fighters[s.me].dash > 0.0 { return }
+    let skill = skill_of(s, slot)
+    if skill.kind == HEAL {
+        if s.hero_hp >= s.hero_max_hp { return }
+        let hp = s.hero_hp + part_of(s.hero_max_hp, skill.power)
+        s.hero_hp = if hp > s.hero_max_hp { s.hero_max_hp } else { hp }
+    }
+    let facing = s.dungeon.fighters[s.me].hero.facing
+    let way_x = if dx != 0 { dx.to_f32() } else if dy != 0 { 0.0 } else if facing == FACE_RIGHT { 1.0 } else if facing == FACE_LEFT { -1.0 } else { 0.0 }
+    let way_y = if dy != 0 { dy.to_f32() } else if dx != 0 { 0.0 } else if facing == FACE_DOWN { 1.0 } else if facing == FACE_UP { -1.0 } else { 0.0 }
+    let long = if way_x != 0.0 && way_y != 0.0 { 0.7071 } else { 1.0 }
+    let attack = attack_now(s)
+    s.dungeon.fighters[s.me].skill_ms[slot] = skill.wait_ms
+    s.ui_rev += 1u32
+    let won = cast(mut s.dungeon, s.me, slot, skill, way_x * long, way_y * long, attack, dungeon_room(s.floor), s.floor)
+    reward(mut s, won)
+}
+
+priv fn swing_at_foes(mut s: Model, is_power: bool) {
+    let damage = if is_power { attack_now(s) * 2u32 } else { attack_now(s) }
+    let won = swing(mut s.dungeon, s.me, dungeon_room(s.floor), s.floor, damage, is_power)
+    if is_power { s.dungeon.fighters[s.me].power_ms = power_wait(s) }
+    reward(mut s, won)
+}
+
+// what the kills of one moment bring, by sword, bomb or bolt. those of helpers do not teach Power Strike
+priv fn reward(mut s: Model, mine: Kills, helped: Kills = Kills {}) {
+    let won = Kills {}
+    add_kills(mut won, helped)
+    add_kills(mut won, mine)
+    if won.count == 0u32 { return }
+    let had_skill = has_power_strike(s)
+    let was_cleared = s.dungeon.killed - won.count >= scaled_kills_needed(s.dungeon, s.floor)
+    s.trip_xp += won.xp
+    s.fights_won += mine.count
+    if mine.count > 0u32 && is_solo_run(s) && s.fights_won >= SLIME_SWEEPER_AT { grant_title(mut s, TITLE_SLIME_SWEEPER) }
+    s.message = "Defeated ${won.name} · +${won.xp} XP"
+    s.note = ""
+    if has_power_strike(s) && !had_skill { s.note = "Power Strike unlocked: C hits all around, x2" }
+    s.toast_ms = TOAST_MS
+    s.ui_rev += 1u32
+    if !was_cleared && is_cleared(s.dungeon, s.floor) { clear_floor(mut s, won.name) }
+}
+
+priv const FILL_STEPS: f32 = 20.0

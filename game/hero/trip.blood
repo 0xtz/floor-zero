@@ -1,0 +1,185 @@
+/// One trip: through the gate, down the stairs, and home again.
+namespace preview
+
+priv fn reset_town_spawn(mut s: Model) {
+    // in a party other players' helpers share the fighters list, so leave them alone and dismiss via is_gone
+    if !s.is_in_party { end_hunt(mut s.dungeon) }
+    end_skills(mut s.dungeon.fighters[s.me])
+    s.town_hero = Walker { x: TOWN_SPAWN_X, y: TOWN_SPAWN_Y, facing: FACE_DOWN }
+    s.town_jump_ms = 0u32
+    s.is_off_gate = false
+    s.is_off_heal = false
+    s.is_at_guild = false
+    s.is_in_guild = false
+    s.title_ms = TITLE_MS
+}
+
+// back in town alive: trip xp, stones and fangs are kept and may level the hero up
+priv fn return_home(mut s: Model, how: str) {
+    let old_level = s.hero_level
+    s.message = "${how} with ${trip_text(s)}"
+    s.hero_xp += s.trip_xp
+    s.trip_xp = 0u32
+    s.magic_stones += s.trip_stones
+    s.trip_stones = 0u32
+    s.stones_value += s.trip_stones_value
+    s.trip_stones_value = 0u32
+    s.fangs += s.trip_fangs
+    s.trip_fangs = 0u32
+    s.fangs_value += s.trip_fangs_value
+    s.trip_fangs_value = 0u32
+    s.in_town = true
+    reset_town_spawn(mut s)
+    level_up(mut s)
+    if s.hero_level > old_level {
+        let gained = (s.hero_level - old_level) * POINTS_PER_LEVEL
+        s.message = "LEVEL UP! Lv ${s.hero_level} — HP restored"
+        if s.note.len() == 0u64 {
+            s.note = "+${gained} Stat Points to spend"
+        }
+        s.toast_ms = 5000u32
+    } else {
+        s.toast_ms = TOAST_MS
+    }
+    s.ui_rev += 1u32
+}
+
+priv fn enter_floor_now(mut s: Model) {
+    enter_floor(mut s.dungeon)
+    plan_rush(mut s.dungeon, s.floor)
+    arrive(mut s)
+}
+
+// the hero comes in at the south door of a floor that is ready
+priv fn arrive(mut s: Model) {
+    s.in_town = false
+    s.show_stats = false
+    s.show_settings = false
+    s.show_victory = false
+    s.is_at_guild = false
+    s.floor_started = false
+    s.floor_ms = 0u32
+    s.was_hit_on_floor = false
+    if s.floor > DEEP_CAVES_MINI_BOSS { s.is_fast_run = false }
+    s.dungeon.fighters[s.me].sight = if s.items[LANTERN] > 0u32 { LANTERN_SIGHT } else { SIGHT }
+    let is_safe = s.floor == DEEP_CAVES_SAFE
+    if is_safe {
+        // no chest, and nothing to clear: being here is enough
+        s.dungeon.props.clear()
+        if s.floor > s.best_floor { s.best_floor = s.floor }
+    }
+    let needed = scaled_kills_needed(s.dungeon, s.floor)
+    let hint = deep_caves_level(s.floor)
+    let is_open = s.floor <= s.best_floor && s.floor < LAST_FLOOR
+    s.message = if s.floor == LAST_FLOOR {
+        "Boss: ${monster_of(s.floor, 0u32).name} · level ${hint}+"
+    } else if is_boss_floor(s.floor) {
+        "Mini boss: ${monster_of(s.floor, 0u32).name} · level ${hint}+"
+    } else if is_safe {
+        "Floor ${s.floor} · safe floor"
+    } else if is_open {
+        "Floor ${s.floor} · stairs open · level ${hint}+"
+    } else {
+        "Floor ${s.floor} · defeat ${needed} · level ${hint}+"
+    }
+    s.note = if s.floor == LAST_FLOOR {
+        "Defeat the boss!"
+    } else if is_safe {
+        "Rest at the camp fire"
+    } else if is_open {
+        "North stairs are open"
+    } else if is_boss_floor(s.floor) {
+        "Defeat the mini boss!"
+    } else {
+        "South door: Exit to town"
+    }
+    let has_chest = false
+    for p in s.dungeon.props { if p.kind == PROP_CHEST { has_chest = true } }
+    for a in s.dungeon.fighters { if has_chest && a.role == SCOUT { s.note = "${LOOKS[a.look.to_u64()].name}: there is a chest here" } }
+    s.toast_ms = TOAST_MS
+    s.ui_rev += 1u32
+}
+
+priv fn enter_dungeon(mut s: Model) {
+    if !s.in_town { return }
+    s.has_fallen = false
+    s.is_in_guild = false
+    s.before = status_of(s)
+    s.floor = 1u32
+    s.dungeon.had_rush = false
+    bring_hired(mut s)
+    let solo = is_solo_run(s)
+    s.is_record_run = solo
+    s.is_fast_run = solo
+    s.is_no_potion_run = solo
+    s.trip_started = false
+    s.trip_ms = 0u32
+    s.floor_started = false
+    s.floor_ms = 0u32
+    s.was_hit_on_floor = false
+    enter_floor_now(mut s)
+}
+
+priv fn can_go_deeper(s: Model) -> bool {
+    !s.in_town && s.hero_hp > 0u32 && s.floor < LAST_FLOOR && is_floor_open(s)
+}
+
+priv fn go_deeper(mut s: Model) {
+    if !can_go_deeper(s) { return }
+    s.floor += 1u32
+    enter_floor_now(mut s)
+}
+
+// always possible and keeps the trip's xp. with a monster on your heels it counts as running away
+priv fn go_town(mut s: Model) {
+    if s.in_town || s.hero_hp == 0u32 { return }
+    s.note = ""
+    let had_skill = has_quick_feet(s)
+    let is_running = is_hunted(s.dungeon, s.me)
+    let was_solo = is_solo_run(s)
+    if is_running { s.times_run += 1u32 }
+    if has_quick_feet(s) && !had_skill { s.note = "Quick Feet unlocked: you walk faster" }
+    // they take it from what I bring home, once. a death leaves nothing to share
+    let share = helper_share(s)
+    s.trip_xp -= share
+    if share > 0u32 { s.note = "${if s.note.len() > 0u64 { "Quick Feet unlocked · " } else { "" }}Your helpers took $share XP" }
+    s.hired = 0u32
+    return_home(mut s, if is_running { "You got away" } else { "Back in town" })
+    if was_solo && s.fangs >= FANG_COLLECTOR_AT { grant_title(mut s, TITLE_FANG_COLLECTOR) }
+    reset_run_timers(mut s)
+    // he comes out of the dungeon gate. after dying or loading he wakes in the middle of town
+    s.town_hero = Walker { x: TOWN_GATE_X, y: TOWN_GATE_Y, facing: FACE_DOWN }
+    s.is_status_update = has_grown(s.before, status_of(s))
+    s.show_stats = s.is_status_update
+    s.show_settings = false
+    s.show_victory = false
+}
+
+// the last kill this floor needed, `name` is who died. doing it twice in one moment changes nothing
+priv fn clear_floor(mut s: Model, name: str) {
+    if s.floor > s.best_floor { s.best_floor = s.floor }
+    record_floor_clear(mut s)
+    if s.floor == LAST_FLOOR {
+        let is_first = !s.boss_beaten
+        s.boss_beaten = true
+        if is_first {
+            s.show_victory = true
+            s.show_stats = false
+            s.show_settings = false
+        }
+        s.message = "Victory! $name is defeated"
+        s.note = "Take the south door to keep your ${s.trip_xp} XP"
+    } else {
+        s.message = "Floor ${s.floor} cleared!"
+        s.note = "North stairs are open"
+    }
+}
+
+// the south door takes him home. true when he stands on the open stairs
+priv fn takes_doors(mut s: Model) -> bool {
+    if takes_exit(mut s.dungeon.fighters[s.me]) {
+        go_town(mut s)
+        return false
+    }
+    takes_stairs(mut s.dungeon.fighters[s.me]) && can_go_deeper(s)
+}

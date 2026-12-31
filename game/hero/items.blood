@@ -1,0 +1,102 @@
+/// What he carries: gold, gear, potions, and what he picks up on a floor.
+namespace preview
+
+// a loaded save must stay below the limit in read_save
+priv const MOST_GOLD: u32 = 1000000u32
+
+priv fn add_gold(mut s: Model, gold: u32) {
+    s.gold = if s.gold + gold > MOST_GOLD { MOST_GOLD } else { s.gold + gold }
+}
+
+// everything but potions and tools is worn, and only the best of its kind
+priv fn is_gear(kind: u32) -> bool { kind != POTIONS && kind < TOOLS }
+
+// gear is put on at once
+priv fn gain_item(mut s: Model, item: u64) {
+    let old_max = s.hero_max_hp
+    s.items[item] += 1u32
+    set_stats(mut s)
+    s.hero_hp += s.hero_max_hp - old_max
+}
+
+// not wasted at full hp, and shares one cooldown between small and big potions
+priv fn drink(mut s: Model, item: u64) {
+    if s.in_town || s.hero_hp == 0u32 || s.hero_hp >= s.hero_max_hp || s.items[item] == 0u32 || s.dungeon.fighters[s.me].potion_ms > 0u32 { return }
+    let hp = s.hero_hp + s.hero_max_hp * SHOP[item].amount / 100u32
+    s.items[item] -= 1u32
+    s.is_no_potion_run = false
+    s.hero_hp = if hp > s.hero_max_hp { s.hero_max_hp } else { hp }
+    s.dungeon.fighters[s.me].potion_ms = POTION_WAIT_MS
+    s.message = "Drank ${SHOP[item].name}"
+    s.note = ""
+    s.toast_ms = TOAST_MS
+    s.ui_rev += 1u32
+}
+
+priv fn potion_ready_part(s: Model) -> f32 {
+    let left = s.dungeon.fighters[s.me].potion_ms
+    if left >= POTION_WAIT_MS { 0.0 } else { 1.0 - left.to_f32() / POTION_WAIT_MS.to_f32() }
+}
+
+// what a scout picks up is mine too
+priv fn pick_up(mut s: Model, who: u64 = ME) {
+    let found = pick_up_stones(mut s.dungeon, who, s.floor)
+    if found.count == 0u32 { return }
+    s.trip_stones += found.count - found.fangs
+    s.trip_stones_value += found.value
+    s.trip_fangs += found.fangs
+    s.trip_fangs_value += found.fang_value
+    // a cleared floor keeps saying so
+    let is_done = if s.floor == LAST_FLOOR { is_cleared(s.dungeon, s.floor) } else { is_floor_open(s) }
+    let news = if !is_done { "" } else if s.floor == LAST_FLOOR { " · Victory!" } else { " · Stairs open" }
+    if found.fang_value > 0u32 {
+        s.message = "Rare drop: ${found.fang_name} Fang, worth ${found.fang_value} gold"
+        s.note = if !is_done { "" } else if s.floor == LAST_FLOOR { "Victory!" } else { "North stairs are open" }
+        if !is_done && s.items[FANG_BLADE] == 0u32 { s.note = "The Guild can forge a blade from it" }
+    } else {
+        s.message = if found.crystals > 0u32 { "+${SHOP[CRYSTAL].name}, worth ${SHOP[CRYSTAL].amount} gold${news}" } else { "+${stones_text(found.count)}, worth ${found.value} gold${news}" }
+        s.note = ""
+    }
+    s.toast_ms = TOAST_MS
+    s.ui_rev += 1u32
+}
+
+// opens the chest the hero stands at, or tells once that it needs a key
+priv fn use_chest(mut s: Model) {
+    for i in 0u64..s.dungeon.props.len() {
+        let chest = s.dungeon.props[i]
+        if chest.kind != PROP_CHEST { continue }
+        let far = distance(s.dungeon.fighters[s.me].hero, chest.at)
+        if far > CHEST_AWAY { s.dungeon.fighters[s.me].is_at_chest = false }
+        if far >= CHEST_REACH || s.dungeon.fighters[s.me].is_at_chest { return }
+        s.dungeon.fighters[s.me].is_at_chest = true
+        s.toast_ms = TOAST_MS
+        s.ui_rev += 1u32
+        if s.items[GOLDEN_KEY] == 0u32 {
+            s.message = "The chest is locked"
+            s.note = "The Guild sells golden keys"
+            return
+        }
+        s.items[GOLDEN_KEY] -= 1u32
+        s.dungeon.props[i] = Prop { kind: PROP_OPEN_CHEST, at: chest.at }
+        let gold = CHEST_GOLD + s.floor * CHEST_FLOOR_GOLD
+        add_gold(mut s, gold)
+        s.message = "The chest had ${gold} gold"
+        s.note = ""
+        if roll(mut s.dungeon, CHEST_GEAR_ODDS) == 0u64 { find_gear(mut s) }
+        return
+    }
+}
+
+// one piece of gear better than what the hero wears, if there is any for this floor
+priv fn find_gear(mut s: Model) {
+    let found: Vec<u64> = []
+    for i in 0u64..ITEM_COUNT {
+        let it = SHOP[i]
+        if i != FANG_BLADE && is_gear(it.kind) && it.amount > bonus(s, it.kind) && it.price <= CHEST_GEAR_PRICE * s.floor { found.push(i) }
+    }
+    if found.len() == 0u64 { return }
+    let item = found[roll(mut s.dungeon, found.len())]
+    gain_item(mut s, item)
+    s.note = "and: ${SHOP[item].name}!"
+}
