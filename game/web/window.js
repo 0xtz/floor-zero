@@ -263,15 +263,16 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
   let partyStatePtr = 0
   let partyTextPtr = 0
   function applyPartyState(floats, textBytes) {
-    if (dead) return false
+    if (dead) return 0
     partyStatePtr ||= guard(() => alloc(STATE_CAP * 4))
     partyTextPtr ||= guard(() => alloc(TEXT_CAP))
-    if (floats.length > STATE_CAP || textBytes.byteLength > TEXT_CAP) return false
+    if (floats.length > STATE_CAP || textBytes.byteLength > TEXT_CAP) return 0
     new Float32Array(e.memory.buffer, partyStatePtr, floats.length).set(floats)
     if (textBytes.byteLength > 0) new Uint8Array(e.memory.buffer, partyTextPtr, textBytes.byteLength).set(textBytes)
-    const ok = !!guard(() => e.read_surface_party_apply(handle, partyStatePtr, floats.length, partyTextPtr, textBytes.byteLength))
-    if (ok && hasStepped) onSync?.()
-    return ok
+    const keys = guard(() => e.read_surface_party_apply(handle, partyStatePtr, floats.length, partyTextPtr, textBytes.byteLength))
+    if (keys >= 0 && hasStepped) onSync?.()
+    // a window closed or opened with the mouse, the server has to hear it too
+    return Math.max(0, keys)
   }
   function walkLocal(x, y, dx, dy, ms) {
     if (dead) return null
@@ -289,10 +290,10 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
       inParty = true
       cloudSync.pauseSaves()
     },
-    on_end: () => {
-      inParty = false
-      // load the server's hero through boot without ever uploading an older browser copy
-      void cloudSync.reloadFromAccount()
+    // until the hero of the account is here nothing moves and nothing is saved: what the game shows is the server's trip
+    on_end: async () => {
+      if (await cloudSync.reloadFromAccount()) inParty = false
+      else location.reload()
     },
   })
   showSettings()
@@ -332,7 +333,7 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
       }
       tickPtr ||= guard(() => alloc(TICK_CAP * 4))
       ;[dx, dy] = party.at_gate(dx, dy, ms)
-      const wait = cloudSync.isWaiting() || party.is_open()
+      const wait = cloudSync.isWaiting() || party.is_open() || inParty
       const n = guard(() => e.read_surface_tick(
         handle,
         wait ? 0 : dx,

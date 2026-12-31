@@ -19,7 +19,10 @@ const MAX_FLOOR = 10
 const HISTORY_ROWS = 20
 
 // shared across server.ts and the bundled site app in the same Bun process
-const global_for_party = globalThis as { __floor_zero_party_accounts?: Set<string> }
+const global_for_party = globalThis as {
+  __floor_zero_party_accounts?: Set<string>
+  __floor_zero_party_saves?: Map<string, string>
+}
 
 function party_accounts(): Set<string> {
   global_for_party.__floor_zero_party_accounts ??= new Set<string>()
@@ -30,8 +33,25 @@ export function is_in_party(user_id: string): boolean {
   return party_accounts().has(user_id)
 }
 
-export function mark_in_party(user_id: string): void {
+// false when he is in one already, or his last trip is still being saved
+export function mark_in_party(user_id: string): boolean {
+  if (is_in_party(user_id)) return false
   party_accounts().add(user_id)
+  return true
+}
+
+// when a party last saved this account, as postgres writes the time.
+// ponytail: one line for each account that ever played in a party, in memory. a column if there are ever many or a restart matters
+function party_saves(): Map<string, string> {
+  global_for_party.__floor_zero_party_saves ??= new Map<string, string>()
+  return global_for_party.__floor_zero_party_saves
+}
+
+// a browser that loaded the hero before his trip must not save over it. postgres always writes the time in the same way,
+// so the texts compare like the times
+export function is_older_than_party(user_id: string, based_on: unknown): boolean {
+  const saved_at = party_saves().get(user_id)
+  return saved_at !== undefined && (typeof based_on !== 'string' || based_on < saved_at)
 }
 
 export function unmark_in_party(user_id: string): void {
@@ -168,19 +188,21 @@ export async function write_hero(
 export async function save_hero_words(
   user_id: string,
   hero_name: string,
-  avatar_id: string | null,
   raw_words: readonly number[],
-): Promise<HeroStatsRow> {
+): Promise<void> {
   const save_words = parse_save_words([...raw_words])
   if (!save_words) {
-    throw new Error(`Refused invalid party save words for ${user_id}`)
+    // trying again would not help, and he could never save again
+    console.error('party:save', `refused the save of ${user_id}`, JSON.stringify(raw_words))
+    return
   }
   const { level, xp, gold, skills, deepest_floor } = read_save_stats(save_words)
   const clean_name = (hero_name.trim() || 'Adventurer').slice(0, 48)
-  return write_hero(user_id, save_words, [
+  const row = await write_hero(user_id, save_words, [
     user_id,
     clean_name,
-    avatar_id,
+    // the hero picked in the room is only for the room
+    null,
     level,
     deepest_floor,
     gold,
@@ -188,4 +210,5 @@ export async function save_hero_words(
     skills,
     save_words,
   ])
+  party_saves().set(user_id, row.updated_at)
 }

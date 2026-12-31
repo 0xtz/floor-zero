@@ -8,7 +8,7 @@ const STEP_MS = 50
 const STEPS = 36000
 const KEY = { swing: 1, power: 2, v: 32768, z: 65536 }
 // see write_party in party.blood
-const PARTY_HEADER = 47, PLACES_AT = 39, TICK_HEADER = 25, FOE = 7
+const PARTY_HEADER = 48, PLACES_AT = 39, TICK_HEADER = 25, FOE = 7
 const OUT_WORDS = 1200, TEXT_BYTES = 1024
 
 const module = new WebAssembly.Module(readFileSync(new URL('./surface.wasm', import.meta.url)))

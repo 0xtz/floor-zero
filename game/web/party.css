@@ -498,8 +498,9 @@
 /* compact bar shown while fighting in a party dungeon */
 .party_playing_bar {
   position: fixed;
-  top: 8px;
-  right: 60px;
+  /* under the buttons of the HUD */
+  top: 62px;
+  right: 14px;
   z-index: 40;
   display: flex;
   align-items: center;

@@ -15,7 +15,7 @@ export const MAX_PARTY_CLIENT_BYTES = 16
 export const PARTY_STATE_HEADER_BYTES = 16
 
 export const PARTY_SAVE_WORDS = 53
-export const PARTY_HEADER = 47
+export const PARTY_HEADER = 48
 export const PARTY_PLACES_AT = 39
 export const PARTY_FLOOR_OFFSET = PARTY_HEADER + 10
 export const PARTY_HP_OFFSET = 3
@@ -24,8 +24,7 @@ const SAVE_CAP = 128
 const STATE_CAP = 1100
 const TEXT_CAP = 1000
 
-// same bitmasks as game/floor_zero_ui.blood and game/party.blood
-export const ALL_TAPS = 8 | 16 | 64 | 256 | 512 | 2048 | 4096 | 8192 | 16384
+// same bitmasks as game/floor_zero_ui.blood
 export const ALLOWED_PARTY_KEYS_MASK =
   1 | 2 | 4 | 8 | 16 | 64 | 128 | 256 | 512 | 2048 | 4096 | 8192 | 16384 | 32768 | 65536
 
@@ -36,9 +35,11 @@ const MAX_MSGS_PER_WINDOW = 60
 // retry backoff for failed database writes
 const RETRY_BASE_MS = 1000
 const RETRY_MAX_MS = 10_000
+// the server is stopping: tries this often, and is done before SHUTDOWN_TIMEOUT_MS of server.ts
+const STOP_TRIES = 10
+const STOP_RETRY_MS = 500
 
 // place status values from write_party in game/party.blood
-const PLACE_DUNGEON = 1
 const PLACE_DOWN = 2
 const PLACE_HOME = 3
 
@@ -167,21 +168,17 @@ interface PartyPlayerState {
   avatar_id: string
   save_hero: (words: number[]) => Promise<void>
   unlock_account: () => void
-  dx: number
-  dy: number
-  held: number
-  pending_taps: number
   last_seq: number
   rate_window_ms: number
   rate_count: number
-  last_place: number
   was_down: boolean
   is_done: boolean
   is_connected: boolean
   unlocked: boolean
   // latest save words queued for retry if a DB write fails
   pending_save: number[] | null
-  save_in_flight: boolean
+  // the write that is on its way
+  saving: Promise<void> | null
   save_failures: number
   next_retry_ms: number
 }
@@ -267,20 +264,15 @@ export class PartyGame {
           avatar_id: input.avatar_id,
           save_hero: input.save_hero,
           unlock_account: input.unlock_account,
-          dx: 0,
-          dy: 0,
-          held: 0,
-          pending_taps: 0,
           last_seq: 0,
           rate_window_ms: this.last_time_ms,
           rate_count: 0,
-          last_place: PLACE_DUNGEON,
           was_down: false,
           is_done: false,
           is_connected: true,
           unlocked: false,
           pending_save: null,
-          save_in_flight: false,
+          saving: null,
           save_failures: 0,
           next_retry_ms: 0,
         }
@@ -292,7 +284,7 @@ export class PartyGame {
       if (!alive) {
         throw new Error('Blood party did not start')
       }
-      this.broadcast_and_check_saves(false)
+      this.broadcast_and_check_saves()
     } catch (error) {
       this.close_wasm()
       throw error
@@ -317,7 +309,7 @@ export class PartyGame {
 
   get has_pending_saves(): boolean {
     for (const p of this.players) {
-      if (p.pending_save !== null || p.save_in_flight) return true
+      if (p.pending_save !== null || p.saving) return true
     }
     return false
   }
@@ -365,11 +357,8 @@ export class PartyGame {
       return false
     }
 
-    player.dx = decoded.dx
-    player.dy = decoded.dy
-    player.held = decoded.held & ~ALL_TAPS
-    // accumulate taps until the next step so a tap counts exactly once
-    player.pending_taps |= decoded.held & ALL_TAPS
+    // blood remembers every press until the next step, so a short one is never lost and a tap counts once
+    this.exports.read_surface_party_keys(this.handle, player.who, decoded.dx, decoded.dy, decoded.held)
     player.last_seq = decoded.seq
     return true
   }
@@ -383,9 +372,7 @@ export class PartyGame {
     player.is_connected = false
     this.players_by_socket.delete(socket)
     if (!player.is_done && !this.is_closed) {
-      player.is_done = true
-      this.exports.read_surface_party_leave(this.handle, player.who)
-      this.queue_save(player)
+      this.send_home(player)
     }
     if (this.active_count === 0 && !this.is_finished) {
       this.is_finished = true
@@ -401,7 +388,7 @@ export class PartyGame {
     }
     // retry any failed DB saves that are due
     for (const p of this.players) {
-      if (p.pending_save !== null && !p.save_in_flight && now_ms >= p.next_retry_ms) {
+      if (p.pending_save !== null && !p.saving && now_ms >= p.next_retry_ms) {
         void this.flush_player_save(p)
       }
     }
@@ -430,13 +417,6 @@ export class PartyGame {
 
     let alive = true
     for (let s = 0; s < steps; s += 1) {
-      // pass held keys + accumulated taps, then clear taps so every tap counts exactly once
-      for (const p of this.players) {
-        if (p.is_done) continue
-        const mask = p.held | p.pending_taps
-        p.pending_taps = 0
-        this.exports.read_surface_party_keys(this.handle, p.who, p.dx, p.dy, mask)
-      }
       alive = Boolean(this.exports.read_surface_party_step(this.handle, STEP_MS))
       this.tick_count = (this.tick_count + 1) & 0xffff
       if (!alive) {
@@ -444,10 +424,9 @@ export class PartyGame {
       }
     }
 
-    this.broadcast_and_check_saves(!alive)
-    if (!alive) {
-      this.finish_all('home')
-    }
+    // nobody is down there any more: this finds everybody at home. who was home before is not saved again,
+    // he may be further by now
+    this.broadcast_and_check_saves()
     return steps
   }
 
@@ -456,23 +435,17 @@ export class PartyGame {
     if (!this.is_finished && !this.is_closed) {
       this.is_finished = true
       for (const p of this.players) {
-        if (!p.is_done) {
-          p.is_done = true
-          this.exports.read_surface_party_leave(this.handle, p.who)
-          this.queue_save(p, false)
-        }
+        if (!p.is_done) this.send_home(p)
       }
     }
-    const writes: Promise<void>[] = []
-    for (const p of this.players) {
-      if (p.pending_save !== null) {
-        writes.push(this.flush_player_save(p))
+    await Promise.all(this.players.map(async (p) => {
+      for (let i = 0; i < STOP_TRIES && (p.saving || p.pending_save !== null); i += 1) {
+        await (p.saving ?? this.flush_player_save(p))
+        // wait only after a failed one
+        if (p.pending_save !== null && !p.saving) await new Promise((resolve) => setTimeout(resolve, STOP_RETRY_MS))
       }
-    }
-    await Promise.allSettled(writes)
-    for (const p of this.players) {
-      this.unlock_if_done(p)
-    }
+      if (p.pending_save !== null) console.error('party:save', `gave up on ${p.account_id}`, JSON.stringify(p.pending_save))
+    }))
     this.close_wasm()
   }
 
@@ -488,7 +461,20 @@ export class PartyGame {
     return [...new Uint32Array(e.memory.buffer, this.save_ptr, count)]
   }
 
-  private queue_save(player: PartyPlayerState, start_now = true): void {
+  // who goes, for whatever reason, goes home with what he has. when even blood fails here,
+  // the database still has him as he was on the last new floor
+  private send_home(player: PartyPlayerState): void {
+    player.is_done = true
+    try {
+      this.exports.read_surface_party_leave(this.handle, player.who)
+      this.queue_save(player)
+    } catch (error) {
+      console.error('party:leave', error)
+      this.unlock_if_done(player)
+    }
+  }
+
+  private queue_save(player: PartyPlayerState): void {
     const words = this.read_save_words(player.who)
     if (!words) {
       console.error('party:save', `could not read save words for ${player.account_id}`)
@@ -497,69 +483,52 @@ export class PartyGame {
     }
     player.pending_save = words
     player.next_retry_ms = 0
-    if (start_now && !player.save_in_flight) {
+    if (!player.saving) {
       void this.flush_player_save(player)
     }
   }
 
-  private async flush_player_save(player: PartyPlayerState): Promise<void> {
-    if (player.save_in_flight || player.pending_save === null) {
-      return
-    }
+  private flush_player_save(player: PartyPlayerState): Promise<void> {
+    if (player.saving) return player.saving
     const words = player.pending_save
+    if (words === null) return Promise.resolve()
     player.pending_save = null
-    player.save_in_flight = true
-    try {
-      await player.save_hero(words)
-      player.save_failures = 0
-      player.next_retry_ms = 0
-    } catch (error) {
-      console.error('party:save', `failed to save ${player.account_id}, will retry`, error)
-      // keep the newest save words so nothing is lost
-      player.pending_save ??= words
-      player.save_failures += 1
-      const delay = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** Math.max(0, player.save_failures - 1))
-      player.next_retry_ms = this.now_fn() + delay
-    } finally {
-      player.save_in_flight = false
-      // if newer words arrived while saving and no backoff is active, save again immediately
-      if (player.pending_save !== null && player.next_retry_ms === 0) {
-        void this.flush_player_save(player)
-      } else {
-        this.unlock_if_done(player)
+    player.saving = (async () => {
+      let is_saved = false
+      try {
+        await player.save_hero(words)
+        is_saved = true
+        player.save_failures = 0
+        player.next_retry_ms = 0
+      } catch (error) {
+        console.error('party:save', `failed to save ${player.account_id}, will retry`, error)
+        // keep the newest save words so nothing is lost
+        player.pending_save ??= words
+        player.save_failures += 1
+        player.next_retry_ms = this.now_fn() + Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (player.save_failures - 1))
       }
-    }
+      player.saving = null
+      // newer words arrived while saving
+      if (is_saved && player.pending_save !== null) await this.flush_player_save(player)
+      else this.unlock_if_done(player)
+    })()
+    return player.saving
   }
 
   private unlock_if_done(player: PartyPlayerState): void {
-    if (!player.is_done || player.unlocked || player.pending_save !== null || player.save_in_flight) {
+    if (!player.is_done || player.unlocked || player.pending_save !== null || player.saving) {
       return
     }
     player.unlocked = true
     player.unlock_account()
   }
 
-  private finish_all(why: 'home' | 'dead'): void {
-    if (this.is_finished) return
-    this.is_finished = true
-    for (const p of this.players) {
-      if (!p.is_done) {
-        p.is_done = true
-        this.queue_save(p)
-        if (p.is_connected) {
-          send_json(p.socket, { t: 'done', why })
-        }
-      }
-    }
-    this.on_empty?.()
-  }
-
-  private broadcast_and_check_saves(force_save_all: boolean): void {
+  private broadcast_and_check_saves(): void {
     const e = this.exports
     let current_floor = this.last_floor
 
     for (const p of this.players) {
-      if (p.is_done && !force_save_all) {
+      if (p.is_done) {
         continue
       }
       const num_floats = e.read_surface_party_state(
@@ -583,12 +552,12 @@ export class PartyGame {
         current_floor = floor
       }
 
-      const place = Math.round(floats[PARTY_PLACES_AT + p.who * 2] ?? PLACE_DUNGEON)
+      const place = Math.round(floats[PARTY_PLACES_AT + p.who * 2] ?? 0)
       if (place === PLACE_DOWN) {
         p.was_down = true
       }
 
-      if (!p.is_done && place === PLACE_HOME) {
+      if (place === PLACE_HOME) {
         p.is_done = true
         this.queue_save(p)
         if (p.is_connected) {
@@ -597,8 +566,7 @@ export class PartyGame {
         continue
       }
 
-      p.last_place = place
-      if (p.is_connected && !p.is_done) {
+      if (p.is_connected) {
         try {
           p.socket.send(encode_party_state(p.who, this.tick_count, p.last_seq, floats, text))
         } catch {
@@ -612,9 +580,9 @@ export class PartyGame {
     if (current_floor > 0) {
       this.last_floor = current_floor
     }
-    if (is_new_floor || force_save_all) {
+    if (is_new_floor) {
       for (const p of this.players) {
-        if (!p.is_done || force_save_all) {
+        if (!p.is_done) {
           this.queue_save(p)
         }
       }

@@ -4,6 +4,7 @@ import { VALID_AVATAR_IDS } from '../../lib/avatars'
 import { get_db_pool } from '../../lib/db'
 import {
   is_in_party,
+  is_older_than_party,
   parse_save_words,
   read_save_stats,
   write_hero,
@@ -69,6 +70,8 @@ export const Route = createFileRoute('/api/stats')({
             signed_in: Boolean(session?.user),
             user: session?.user ? { name: session.user.name } : null,
             stats: my_stats,
+            // the server has him: these stats are old in a moment
+            in_party: Boolean(session?.user?.id && is_in_party(session.user.id)),
             board: board_result.rows,
           })
         } catch (error) {
@@ -83,10 +86,6 @@ export const Route = createFileRoute('/api/stats')({
           if (!session?.user?.id) {
             return json_response({ error: 'Sign in required to save stats.' }, 401)
           }
-          if (is_in_party(session.user.id)) {
-            return json_response({ error: 'Your hero is in a party right now.' }, 409)
-          }
-
           // reject big bodies before parsing
           const content_length = Number(request.headers.get('content-length') ?? 0)
           if (content_length > MAX_BODY_BYTES) {
@@ -116,6 +115,10 @@ export const Route = createFileRoute('/api/stats')({
 
           if (save_words === null || (has_avatar_id && avatar_id === null)) {
             return json_response({ error: 'Invalid save.' }, 400)
+          }
+
+          if (is_in_party(session.user.id) || is_older_than_party(session.user.id, body.based_on)) {
+            return json_response({ error: 'Your hero went down with friends. Load him again.' }, 409)
           }
 
           const { level, xp, gold, skills, deepest_floor } = read_save_stats(save_words)

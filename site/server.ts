@@ -346,8 +346,10 @@ async function ask_site(site_app: SiteApp, target: URL, cookie: string): Promise
   return (await response.json()) as Record<string, any> | null
 }
 
+type SaveHero = (user_id: string, name: string, words: number[]) => Promise<void>
+
 // who is logged in, or null
-async function find_account(site_app: SiteApp, request: Request): Promise<Account | null> {
+async function find_account(site_app: SiteApp, request: Request, save_hero: SaveHero): Promise<Account | null> {
   // read now: the request is gone after the upgrade
   const { url } = request
   const cookie = request.headers.get('cookie')
@@ -363,9 +365,7 @@ async function find_account(site_app: SiteApp, request: Request): Promise<Accoun
   return {
     id,
     load_hero: () => load_hero(site_app, new URL('/api/stats', url), cookie),
-    save_hero: async (name, avatar_id, words) => {
-      await save_hero_words(id, name, avatar_id, words)
-    },
+    save_hero: (name, words) => save_hero(id, name, words),
     lock_account: () => mark_in_party(id),
     unlock_account: () => unmark_in_party(id),
   }
@@ -393,6 +393,8 @@ export async function start_server(options?: {
   site_app?: SiteApp
   room_test?: boolean
   ping_ms?: number
+  // for tests without a database
+  save_hero?: SaveHero
 }) {
   const client_dir = options?.client_dir ?? path.resolve(import.meta.dir, 'dist', 'client')
   const real_root = fs.realpathSync(client_dir)
@@ -448,7 +450,7 @@ export async function start_server(options?: {
     }
     let account: Account | null
     try {
-      account = await find_account(site_app, request)
+      account = await find_account(site_app, request, options?.save_hero ?? save_hero_words)
     } catch (error) {
       console.error('party:account', error)
       return new Response('Could not check the login', { status: 503 })

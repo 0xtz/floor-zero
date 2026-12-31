@@ -27,7 +27,7 @@ const MSG_PARTY_KEYS = 3
 const MSG_PARTY_STATE = 4
 const PARTY_CLIENT_MSG_BYTES = 12
 const PARTY_STATE_HEADER_BYTES = 16
-const PARTY_HEADER = 47
+const PARTY_HEADER = 48
 const PARTY_PLACES_AT = 39
 const TICK_HEADER = 25
 const PROP_SIZE = 5
@@ -45,6 +45,9 @@ const HISTORY_LIMIT = 40
 const SMALL_ERR_PX = 4
 const SNAP_ERR_PX = 60
 const SLIDE_MS = 100
+// longer than any normal lag
+const WALKED_MS = 600
+const DOWN = 2
 const REMOTE_SNAP_PX = 300
 
 const REFUSALS = {
@@ -183,7 +186,7 @@ playing_bar.innerHTML = '<span>Room <span class="party_code"></span></span><butt
 document.body.append(playing_bar)
 const playing_code_el = playing_bar.querySelector('.party_code')
 playing_bar.querySelector('button').addEventListener('click', () => {
-  leave_party('left')
+  leave_party()
 })
 
 const find = selector => dialog.querySelector(selector)
@@ -228,6 +231,12 @@ let pred_facing = 0
 let has_pos = false
 let state_history = []
 let last_places = []
+// by place, from the start of the trip: seats get empty when somebody leaves
+let names = []
+// where my hero walked here in the last moments, to compare with where the server says he is
+let walked = []
+let is_still = false
+let window_keys = 0
 
 function show_view(name) {
   if (view === name && dialog.open) return
@@ -338,13 +347,22 @@ function forget_room() {
   set_room_in_address('')
 }
 
-function leave_party(why = 'left') {
+function leave_party() {
   const was_playing = is_playing
   disconnect()
   forget_room()
-  if (was_playing) {
-    on_party_end(why)
-  }
+  if (was_playing) void come_home()
+}
+
+// the server saves him first, then he is loaded here. `text` is why it ended, when nobody expects it
+async function come_home(text = '') {
+  const mine = ++attempt
+  show_busy('Saving your hero...')
+  dialog.closedBy = 'none'
+  await on_party_end()
+  if (mine !== attempt) return
+  if (text) show_friends(text)
+  else dialog.close()
 }
 
 function handle_close(code) {
@@ -362,9 +380,7 @@ function handle_close(code) {
   const old_code = room.code
   forget_room()
   if (was_playing) {
-    on_party_end('closed')
-    if (CLOSED[code]) show_friends(CLOSED[code])
-    return
+    return void come_home(CLOSED[code] ?? 'The connection was lost. Your hero went home with what he had.')
   }
   // the room itself is still there when only the connection was lost
   code_input.value = CLOSED[code] ? '' : old_code
@@ -399,7 +415,7 @@ function receive(data) {
   }
   if (message.t === 'room') show_room(message)
   if (message.t === 'done') {
-    leave_party(message.why || 'home')
+    leave_party()
   }
 }
 
@@ -436,13 +452,16 @@ function receive_binary(bytes) {
     pred_facing = server_facing
     has_pos = true
     state_history = []
+    walked = []
   }
 
   last_tick_state = tick_state
   state_history.push({ t: performance.now(), state: tick_state })
   if (state_history.length > HISTORY_LIMIT) state_history.shift()
 
-  apply_party_state(floats, text)
+  // a window is open or he lies there: he does not walk
+  is_still = floats[16] !== 0 || last_places[my_who * 2] === DOWN
+  window_keys |= apply_party_state(floats, text)
 }
 
 function show_room(next) {
@@ -514,6 +533,7 @@ function build_heroes() {
 function start_playing() {
   if (is_playing) return
   is_playing = true
+  names = [...room.seats].sort((a, b) => a.seat - b.seat).map(({ name }) => name)
   playing_bar.hidden = false
   if (dialog.open) dialog.close()
   on_party_start()
@@ -583,41 +603,40 @@ function build_draw_state(now) {
 // friend names in the exact order write_party writes them (by place, without me and without who is home)
 function get_friend_names() {
   if (!room || !is_playing) return []
-  const seats = [...room.seats].sort((a, b) => a.seat - b.seat)
-  const names = []
-  for (let i = 0; i < seats.length; i += 1) {
-    if (i === my_who) continue
-    const place = Math.round(last_places[i * 2] ?? 1)
-    if (place === 3 || place === 0) continue
-    names.push(seats[i]?.name ?? '')
-  }
-  return names
+  return names.filter((_, i) => i !== my_who && [1, DOWN].includes(last_places[i * 2]))
 }
 
 // called every frame by window.js while in a party dungeon
 function tick_party(dx, dy, actions, ms) {
-  send_party_keys(dx, dy, actions)
+  send_party_keys(dx, dy, actions | window_keys)
+  window_keys = 0
   if (has_pos && ms > 0) {
     // local walking prediction with exact same Blood walls and speed
-    if (dx !== 0 || dy !== 0) {
-      const walked = walk_local(pred_x, pred_y, dx, dy, ms)
-      if (walked) {
-        pred_x = walked[0]
-        pred_y = walked[1]
-        pred_facing = walked[2]
-      }
+    if (!is_still && (dx !== 0 || dy !== 0)) {
+      const next = walk_local(pred_x, pred_y, dx, dy, ms)
+      if (next) [pred_x, pred_y, pred_facing] = next
     }
-    // reconcile gently with server place: <4 px nothing, 4..60 px slide in 100 ms, >60 px jump
-    const err_x = server_x - pred_x
-    const err_y = server_y - pred_y
-    const dist = Math.hypot(err_x, err_y)
-    if (dist > SNAP_ERR_PX) {
+    // the server is a little behind, so its place is compared with where I walked in the last moments, not with where I am.
+    // <4 px from that way nothing, more: slide in 100 ms, >60 px: jump
+    const now = performance.now()
+    walked.push({ t: now, x: pred_x, y: pred_y })
+    while (now - walked[0].t > WALKED_MS) walked.shift()
+    let off_x = 0
+    let off_y = 0
+    let off = Infinity
+    for (const { x, y } of walked) {
+      const far = Math.hypot(server_x - x, server_y - y)
+      if (far < off) { off = far; off_x = server_x - x; off_y = server_y - y }
+    }
+    if (off > SNAP_ERR_PX) {
       pred_x = server_x
       pred_y = server_y
-    } else if (dist >= SMALL_ERR_PX) {
+      walked = []
+    } else if (off >= SMALL_ERR_PX) {
       const part = Math.min(1, ms / SLIDE_MS)
-      pred_x += err_x * part
-      pred_y += err_y * part
+      pred_x += off_x * part
+      pred_y += off_y * part
+      for (const at of walked) { at.x += off_x * part; at.y += off_y * part }
     }
   }
   return build_draw_state(performance.now())

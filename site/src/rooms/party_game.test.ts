@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, test } from 'node:test'
-import { is_in_party, mark_in_party, unmark_in_party } from '../lib/save-hero'
+import { is_in_party, is_older_than_party, mark_in_party, unmark_in_party } from '../lib/save-hero'
 import { STEP_MS, compile_surface_wasm, type RoomSocket } from './room'
 import {
   MSG_PARTY_STATE,
@@ -210,6 +210,85 @@ describe('party_game', () => {
     assert.equal(saves[0]![5], 1)
     assert.equal(unlocked.length, 1)
     assert.equal(is_in_party('lock_u1'), false)
+  })
+
+  // two players, and what was saved for each
+  function open_two(save_hero?: (who: number, words: number[]) => Promise<void>, words = [make_save(2), make_save(2)]) {
+    let now = 1000
+    const sockets = [new FakeSocket(), new FakeSocket()]
+    const saves: number[][][] = [[], []]
+    const unlocked = [0, 0]
+    const game = new PartyGame(wasm_module, sockets.map((socket, i) => ({
+      account_id: `u${i}`, seat: i + 1, socket, name: `P${i}`, avatar_id: 'explorer', save_words: words[i]!,
+      save_hero: async (saved: number[]) => { await save_hero?.(i, saved); saves[i]!.push(saved) },
+      unlock_account: () => { unlocked[i]! += 1 },
+    })), { now: () => now, seed: 5 })
+    return { game, sockets, saves, unlocked, pass: (ms: number) => { now += ms; return game.advance(now) } }
+  }
+
+  test('who went home first is never saved again, also when the others end in one slow step', async () => {
+    // with a scroll each of them goes home when he wants
+    let word = -1
+    for (let i = 18; i < 39 && word < 0; i += 1) {
+      const words = make_save(2)
+      words[i] = 1
+      const { game, sockets, pass } = open_two(undefined, [words, make_save(2)])
+      game.handle_message(sockets[0]!, encode_party_keys(0, 0, 512, 1))
+      pass(STEP_MS)
+      if (sockets[0]!.json.some(({ t }) => t === 'done')) word = i
+    }
+    assert.ok(word > 0, 'no scroll found')
+    const with_scroll = () => { const words = make_save(2); words[word] = 1; return words }
+    const { game, sockets, saves, unlocked, pass } = open_two(undefined, [with_scroll(), with_scroll()])
+    game.handle_message(sockets[0]!, encode_party_keys(0, 0, 512, 1))
+    pass(STEP_MS)
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.deepEqual([saves[0]!.length, saves[1]!.length, ...unlocked], [1, 0, 1, 0])
+    game.handle_message(sockets[1]!, encode_party_keys(0, 0, 512, 1))
+    // five steps at once: in the second one nobody is down there any more
+    assert.ok(pass(STEP_MS * 5) >= 1)
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.deepEqual([saves[0]!.length, saves[1]!.length, ...unlocked], [1, 1, 1, 1])
+    assert.equal(game.is_over, true)
+  })
+
+  test('stopping waits for a write on its way, and writes the newest hero after it', async () => {
+    let let_go = () => {}
+    let writes = 0
+    const { game, sockets, saves, unlocked } = open_two(async (who) => {
+      if (who !== 0) return
+      writes += 1
+      if (writes === 1) await new Promise<void>((resolve) => { let_go = resolve })
+      if (writes === 2) throw new Error('database is away (this line is expected)')
+    })
+    game.remove_player(sockets[0]!)
+    const stopping = game.stop_and_save()
+    let is_stopped = false
+    void stopping.then(() => { is_stopped = true })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.equal(is_stopped, false)
+    let_go()
+    await stopping
+    assert.deepEqual([saves[0]!.length, saves[1]!.length, ...unlocked], [1, 1, 1, 1])
+  })
+
+  test('a press shorter than a step still counts', () => {
+    const { game, sockets, pass } = open_two()
+    const swing_ms = () => read_latest_floats(sockets[0]!)[PARTY_HEADER + 4]!
+    const before = swing_ms()
+    game.handle_message(sockets[0]!, encode_party_keys(0, 0, 1, 1))
+    game.handle_message(sockets[0]!, encode_party_keys(0, 0, 0, 2))
+    pass(STEP_MS)
+    assert.ok(swing_ms() < before, `${before} -> ${swing_ms()}`)
+  })
+
+  test('a browser that loaded the hero before the trip may not save over it', () => {
+    const saves = ((globalThis as any).__floor_zero_party_saves ??= new Map())
+    assert.equal(is_older_than_party('solo', undefined), false)
+    saves.set('p', '2026-12-31 12:00:05.5+00')
+    for (const based_on of [undefined, null, 7, '2026-12-31 12:00:05+00', '2026-12-31 12:00:05.49+00', '2026-12-30 23:00:00+00']) assert.equal(is_older_than_party('p', based_on), true, String(based_on))
+    for (const based_on of ['2026-12-31 12:00:05.5+00', '2026-12-31 12:00:05.51+00', '2026-12-31 12:00:06+00']) assert.equal(is_older_than_party('p', based_on), false, based_on)
+    saves.delete('p')
   })
 
   test('30 minutes of fake clock (36,000 steps) keeps wasm memory bounded', () => {

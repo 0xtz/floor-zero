@@ -47,3 +47,10 @@ Friends fight together in the real game, over the network.
 - 30-minute fake-clock party (36,000 steps of 50 ms, 2 players): JS heap delta `-3.48 MB` to `3.81 MB` (GC-bounded, ~7–10 MB steady state) in ~155–186 ms
 - Real two-browser E2E (two headless Chrome profiles, throwaway Postgres in Docker, normal & 100 ms extra lag): both entered floor 1, saw each other's name in hero color (not their own) and the same monsters, second-tab `POST /api/stats` returned `409` during the trip and `200` after leaving; `hero_stats` and `hero_save_history` updated in Postgres. Screenshots: `/tmp/fz-020-alice.png`, `/tmp/fz-020-bob.png`, `/tmp/fz-020-lag100-alice.png`, `/tmp/fz-020-lag100-bob.png`
 - Bug caught & fixed during real Chrome test: `dialog.close()` fires `'close'` asynchronously, so checking `is_playing` instead of a synchronous flag keeps the WebSocket open when transitioning from the room lobby into the live dungeon
+
+## Changed when the parent checked it (2026-12-31)
+- Saving: the hero is loaded at the start and not when joining, who is home already is not saved again, a failed start or a crash unlocks everybody, stopping waits for writes on their way, a second tab with an older hero is refused (`based_on`), the browser waits until the server has saved
+- The hero picked in a room no longer changes the account's hero
+- Playing: short key presses count, walking with lag is not pulled back, names stay with the right friend, windows closed with the mouse stay closed, the Room bar no longer covers the Stats button, the number of kills is the real one (it was guessed)
+- Checked: 161 Blood tests, 63 server tests, 4 web tests, playing alone equal in 800,000 steps. Two Chromes with a throwaway database, without lag and with 100 ms: kills, a stone, floor 2, home with a scroll, a closed tab, a second tab
+- Not checked: how it feels for two real people, and a long trip in real time (30 minutes only with a fake clock)

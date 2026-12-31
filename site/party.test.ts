@@ -24,7 +24,7 @@ describe('/ws/party of site/server.ts', () => {
   let started: Awaited<ReturnType<typeof start_server>>
   let port = 0
   before(async () => {
-    started = await start_server({ port: 0, room_test: false, site_app: new Function(`return ${FAKE_SITE}`)() })
+    started = await start_server({ port: 0, room_test: false, save_hero: async () => {}, site_app: new Function(`return ${FAKE_SITE}`)() })
     port = started.server.port!
   })
   after(() => started.stop())
@@ -117,7 +117,7 @@ describe('/ws/party of site/server.ts', () => {
   })
 
   test('who never answers a ping is dropped, who answers stays', async () => {
-    const quick = await start_server({ port: 0, room_test: false, ping_ms: 50, site_app: new Function(`return ${FAKE_SITE}`)() })
+    const quick = await start_server({ port: 0, room_test: false, ping_ms: 50, save_hero: async () => {}, site_app: new Function(`return ${FAKE_SITE}`)() })
     const quick_port = quick.server.port!
     const dead = net.connect(quick_port, '127.0.0.1')
     try {
@@ -153,7 +153,7 @@ describe('/ws/party of site/server.ts', () => {
   })
 
   test('the program stops within a second with players in a room, and tells them', async () => {
-    const proc = spawn('bun', ['-e', `import { run_server } from './server.ts'; await run_server({ port: 0, site_app: ${FAKE_SITE} })`], {
+    const proc = spawn('bun', ['-e', `import { run_server } from './server.ts'; await run_server({ port: 0, save_hero: async () => {}, site_app: ${FAKE_SITE} })`], {
       cwd: import.meta.dirname,
       stdio: ['ignore', 'pipe', 'inherit'],
     })
