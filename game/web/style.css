@@ -1159,6 +1159,21 @@ body {
   background: color-mix(in srgb, var(--hero_light) 45%, transparent);
 }
 
+/* a helper's bolt is smaller and half as bright as mine (opacity is set in map.js) */
+.map_prop.is_shot.is_helper::before {
+  left: -30px;
+  top: -36px;
+  width: 48px;
+  height: 16px;
+  transform-origin: 30px 50%;
+}
+
+.map_prop.is_shot.is_helper::after {
+  left: -13px;
+  width: 26px;
+  height: 7px;
+}
+
 /* RING: a wave of spikes that runs outward. CHILL: a frozen floor with a snowflake. both as wide as they reach */
 .map_prop.is_ring,
 .map_prop.is_chill {
