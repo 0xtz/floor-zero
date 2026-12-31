@@ -1,0 +1,232 @@
+/// The hero sheet: stats, titles, skills, gear and what he carries.
+namespace preview
+
+// up and down move the hero sheet when it is too long for the window
+priv const SHEET_SCROLL: f32 = 0.5
+
+priv fn scroll_sheet(mut s: State, dy: i32, ms: u32) {
+    let decl = s.surface.win.slab.v.decl
+    for i in 0u64..decl.len() {
+        if !(decl.kind[i] is ui.engine.Kind.Scroll) { continue }
+        let id = decl.id[i]
+        let .Some(range) = s.surface.win.scroll_range_of(id) else { return }
+        if s.surface.win.eph.scroll_by(id, dy.to_f32() * ms.to_f32() * SHEET_SCROLL, range.most, s.surface.win.now_ns) { s.model.ui_rev += 1u32 }
+        return
+    }
+}
+
+// the hotbar key that uses this item, or nothing
+priv fn item_key(item: u64) -> str {
+    match item {
+        POTION => "H"
+        BIG_POTION => "G"
+        BOMB => "B"
+        SPELL_BOOK => "F"
+        BLUE_POTION => "E"
+        SCROLL => "R"
+        _ => ""
+    }
+}
+
+// everything the hero has that is not worn
+priv fn carried_items(s: Model) -> Vec<u64> {
+    let found: Vec<u64> = []
+    for i in 0u64..ITEM_COUNT {
+        if !is_gear(SHOP[i].kind) && s.items[i] > 0u32 { found.push(i) }
+    }
+    found
+}
+
+priv fn items_box(s: Model, mut v: ui.View<Msg>) {
+    let is_phone = v.width() < PHONE_WIDTH
+    let items = carried_items(s)
+    let title_style = shop_text(mut v, col_rivet(), 12.0, ui.FACE_BOLD, ui.TextAlign.Left)
+    let empty_style = shop_text(mut v, col_muted(), 11.0, ui.FACE_MONO, ui.TextAlign.Left)
+    let name_style = shop_text(mut v, col_text(), 11.0, ui.FACE_BOLD, ui.TextAlign.Left)
+    let count_style = shop_text(mut v, col_gold_light(), 11.0, ui.FACE_MONO, ui.TextAlign.Left)
+    // a phone has room for the pictures and numbers only
+    let per_row = if is_phone { 4u64 } else { 3u64 }
+    v.col("items", ui.Box { w: .Fill, gap: 6.0 }, |mut v| {
+        v.text_box("items_title", "Items", .Fill, .Fixed { pt: 16.0 }, title_style)
+        if items.len() == 0u64 {
+            v.text_box("items_empty", "None yet. The Guild sells some.", .Fill, .Fixed { pt: 16.0 }, empty_style)
+        }
+        for row in 0u64..(items.len() + per_row - 1u64) / per_row {
+            v.row("items_${row}", ui.Box { w: .Fill, gap: 8.0 }, |mut v| {
+                for i in row * per_row..(row + 1u64) * per_row {
+                    v.row("item_${i}", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, gap: 6.0, align: ui.Align.Center }, |mut v| {
+                        // an empty place keeps the columns straight
+                        if i < items.len() {
+                            let item = items[i]
+                            let key = item_key(item)
+                            v.surface("icon", ICON_SLOTS + item.to_u32(), .Fixed { pt: 34.0 }, .Fixed { pt: 34.0 })
+                            v.col("about", ui.Box { w: .Fill, gap: 2.0 }, |mut v| {
+                                if !is_phone { v.text_box("name", SHOP[item].name, .Fill, .Fixed { pt: 16.0 }, name_style) }
+                                v.text_box("count", if key.len() > 0u64 && !is_phone { "x${s.items[item]} · key ${key}" } else { "x${s.items[item]}" }, .Fill, .Fixed { pt: 15.0 }, count_style)
+                            })
+                        }
+                    })
+                }
+            })
+        }
+    })
+}
+
+// the worn item of this kind with its picture, or `empty`
+priv fn gear_cell(s: Model, mut v: ui.View<Msg>, kind: u32, empty: str) {
+    let item = ITEM_COUNT
+    for i in 0u64..ITEM_COUNT {
+        if SHOP[i].kind == kind && s.items[i] > 0u32 && SHOP[i].amount == bonus(s, kind) { item = i }
+    }
+    let name_style = shop_text(mut v, if item < ITEM_COUNT { col_text() } else { ui.Color.from_rgb(0x9ca6a1u32, 1.0) }, if v.width() < PHONE_WIDTH { 10.0 } else { 11.0 }, ui.FACE_BOLD, ui.TextAlign.Left)
+    let effect_style = shop_text(mut v, col_gold_light(), 11.0, ui.FACE_MONO, ui.TextAlign.Left)
+    v.row("gear_${kind}", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, gap: 6.0, align: ui.Align.Center }, |mut v| {
+        if item < ITEM_COUNT {
+            v.surface("icon", ICON_SLOTS + item.to_u32(), .Fixed { pt: 34.0 }, .Fixed { pt: 34.0 })
+            v.col("about", ui.Box { w: .Fill, gap: 2.0 }, |mut v| {
+                v.text_box("name", SHOP[item].name, .Fill, .Fixed { pt: 16.0 }, name_style)
+                v.text_box("effect", effect_text(item), .Fill, .Fixed { pt: 15.0 }, effect_style)
+            })
+        } else {
+            v.text_box("name", empty, .Fill, .Fixed { pt: 16.0 }, name_style)
+        }
+    })
+}
+
+priv fn hero_sheet(s: Model, mut v: ui.View<Msg>, inset_style: ui.StyleId, panel_style: ui.StyleId, rivet_style: ui.StyleId) {
+    let title_style = shop_text(mut v, col_gold(), 20.0, ui.FACE_BOLD, ui.TextAlign.Left)
+    let pts_style = shop_text(mut v, col_gold(), 12.0, ui.FACE_BOLD, ui.TextAlign.Left)
+    let level_style = shop_text(mut v, col_gold_light(), 18.0, ui.FACE_MONO, ui.TextAlign.Center)
+    let divider_style = v.style(ui.Style { bg: .Some(col_stone_line()) })
+    let room = v.width() - 28.0
+    let list_room = v.height() - if v.width() < PHONE_WIDTH { 354.0 } else if v.width() < NARROW_WIDTH { 350.0 } else { 295.0 }
+    // outside of a status update nothing counts as grown
+    let before = if s.is_status_update { s.before } else { status_of(s) }
+    v.row("stats_wrap", ui.Box { w: .Fill, justify: ui.Justify.Center }, |mut v| {
+        v.stack("panel_frame", ui.Box { w: .Fixed { pt: if room < 528.0 { room } else { 528.0 } }, h: .Hug }, |mut v| {
+            v.col("panel_inset", ui.Box { style: inset_style, w: .Fill }, |mut v| {
+                v.col("panel", ui.Box { style: panel_style, w: .Fill, gap: 10.0 }, |mut v| {
+                    v.row("sheet_header", ui.Box { w: .Fill, align: ui.Align.Center }, |mut v| {
+                        v.text_box("sheet_title", if s.is_status_update { "Status Update" } else { "Hero Sheet" }, .Fill, .Fixed { pt: 28.0 }, title_style)
+                        pixel_button(mut v, "close_stats_btn", "Close", 92.0, false, Msg.ToggleStats)
+                    })
+                    v.rect("divider", ui.Box { style: divider_style, w: .Fill, h: .Fixed { pt: 2.0 } })
+                    // the rest scrolls when the window is too short, so Close is always there
+                    v.scroll("sheet_list", ui.Box { w: .Fill, max_h: if list_room > 120.0 { list_room } else { 120.0 }, gap: 10.0 }, |mut v| {
+                        if s.hero_level > before.level {
+                            v.text_box("level_up", "Level ${before.level} → ${s.hero_level}", .Fill, .Fixed { pt: 24.0 }, level_style)
+                        }
+                        // the list of titles is further down, so a new one is told here
+                        for idx in 0u32..TITLE_COUNT.to_u32() {
+                            if has_title(s, idx) && (before.titles & title_bit(idx)) == 0u32 {
+                                v.text_box("new_title_${idx}", "New title: ${TITLES[idx.to_u64()]}", .Fill, .Fixed { pt: 24.0 }, level_style)
+                            }
+                        }
+                        v.row("stats_row", ui.Box { gap: 8.0, w: .Fill }, |mut v| {
+                            stat_tile(mut v, "hp_tile", "Max HP", s.hero_max_hp, before.max_hp)
+                            stat_tile(mut v, "attack_tile", "Attack", s.hero_attack, before.attack)
+                            stat_tile(mut v, "defense_tile", "Defense", s.hero_defense, before.defense)
+                            stat_tile(mut v, "speed_tile", "Speed", s.hero_speed, before.speed)
+                        })
+                        if s.stat_points > 0u32 {
+                            v.col("spend_box", ui.Box { w: .Fill, gap: 6.0 }, |mut v| {
+                                v.text_box("pts_lbl", "${s.stat_points} Stat Points — choose a stat:", .Fill, .Fixed { pt: 18.0 }, pts_style)
+                                // four in a row, two on a phone
+                                let per_row = if v.width() < PHONE_WIDTH { 2u32 } else { 4u32 }
+                                for row in 0u32..4u32 / per_row {
+                                    v.row("spend_row_${row}", ui.Box { w: .Fill, gap: 8.0 }, |mut v| {
+                                        for stat in row * per_row..(row + 1u32) * per_row {
+                                            let label = if stat == STAT_HP { "+5 HP" } else if stat == STAT_ATTACK { "+1 ATK" } else if stat == STAT_DEFENSE { "+1 DEF" } else { "+1 SPD" }
+                                            pixel_button(mut v, "add_${stat}", label, 112.0, true, Msg.SpendStat { stat })
+                                        }
+                                    })
+                                }
+                            })
+                        }
+                        v.col("gear", ui.Box { w: .Fill, gap: 6.0 }, |mut v| {
+                            v.row("gear_top", ui.Box { w: .Fill, gap: 8.0 }, |mut v| {
+                                gear_cell(s, mut v, SWORDS, "No weapon")
+                                gear_cell(s, mut v, ARMOR, "No armor")
+                            })
+                            v.row("gear_mid", ui.Box { w: .Fill, gap: 8.0 }, |mut v| {
+                                gear_cell(s, mut v, BOOTS, "No boots")
+                                gear_cell(s, mut v, if bonus(s, LIFE_RINGS) > 0u32 { LIFE_RINGS } else { POWER_RINGS }, "No ring")
+                            })
+                            // both rings can be worn together
+                            if bonus(s, LIFE_RINGS) > 0u32 && bonus(s, POWER_RINGS) > 0u32 { gear_cell(s, mut v, POWER_RINGS, "") }
+                        })
+                        items_box(s, mut v)
+                        v.col("skills", ui.Box { w: .Fill }, |mut v| {
+                            skill_line(mut v, "tough_skin", "Tough Skin",
+                                if has_tough_skin(s) { "-2 dmg" } else { "${s.damage_taken}/${TOUGH_SKIN_AT}" }, has_tough_skin(s), before.has_tough_skin)
+                            skill_line(mut v, "power_strike", "Power Strike",
+                                if has_power_strike(s) { "C, x2 hit" } else { "${s.fights_won}/${POWER_STRIKE_AT}" }, has_power_strike(s), before.has_power_strike)
+                            skill_line(mut v, "quick_feet", "Quick Feet",
+                                if has_quick_feet(s) { "+20%" } else { "${s.times_run}/${QUICK_FEET_AT}" }, has_quick_feet(s), before.has_quick_feet)
+                            for slot in 0u64..2u64 {
+                                let skill = skill_of(s, slot)
+                                let has_it = has_skill(s.hero_level, slot)
+                                skill_line(mut v, "hero_skill_${slot}", skill.name,
+                                    if has_it { "${SKILL_KEYS[slot]}, ${skill_text(skill)}" } else { "level ${SECOND_SKILL_LEVEL}" }, has_it, has_skill(before.level, slot))
+                            }
+                        })
+                        v.col("titles_box", ui.Box { w: .Fill, gap: 4.0 }, |mut v| {
+                            let sec_style = shop_text(mut v, col_gold(), 12.0, ui.FACE_BOLD, ui.TextAlign.Left)
+                            let hint_style = shop_text(mut v, ui.Color.from_rgb(0x9ca6a1u32, 1.0), 11.0, ui.FACE_MONO, ui.TextAlign.Right)
+                            v.row("titles_head", ui.Box { w: .Fill, align: ui.Align.Center }, |mut v| {
+                                v.text_box("titles_lbl", "Titles", .Fill, .Fixed { pt: 18.0 }, sec_style)
+                                if s.title_bits > 0u32 {
+                                    pixel_button(mut v, "no_title_btn", "No title", 96.0, s.chosen_title == 0u32, Msg.PickTitle { title: 0u32 })
+                                }
+                            })
+                            for idx in 0u32..TITLE_COUNT.to_u32() {
+                                let has_it = has_title(s, idx)
+                                let is_new = has_it && (before.titles & title_bit(idx)) == 0u32
+                                let is_picked = s.chosen_title == idx + 1u32
+                                let t_name = TITLES[idx.to_u64()]
+                                let t_hint = TITLE_HINTS[idx.to_u64()]
+                                let t_name_style = shop_text(mut v, if has_it { col_text() } else { ui.Color.from_rgb(0x9ca6a1u32, 1.0) }, 11.0, ui.FACE_BOLD, ui.TextAlign.Left)
+                                let t_new_style = shop_text(mut v, col_gold_light(), 11.0, ui.FACE_BOLD, ui.TextAlign.Left)
+                                v.row("title_row_${idx}", ui.Box { w: .Fill, h: .Fixed { pt: if has_it { 42.0 } else { 20.0 } }, align: ui.Align.Center, gap: 6.0 }, |mut v| {
+                                    v.text_box("t_name", if is_new { "New! ${t_name}" } else { t_name }, .Fill, .Fixed { pt: 16.0 }, if is_new { t_new_style } else { t_name_style })
+                                    if has_it {
+                                        pixel_button(mut v, "use_title_${idx}", if is_picked { "Using" } else { "Use" }, 76.0, is_picked, Msg.PickTitle { title: idx + 1u32 })
+                                    } else {
+                                        v.text_box("t_hint", t_hint, .Fixed { pt: 190.0 }, .Fixed { pt: 16.0 }, hint_style)
+                                    }
+                                })
+                            }
+                        })
+                        v.col("records_box", ui.Box { w: .Fill, gap: 4.0 }, |mut v| {
+                            let sec_style = shop_text(mut v, col_gold(), 12.0, ui.FACE_BOLD, ui.TextAlign.Left)
+                            let fl_style = shop_text(mut v, col_text(), 11.0, ui.FACE_BOLD, ui.TextAlign.Left)
+                            let val_style = shop_text(mut v, col_gold_light(), 11.0, ui.FACE_MONO, ui.TextAlign.Right)
+                            let none_style = shop_text(mut v, ui.Color.from_rgb(0x9ca6a1u32, 1.0), 11.0, ui.FACE_MONO, ui.TextAlign.Right)
+                            v.text_box("records_lbl", "Best times", .Fill, .Fixed { pt: 18.0 }, sec_style)
+                            for row in 0u64..5u64 {
+                                let left_f = row + 1u64
+                                let right_f = row + 6u64
+                                let left_t = s.best_times[row]
+                                let right_t = s.best_times[row + 5u64]
+                                v.row("rec_row_${row}", ui.Box { w: .Fill, h: .Fixed { pt: 16.0 }, gap: 16.0, align: ui.Align.Center }, |mut v| {
+                                    v.row("rec_l", ui.Box { w: .Fill, align: ui.Align.Center }, |mut v| {
+                                        v.text_box("lf", "F${left_f}", .Fixed { pt: 32.0 }, .Fixed { pt: 16.0 }, fl_style)
+                                        v.text_box("lt", format_tenths(left_t), .Fill, .Fixed { pt: 16.0 }, if left_t > 0u32 { val_style } else { none_style })
+                                    })
+                                    v.row("rec_r", ui.Box { w: .Fill, align: ui.Align.Center }, |mut v| {
+                                        v.text_box("rf", "F${right_f}", .Fixed { pt: 32.0 }, .Fixed { pt: 16.0 }, fl_style)
+                                        v.text_box("rt", if right_f == DEEP_CAVES_SAFE.to_u64() { "safe" } else { format_tenths(right_t) }, .Fill, .Fixed { pt: 16.0 }, if right_f != DEEP_CAVES_SAFE.to_u64() && right_t > 0u32 { val_style } else { none_style })
+                                    })
+                                })
+                            }
+                        })
+                    })
+                })
+            })
+            v.col("rivet_overlay", ui.Box { w: .Fill, h: .Fill, justify: ui.Justify.SpaceBetween }, |mut v| {
+                rivet_row(mut v, "rivets_top", rivet_style)
+                rivet_row(mut v, "rivets_bottom", rivet_style)
+            })
+        })
+    })
+}

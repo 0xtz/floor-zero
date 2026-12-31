@@ -1,0 +1,249 @@
+/// Puts all screens together, the one place that decides what is shown.
+namespace preview
+
+/// Draws the Floor Zero full-screen viewport and proper RPG floating HUD from `s`.
+pub fn draw(s: Model, mut v: ui.View<Msg>) {
+    let hud_pad_style = v.style(ui.Style {
+        pad: ui.Insets.all(14.0)
+    })
+
+    let unit_frame_style = v.style(ui.Style {
+        bg: .Some(ui.Color.from_rgb(0x101819u32, 0.90))
+        border: .Some(col_copper())
+        border_w: 2.0
+        corners: ui.CornerShape.Sharp
+        pad: ui.Insets.xy(12.0, 10.0)
+        shadow_blur: 0.0
+        shadow_dy: 4.0
+        shadow_alpha: 0.55
+    })
+
+    let lv_badge_style = v.style(ui.Style {
+        bg: .Some(col_inset())
+        corners: ui.CornerShape.Sharp
+        pad: ui.Insets.xy(4.0, 4.0)
+    })
+
+    let lv_label_style = shop_text(mut v, col_rivet(), 9.0, ui.FACE_BOLD, ui.TextAlign.Center)
+    let lv_num_style = shop_text(mut v, col_gold(), 16.0, ui.FACE_BOLD, ui.TextAlign.Center)
+    let hp_text_style = shop_text(mut v, col_hp(), 11.0, ui.FACE_MONO, ui.TextAlign.Right)
+    let xp_text_style = shop_text(mut v, col_gold_light(), 10.0, ui.FACE_MONO, ui.TextAlign.Right)
+    let bar_tag_style = shop_text(mut v, col_text(), 10.0, ui.FACE_BOLD, ui.TextAlign.Left)
+    let hud_gold_style = shop_text(mut v, col_gold(), 12.0, ui.FACE_MONO, ui.TextAlign.Left)
+    let hud_stones_style = shop_text(mut v, ui.Color.from_rgb(0x6de8d2u32, 1.0), 12.0, ui.FACE_MONO, ui.TextAlign.Right)
+
+    let zone_banner_style = v.style(ui.Style {
+        bg: .Some(ui.Color.from_rgb(0x101819u32, 0.88))
+        corners: ui.CornerShape.Sharp
+        pad: ui.Insets.xy(16.0, 8.0)
+        shadow_blur: 0.0
+        shadow_dy: 4.0
+        shadow_alpha: 0.50
+    })
+
+    let zone_title_style = shop_text(mut v, col_gold(), 14.0, ui.FACE_BOLD, ui.TextAlign.Center)
+
+    // 4pt outer inset lets the 10x10 corner rivets straddle the 2px border corners exactly
+    let panel_inset_style = v.style(ui.Style {
+        pad: ui.Insets.all(4.0)
+    })
+
+    let panel_style = v.style(ui.Style {
+        bg: .Some(ui.Color.from_rgb(0x1a2727u32, 0.96))
+        border: .Some(col_copper())
+        border_w: 2.0
+        corners: ui.CornerShape.Sharp
+        pad: ui.Insets.all(20.0)
+        shadow_blur: 0.0
+        shadow_dy: 8.0
+        shadow_alpha: 0.65
+    })
+
+    let rivet_style = v.style(ui.Style {
+        bg: .Some(col_rivet())
+        border: .Some(col_bg())
+        border_w: 1.0
+        corners: ui.CornerShape.Sharp
+    })
+
+    let toast_box_style = v.style(ui.Style {
+        bg: .Some(ui.Color.from_rgb(0x101819u32, 0.88))
+        corners: ui.CornerShape.Sharp
+        pad: ui.Insets.xy(14.0, 7.0)
+        shadow_blur: 0.0
+        shadow_dy: 4.0
+        shadow_alpha: 0.50
+    })
+
+    let message_text_style = v.style(ui.Style {
+        color: .Some(col_text())
+        font: ui.Font {
+            size_pt: 12.0
+            face: ui.FACE_MONO
+            explicit_face: true
+            align: ui.TextAlign.Center
+        }
+    })
+
+    let note_text_style = v.style(ui.Style {
+        color: .Some(col_gold())
+        font: ui.Font {
+            size_pt: 11.0
+            face: ui.FACE_MONO
+            explicit_face: true
+            align: ui.TextAlign.Center
+        }
+    })
+
+    let controls_pill_style = v.style(ui.Style {
+        bg: .Some(ui.Color.from_rgb(0x101819u32, 0.84))
+        border: .Some(col_stone_border())
+        border_w: 2.0
+        corners: ui.CornerShape.Sharp
+        pad: ui.Insets.xy(10.0, 6.0)
+    })
+    let controls_text_style = shop_text(mut v, ui.Color.from_rgb(0xb3aa98u32, 1.0), 11.0, ui.FACE_MONO, ui.TextAlign.Right)
+
+    let place_label = if s.is_in_guild {
+        "GUILD HALL"
+    } else if s.in_town {
+        "TOWN PLAZA"
+    } else if s.floor == DEEP_CAVES_SAFE {
+        "FLOOR ${s.floor} · SAFE"
+    } else {
+        "FLOOR ${s.floor} · ${s.dungeon.killed}/${needed_now(s)} KILLS"
+    }
+    let xp_cap = xp_needed(s.hero_level)
+    let xp_label = if s.trip_xp > 0u32 {
+        "${s.hero_xp}/${xp_cap} (+${s.trip_xp})"
+    } else {
+        "${s.hero_xp}/${xp_cap}"
+    }
+    let controls_hint = if s.in_town {
+        "WASD Walk · Space Jump"
+    } else if has_power_strike(s) {
+        "X Hit · C Power · Space Jump"
+    } else {
+        "X Hit · Space Jump"
+    }
+
+    let is_phone = v.width() < PHONE_WIDTH
+    let is_narrow = v.width() < NARROW_WIDTH
+    let has_toast = s.toast_ms > 0u32 && s.message.len() > 0u64
+    let has_title = (!s.in_town || s.title_ms > 0u32) && !(is_narrow && has_toast)
+
+    v.stack("screen", ui.Box {
+        w: .Fill
+        h: .Fill
+    }, |mut v| {
+        // layer 1: full-screen walkable world (town or dungeon)
+        v.surface("map", 2u32, .Fill, .Fill)
+
+        // layer 2: the place name and messages, on their own so they are centered on the screen.
+        // they stay above the hero's head at the north walls
+        v.col("title_layer", ui.Box { style: hud_pad_style, w: .Fill, align: ui.Align.Center, gap: 6.0 }, |mut v| {
+            if is_narrow { v.rect("under_top_bar", ui.Box { w: .Fill, h: .Fixed { pt: 102.0 } }) }
+            if has_title {
+                v.col("zone_banner", ui.Box { style: zone_banner_style, w: .Fixed { pt: 240.0 } }, |mut v| {
+                    v.text_box("place", place_label, .Fill, .Fixed { pt: 20.0 }, zone_title_style)
+                })
+            } else if !is_narrow {
+                v.rect("title_place", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 } })
+            }
+            if has_toast {
+                let toast_w = if v.width() < 408.0 { v.width() - 28.0 } else { 380.0 }
+                v.col("event_toast", ui.Box { style: toast_box_style, w: .Fixed { pt: toast_w }, gap: 2.0 }, |mut v| {
+                    v.text_box("message", s.message, .Fill, .Fixed { pt: 17.0 }, message_text_style)
+                    if s.note.len() > 0u64 {
+                        v.text_box("note", s.note, .Fill, .Fixed { pt: 15.0 }, note_text_style)
+                    }
+                })
+            }
+        })
+
+        let has_buttons = needs_skill_buttons(s, v.width())
+        if has_buttons && !s.in_town && !s.show_stats && !s.show_settings && !s.show_victory { skill_buttons(s, mut v) }
+
+        // layer 3: proper RPG floating HUD overlay
+        v.col("hud", ui.Box {
+            style: hud_pad_style
+            w: .Fill
+            h: .Fill
+            justify: ui.Justify.SpaceBetween
+        }, |mut v| {
+            // top bar: unit frame (left) · actions (right, or below on a phone)
+            v.col("hud_top_rows", ui.Box { w: .Fill, gap: 8.0 }, |mut v| {
+                v.row("hud_top", ui.Box {
+                    w: .Fill
+                    align: ui.Align.Start
+                    gap: 12.0
+                }, |mut v| {
+                    // top-left: hero unit frame with level badge, HP bar, XP bar, currencies
+                    v.col("hud_status", ui.Box {
+                        style: unit_frame_style
+                        w: .Fixed { pt: 300.0 }
+                        gap: 6.0
+                    }, |mut v| {
+                        v.row("unit_bars", ui.Box { w: .Fill, gap: 10.0, align: ui.Align.Center }, |mut v| {
+                            v.col("lv_badge", ui.Box { style: lv_badge_style, w: .Fixed { pt: 48.0 }, h: .Fixed { pt: 44.0 }, justify: ui.Justify.Center }, |mut v| {
+                                v.text_box("lv_lbl", "LV", .Fill, .Fixed { pt: 12.0 }, lv_label_style)
+                                v.text_box("lv_num", "${s.hero_level}", .Fill, .Fixed { pt: 20.0 }, lv_num_style)
+                            })
+                            v.col("bars_col", ui.Box { w: .Fill, gap: 4.0 }, |mut v| {
+                                v.row("hp_head", ui.Box { w: .Fill, align: ui.Align.Center }, |mut v| {
+                                    v.text_box("hp_tag", "HP", .Fixed { pt: 28.0 }, .Fixed { pt: 14.0 }, bar_tag_style)
+                                    v.text_box("hp_val", "${s.hero_hp}/${s.hero_max_hp}", .Fill, .Fixed { pt: 14.0 }, hp_text_style)
+                                })
+                                hud_bar(mut v, "hp_bar", 214.0, 12.0, s.hero_hp, s.hero_max_hp, col_hp_bg(), col_hp_border(), col_hp())
+                                v.row("xp_head", ui.Box { w: .Fill, align: ui.Align.Center }, |mut v| {
+                                    v.text_box("xp_tag", "XP", .Fixed { pt: 28.0 }, .Fixed { pt: 13.0 }, bar_tag_style)
+                                    v.text_box("xp_val", xp_label, .Fill, .Fixed { pt: 13.0 }, xp_text_style)
+                                })
+                                hud_bar(mut v, "xp_bar", 214.0, 8.0, s.hero_xp, xp_cap, col_inset(), col_copper(), col_gold())
+                            })
+                        })
+                        v.row("hud_wallet", ui.Box { w: .Fill, gap: 8.0, align: ui.Align.Center }, |mut v| {
+                            v.text_box("gold", "Gold ${s.gold}", .Fill, .Fixed { pt: 16.0 }, hud_gold_style)
+                            if s.fangs + s.trip_fangs > 0u32 { v.text_box("fangs", "Fangs ${s.fangs + s.trip_fangs}", .Fixed { pt: 62.0 }, .Fixed { pt: 16.0 }, hud_gold_style) }
+                            v.text_box("stones", "Stones ${s.magic_stones + s.trip_stones}", .Fixed { pt: 112.0 }, .Fixed { pt: 16.0 }, hud_stones_style)
+                        })
+                    })
+
+                    if !is_phone {
+                        v.rect("sp_top", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 } })
+                        top_buttons(s, mut v)
+                        v.rect("profile_place", ui.Box { w: .Fixed { pt: PROFILE_PLACE }, h: .Fixed { pt: 1.0 } })
+                    }
+                })
+                // the shop starts below the message
+                if is_narrow && s.is_at_guild && !s.show_stats { v.rect("toast_place", ui.Box { w: .Fill, h: .Fixed { pt: 48.0 } }) }
+            })
+
+            // middle: Victory panel, toggleable Hero Sheet (stats & skills), or Guild Shop
+            if s.show_victory {
+                victory_panel(s, mut v, panel_inset_style, panel_style, rivet_style)
+            } else if s.show_settings {
+                settings_panel(s, mut v, panel_inset_style, panel_style, rivet_style)
+            } else if s.show_stats {
+                hero_sheet(s, mut v, panel_inset_style, panel_style, rivet_style)
+            } else if s.is_at_guild && is_plate(s.counter) {
+                helper_card(s, mut v, panel_inset_style, panel_style, rivet_style)
+            } else if s.is_at_guild {
+                shop_panel(s, mut v, panel_inset_style, panel_style, rivet_style)
+            }
+
+            // bottom: the hotbar, and on a phone the buttons above it.
+            // low enough to stay under the hero at the south door
+            let slots = hotbar_slots(s, !has_buttons)
+            let has_words = hotbar_width(slots, true) <= v.width() - 28.0
+            v.col("hud_bottom", ui.Box { w: .Fill, align: ui.Align.Center, gap: 8.0 }, |mut v| {
+                if is_phone { top_buttons(s, mut v) }
+                v.row("hotbar", ui.Box { w: .Fixed { pt: hotbar_width(slots, has_words) }, gap: if has_words { SLOT_GAP } else { TIGHT_SLOT_GAP } }, |mut v| {
+                    for i in 0u64..slots.len() {
+                        hotbar_slot(mut v, "slot_${slots[i].hotkey}", slots[i].hotkey, slots[i].label, slots[i].count, slots[i].is_dim, has_words, slots[i].part)
+                    }
+                })
+            })
+        })
+    })
+}

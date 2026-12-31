@@ -1,0 +1,234 @@
+/// The window of the Guild's list.
+namespace preview
+
+// moves the shop list just far enough to show the chosen row
+priv fn show_choice(mut s: State) {
+    let decl = s.surface.win.slab.v.decl
+    for i in 0u64..decl.len() {
+        // only one scrolling list is ever open, and here it is the shop
+        if !(decl.kind[i] is ui.engine.Kind.Scroll) { continue }
+        let id = decl.id[i]
+        let view = s.surface.win.slab.laid.target[i].h
+        let rows = shop_rows(s.model.shop_columns)
+        for row in 0u64..rows.len() {
+            for item in rows[row] {
+                if item != s.model.choice { continue }
+                let top = row.to_f32() * (CELL_HEIGHT + ROW_GAP)
+                let bottom = top + CELL_HEIGHT
+                let now = s.surface.win.eph.scroll_of(id)
+                let to = if top < now { top } else if bottom > now + view { bottom - view } else { now }
+                if to != now { let _ = s.surface.win.eph.scroll_by(id, to - now, bottom, s.surface.win.now_ns) }
+            }
+        }
+        s.model.shown_choice = s.model.choice
+        s.model.ui_rev += 1u32
+        return
+    }
+}
+
+priv fn effect_text(item: u64) -> str {
+    let it = SHOP[item]
+    match it.kind {
+        POTIONS => if it.amount == 100u32 { "G: full HP" } else { "H: ${it.amount}% HP" }
+        SWORDS => "+${it.amount} Attack"
+        ARMOR => "+${it.amount} Defense"
+        BOOTS => "+${it.amount} Speed"
+        LIFE_RINGS => "+${it.amount} max HP"
+        POWER_RINGS => "C waits -${it.amount}%"
+        _ => match item {
+            BOMB => "B: hits all near"
+            GOLDEN_KEY => "Opens a chest"
+            SPELL_BOOK => "F: fire bolt"
+            BLUE_POTION => "E: Power ready"
+            LANTERN => "Monsters see less"
+            _ => "R: back to town"
+        }
+    }
+}
+
+priv const CELL_HEIGHT: f32 = 50.0
+priv const ROW_GAP: f32 = 8.0
+priv const FANG_ROW: f32 = 52.0
+
+priv fn columns_for(width: f32) -> u64 { if width >= 880.0 { 3u64 } else if width >= 600.0 { 2u64 } else { 1u64 } }
+
+priv fn is_chosen(s: Model, what: u64) -> bool { s.choice == what && !s.is_tabbed && !s.is_touch }
+
+// the gold frame around what is chosen. it takes the same room when it is not
+priv fn choice_style(mut v: ui.View<Msg>, is_on: bool, bg: ui.Color, pad: ui.Insets) -> ui.StyleId {
+    v.style(ui.Style {
+        bg: .Some(if is_on { col_btn_hover() } else { bg })
+        border: .Some(if is_on { col_gold() } else { bg })
+        border_w: 2.0
+        corners: ui.CornerShape.Sharp
+        pad
+    })
+}
+
+// gear says how it differs from what is worn, everything else what it does
+priv fn change_text(s: Model, item: u64) -> str {
+    let it = SHOP[item]
+    let worn = bonus(s, it.kind)
+    if !is_gear(it.kind) || worn == 0u32 || worn == it.amount { return effect_text(item) }
+    let stat = if it.kind == SWORDS { "Attack" } else if it.kind == ARMOR { "Defense" } else { "Speed" }
+    if it.amount > worn { "+${it.amount - worn} $stat vs now" } else { "-${worn - it.amount} $stat vs now" }
+}
+
+// picture, name and effect, then the price as a button, or why it cannot be bought
+priv fn shop_cell(s: Model, mut v: ui.View<Msg>, item: u64, width: f32) {
+    let it = SHOP[item]
+    let state = offer(s, item)
+    let is_on = is_chosen(s, item)
+    let worn = if is_gear(it.kind) { bonus(s, it.kind) } else { 0u32 }
+    let is_useless = is_gear(it.kind) && it.amount < worn
+    let cell_style = choice_style(mut v, is_on, col_inset(), ui.Insets.xy(5.0, 4.0))
+    let name_style = shop_text(mut v, if is_useless { col_muted() } else { col_text() }, 11.0, ui.FACE_BOLD, ui.TextAlign.Left)
+    let effect_color = if is_useless { col_muted() } else if worn > 0u32 && it.amount > worn { col_hp() } else { col_gold_light() }
+    let effect_style = shop_text(mut v, effect_color, 11.0, ui.FACE_MONO, ui.TextAlign.Left)
+    let count_style = shop_text(mut v, if s.items[item] > 0u32 { col_gold() } else { col_muted() }, 11.0, ui.FACE_MONO, ui.TextAlign.Right)
+    let fang_style = shop_text(mut v, if s.fangs > 0u32 { col_gold() } else { col_muted() }, 11.0, ui.FACE_MONO, ui.TextAlign.Right)
+    v.row("item_${item}", ui.Box { style: cell_style, w: .Fixed { pt: width }, h: .Fixed { pt: CELL_HEIGHT }, gap: 8.0, align: ui.Align.Center }, |mut v| {
+        v.surface("icon", ICON_SLOTS + item.to_u32(), .Fixed { pt: 34.0 }, .Fixed { pt: 34.0 })
+        v.col("about", ui.Box { w: .Fill, gap: 2.0 }, |mut v| {
+            v.row("title", ui.Box { w: .Fill }, |mut v| {
+                v.text_box("name", it.name, .Fill, .Fixed { pt: 16.0 }, name_style)
+                if item == FANG_BLADE && s.items[item] == 0u32 { v.text_box("fang", "+fang", .Fixed { pt: 34.0 }, .Fixed { pt: 16.0 }, fang_style) }
+                if it.most > 1u32 { v.text_box("count", "${s.items[item]}/${it.most}", .Fixed { pt: 24.0 }, .Fixed { pt: 16.0 }, count_style) }
+            })
+            v.text_box("effect", change_text(s, item), .Fill, .Fixed { pt: 15.0 }, effect_style)
+        })
+        if state == CAN_BUY {
+            // gold means chosen, so only that button is gold. without a frame, all of them are
+            let is_gold = is_on || s.is_touch
+            let buy_style = v.style(ui.Style {
+                bg: .Some(if is_gold { col_gold_btn() } else { col_btn_bg() })
+                hover_bg: .Some(if is_gold { col_gold() } else { col_btn_hover() })
+                pressed_bg: .Some(if is_gold { col_gold_press() } else { col_btn_press() })
+                border: .Some(if is_gold { col_gold_light() } else { col_copper() })
+                hover_border: .Some(col_gold_light())
+                pressed_border: .Some(col_copper())
+                color: .Some(if is_gold { col_text_dark() } else { col_gold() })
+                border_w: 2.0
+                corners: ui.CornerShape.Sharp
+                pad: ui.Insets.xy(4.0, 4.0)
+                font: ui.Font { size_pt: 12.0, face: ui.FACE_MONO, explicit_face: true, align: ui.TextAlign.Center }
+                animate: true
+            })
+            v.button_box("buy", "${it.price}g", .Fixed { pt: 64.0 }, .Fixed { pt: 32.0 }, buy_style, Msg.Buy { item })
+            v.describe_label("Buy ${it.name}, ${it.price} gold${if item == FANG_BLADE { " and 1 fang" } else { "" }}")
+        } else if state == TOO_POOR || state == NO_FANG {
+            // red is what is missing
+            let price_style = shop_text(mut v, if s.gold < it.price { ui.Color.from_rgb(0xe86b5eu32, 1.0) } else { col_gold() }, 12.0, ui.FACE_MONO, ui.TextAlign.Center)
+            let short_style = shop_text(mut v, if state == NO_FANG { ui.Color.from_rgb(0xe86b5eu32, 1.0) } else { col_muted() }, 11.0, ui.FACE_MONO, ui.TextAlign.Center)
+            v.col("price", ui.Box { w: .Fixed { pt: 64.0 }, gap: 1.0 }, |mut v| {
+                v.text_box("cost", "${it.price}g", .Fill, .Fixed { pt: 16.0 }, price_style)
+                v.text_box("short", if state == NO_FANG { "no fang" } else { "${it.price - s.gold} short" }, .Fill, .Fixed { pt: 15.0 }, short_style)
+            })
+        } else {
+            let why = if state == HAS_BETTER { "Weaker" } else if it.most > 1u32 { "Full" } else if is_gear(it.kind) && !is_useless { "Worn" } else { "Owned" }
+            let is_good = !is_useless
+            let badge_style = v.style(ui.Style {
+                bg: .Some(if is_good { col_hp_bg() } else { col_inset() })
+                border: .Some(if is_good { col_hp_border() } else { col_stone_border() })
+                border_w: 1.0
+                corners: ui.CornerShape.Sharp
+            })
+            let why_style = shop_text(mut v, if is_good { col_hp() } else { col_muted() }, 10.0, ui.FACE_BOLD, ui.TextAlign.Center)
+            v.col("badge", ui.Box { style: badge_style, w: .Fixed { pt: 64.0 }, h: .Fixed { pt: 22.0 }, justify: ui.Justify.Center }, |mut v| {
+                v.text_box("why", why, .Fill, .Fixed { pt: 14.0 }, why_style)
+            })
+        }
+    })
+}
+
+priv fn shop_group(kind: u32) -> str {
+    match kind {
+        POTIONS => "Potions"
+        SWORDS => "Weapons"
+        ARMOR => "Armor"
+        BOOTS => "Boots"
+        TOOLS => "Tools"
+        _ => "Rings"
+    }
+}
+
+// centered big RPG Guild Sheet: header, stone exchange bar, and categorized gear grid
+priv fn shop_panel(s: Model, mut v: ui.View<Msg>, inset_style: ui.StyleId, panel_style: ui.StyleId, rivet_style: ui.StyleId) {
+    let screen_width = v.width()
+    let columns = columns_for(screen_width)
+    let room = screen_width - 96.0
+    let is_wide = screen_width >= 980.0
+    let cell_width = if columns == 1u64 && room < 276.0 { room } else if is_wide || columns == 1u64 { 264.0 } else { 250.0 }
+    let grid_width = cell_width * columns.to_f32() + 10.0 * (columns - 1u64).to_f32()
+    let content_width = if is_wide { grid_width + 80.0 } else { grid_width }
+    let list_room = v.height() - if screen_width < PHONE_WIDTH { 460.0 } else if screen_width < NARROW_WIDTH { 438.0 } else { 382.0 } - if s.fangs > 0u32 { FANG_ROW + 12.0 } else { 0.0 }
+    let title_style = shop_text(mut v, col_gold(), 22.0, ui.FACE_BOLD, ui.TextAlign.Left)
+    let gold_style = shop_text(mut v, col_gold(), 15.0, ui.FACE_MONO, ui.TextAlign.Right)
+    let stones_style = shop_text(mut v, ui.Color.from_rgb(0x6de8d2u32, 1.0), 13.0, ui.FACE_MONO, ui.TextAlign.Left)
+    let gold_left_style = shop_text(mut v, col_gold_light(), 13.0, ui.FACE_MONO, ui.TextAlign.Left)
+    let group_style = shop_text(mut v, col_rivet(), 11.0, ui.FACE_BOLD, ui.TextAlign.Left)
+    let muted_style = shop_text(mut v, col_muted(), 12.0, ui.FACE_MONO, ui.TextAlign.Right)
+    let keys_style = shop_text(mut v, col_muted(), 11.0, ui.FACE_MONO, ui.TextAlign.Center)
+    let divider_style = v.style(ui.Style { bg: .Some(col_stone_line()) })
+    let is_selling = is_chosen(s, CHOOSE_SELL)
+    let is_closing = is_chosen(s, CHOOSE_CLOSE)
+    let exchange_style = choice_style(mut v, is_selling, col_inset(), ui.Insets.xy(12.0, 6.0))
+    let is_selling_fang = is_chosen(s, CHOOSE_FANG)
+    let fang_row_style = choice_style(mut v, is_selling_fang, col_inset(), ui.Insets.xy(12.0, 6.0))
+    let close_style = choice_style(mut v, is_closing, ui.Color.from_rgb(0x1a2727u32, 0.0), ui.Insets.all(2.0))
+    v.row("guild_wrap", ui.Box { w: .Fill, justify: ui.Justify.Center }, |mut v| {
+        v.stack("shop_frame", ui.Box { w: .Fixed { pt: content_width + 48.0 }, h: .Hug }, |mut v| {
+            v.col("shop_inset", ui.Box { style: inset_style, w: .Fill }, |mut v| {
+                v.col("shop", ui.Box { style: panel_style, w: .Fill, gap: 12.0 }, |mut v| {
+                    v.row("shop_header", ui.Box { w: .Fill, align: ui.Align.Center, gap: 12.0 }, |mut v| {
+                        v.text_box("shop_title", if columns < 3u64 { "Guild" } else { "Adventurer's Guild" }, .Fill, .Fixed { pt: 28.0 }, title_style)
+                        // one column has no room for it, the hero panel shows the gold too
+                        if columns > 1u64 { v.text_box("shop_gold", "${s.gold} gold", .Fixed { pt: 132.0 }, .Fixed { pt: 22.0 }, gold_style) }
+                        v.col("close_frame", ui.Box { style: close_style, w: .Fixed { pt: 94.0 } }, |mut v| {
+                            pixel_button(mut v, "close_guild_btn", "Close", 86.0, is_closing, Msg.CloseGuild)
+                        })
+                    })
+                    v.rect("shop_div", ui.Box { style: divider_style, w: .Fill, h: .Fixed { pt: 2.0 } })
+                    v.row("stone_exchange", ui.Box { style: exchange_style, w: .Fill, align: ui.Align.Center, justify: ui.Justify.Center, gap: 12.0 }, |mut v| {
+                        if columns > 1u64 || s.magic_stones == 0u32 {
+                            v.text_box("stones_have", "Magic Stones: ${s.magic_stones}", .Fill, .Fixed { pt: 22.0 }, stones_style)
+                        }
+                        if s.magic_stones > 0u32 {
+                            pixel_button(mut v, "sell_btn", "Sell All (+${s.stones_value}g)", 200.0, is_selling || s.is_touch, Msg.SellStones)
+                        } else if columns > 1u64 {
+                            v.text_box("no_stones", "Bring stones from the dungeon to sell", .Fixed { pt: 290.0 }, .Fixed { pt: 20.0 }, muted_style)
+                        }
+                    })
+                    // apart from the stones, so selling those never takes the fang
+                    if s.fangs > 0u32 {
+                        v.row("fang_exchange", ui.Box { style: fang_row_style, w: .Fill, h: .Fixed { pt: FANG_ROW }, align: ui.Align.Center, justify: ui.Justify.Center, gap: 12.0 }, |mut v| {
+                            if columns > 1u64 {
+                                let hint = if s.items[FANG_BLADE] == 0u32 { " · Fang Blade needs 1" } else { "" }
+                                v.text_box("fangs_have", "Fangs: ${s.fangs}$hint", .Fill, .Fixed { pt: 22.0 }, gold_left_style)
+                            }
+                            pixel_button(mut v, "sell_fang_btn", "Sell 1 Fang (+${fang_price(s)}g)", 200.0, is_selling_fang || s.is_touch, Msg.SellFang)
+                        })
+                    }
+                    if s.counter != RECEPTION {
+                        v.scroll("shop_list", ui.Box { w: .Fill, max_h: if list_room > 120.0 { list_room } else { 120.0 }, gap: ROW_GAP }, |mut v| {
+                            let rows = shop_rows(columns)
+                            for at in 0u64..rows.len() {
+                                let group = shop_group(SHOP[rows[at][0]].kind)
+                                let is_first = at == 0u64 || shop_group(SHOP[rows[at - 1u64][0]].kind) != group
+                                v.row("row_${at}", ui.Box { w: .Fill, gap: 10.0, align: ui.Align.Center }, |mut v| {
+                                    if is_wide { v.text_box("group", if is_first { group } else { "" }, .Fixed { pt: 70.0 }, .Fixed { pt: 18.0 }, group_style) }
+                                    for item in rows[at] { shop_cell(s, mut v, item, cell_width) }
+                                })
+                            }
+                        })
+                    }
+                    if columns > 1u64 && !s.is_touch { v.text_box("keys", "Arrows or WASD choose · X sells or buys · Esc closes", .Fill, .Fixed { pt: 15.0 }, keys_style) }
+                })
+            })
+            v.col("shop_rivets", ui.Box { w: .Fill, h: .Fill, justify: ui.Justify.SpaceBetween }, |mut v| {
+                rivet_row(mut v, "rivets_top", rivet_style)
+                rivet_row(mut v, "rivets_bottom", rivet_style)
+            })
+        })
+    })
+}

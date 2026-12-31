@@ -1,0 +1,191 @@
+/// Colors, buttons, tiles and screen widths used by every screen.
+namespace preview
+
+// core keeper cavern color palette
+priv fn col_bg() -> ui.Color { ui.Color.from_rgb(0x10191cu32, 1.0) }
+priv fn col_panel() -> ui.Color { ui.Color.from_rgb(0x1a2727u32, 1.0) }
+priv fn col_inset() -> ui.Color { ui.Color.from_rgb(0x121c1du32, 1.0) }
+priv fn col_stone_line() -> ui.Color { ui.Color.from_rgb(0x354c4au32, 1.0) }
+priv fn col_stone_border() -> ui.Color { ui.Color.from_rgb(0x2f4745u32, 1.0) }
+priv fn col_copper() -> ui.Color { ui.Color.from_rgb(0x7f6343u32, 1.0) }
+priv fn col_rivet() -> ui.Color { ui.Color.from_rgb(0xc99658u32, 1.0) }
+priv fn col_gold() -> ui.Color { ui.Color.from_rgb(0xf3c45du32, 1.0) }
+priv fn col_gold_light() -> ui.Color { ui.Color.from_rgb(0xf7dc96u32, 1.0) }
+priv fn col_gold_btn() -> ui.Color { ui.Color.from_rgb(0xeab551u32, 1.0) }
+priv fn col_gold_press() -> ui.Color { ui.Color.from_rgb(0xc9922eu32, 1.0) }
+priv fn col_text() -> ui.Color { ui.Color.from_rgb(0xe8e0cfu32, 1.0) }
+priv fn col_text_dark() -> ui.Color { ui.Color.from_rgb(0x16120bu32, 1.0) }
+priv fn col_hp() -> ui.Color { ui.Color.from_rgb(0x62d18cu32, 1.0) }
+priv fn col_hp_bg() -> ui.Color { ui.Color.from_rgb(0x11241cu32, 1.0) }
+priv fn col_hp_border() -> ui.Color { ui.Color.from_rgb(0x3c8c5eu32, 1.0) }
+priv fn col_btn_bg() -> ui.Color { ui.Color.from_rgb(0x223332u32, 1.0) }
+priv fn col_btn_hover() -> ui.Color { ui.Color.from_rgb(0x2b4241u32, 1.0) }
+priv fn col_btn_press() -> ui.Color { ui.Color.from_rgb(0x162222u32, 1.0) }
+priv fn col_btn_border() -> ui.Color { ui.Color.from_rgb(0x4d6a67u32, 1.0) }
+
+// renders left and right copper corner squares seated directly on the panel border corners
+priv fn rivet_row(mut v: ui.View<Msg>, row_key: str, rivet_style: ui.StyleId) {
+    v.row(row_key, ui.Box { justify: ui.Justify.SpaceBetween }, |mut v| {
+        v.rect("left", ui.Box { style: rivet_style, w: .Fixed { pt: 10.0 }, h: .Fixed { pt: 10.0 } })
+        v.rect("right", ui.Box { style: rivet_style, w: .Fixed { pt: 10.0 }, h: .Fixed { pt: 10.0 } })
+    })
+}
+
+// reusable sharp-corner cavern button with fixed width so glyphs never clip
+priv fn pixel_button(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    btn_width: f32,
+    is_primary: bool,
+    move msg: Msg,
+) {
+    let style = if is_primary {
+        v.style(ui.Style {
+            bg: .Some(col_gold_btn())
+            hover_bg: .Some(col_gold())
+            pressed_bg: .Some(col_gold_press())
+            border: .Some(col_gold_light())
+            hover_border: .Some(col_gold_light())
+            pressed_border: .Some(col_copper())
+            color: .Some(col_text_dark())
+            border_w: 2.0
+            corners: ui.CornerShape.Sharp
+            pad: ui.Insets.xy(10.0, 6.0)
+            font: ui.Font {
+                size_pt: 13.0
+                face: ui.FACE_BOLD
+                explicit_face: true
+                align: ui.TextAlign.Center
+            }
+            animate: true
+        })
+    } else {
+        v.style(ui.Style {
+            bg: .Some(col_btn_bg())
+            hover_bg: .Some(col_btn_hover())
+            pressed_bg: .Some(col_btn_press())
+            border: .Some(col_btn_border())
+            hover_border: .Some(col_gold_light())
+            pressed_border: .Some(col_copper())
+            color: .Some(col_text())
+            border_w: 2.0
+            corners: ui.CornerShape.Sharp
+            pad: ui.Insets.xy(10.0, 6.0)
+            font: ui.Font {
+                size_pt: 13.0
+                face: ui.FACE_BOLD
+                explicit_face: true
+                align: ui.TextAlign.Center
+            }
+            animate: true
+        })
+    }
+    v.button_box(key, label, .Fixed { pt: btn_width }, .Fixed { pt: 40.0 }, style, move msg)
+}
+
+// one stat: silkscreen label over a jetbrains mono value
+// `before` is the value to compare with, the same as `value` when nothing grew
+priv fn stat_tile(mut v: ui.View<Msg>, key: str, label: str, value: u32, before: u32) {
+    let tile_style = v.style(ui.Style { bg: .Some(col_inset()), pad: ui.Insets.xy(2.0, 6.0) })
+    let label_style = shop_text(mut v, col_text(), 11.0, ui.FACE_BOLD, ui.TextAlign.Center)
+    let value_style = shop_text(mut v, col_text(), 20.0, ui.FACE_MONO, ui.TextAlign.Center)
+    v.col(key, ui.Box { style: tile_style, w: .Fill, gap: 2.0 }, |mut v| {
+        v.text_box("label", label, .Fill, .Fixed { pt: 16.0 }, label_style)
+        v.text_box("value", "${value}", .Fill, .Fixed { pt: 26.0 }, value_style)
+        if value > before {
+            let gain_style = shop_text(mut v, col_hp(), 13.0, ui.FACE_MONO, ui.TextAlign.Center)
+            v.text_box("gain", "+${value - before}", .Fill, .Fixed { pt: 18.0 }, gain_style)
+        }
+    })
+}
+
+// one skill: what it does, or how far it is
+priv fn skill_line(mut v: ui.View<Msg>, key: str, name: str, value: str, has_it: bool, had_it: bool) {
+    let name_style = shop_text(mut v, if has_it { col_text() } else { ui.Color.from_rgb(0x9ca6a1u32, 1.0) }, 12.0, ui.FACE_BOLD, ui.TextAlign.Left)
+    let value_style = shop_text(mut v, if has_it { col_gold_light() } else { ui.Color.from_rgb(0x9ca6a1u32, 1.0) }, 13.0, ui.FACE_MONO, ui.TextAlign.Right)
+    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: 18.0 }, align: ui.Align.Center }, |mut v| {
+        v.text_box("name", name, .Fill, .Fixed { pt: 16.0 }, name_style)
+        v.text_box("value", if has_it && !had_it { "New! ${value}" } else { value }, .Fixed { pt: 150.0 }, .Fixed { pt: 18.0 }, value_style)
+    })
+}
+
+// the place on the left, and the hero's jade hp on the right when it is not empty
+priv fn place_box(mut v: ui.View<Msg>, name: str, hp: str) {
+    let box_style = v.style(ui.Style {
+        bg: .Some(col_inset())
+        border: .Some(col_copper())
+        border_w: 2.0
+        corners: ui.CornerShape.Sharp
+        pad: ui.Insets.xy(14.0, 12.0)
+    })
+    let name_style = v.style(ui.Style {
+        color: .Some(col_gold())
+        font: ui.Font {
+            size_pt: 16.0
+            face: ui.FACE_BOLD
+            explicit_face: true
+            align: ui.TextAlign.Left
+        }
+    })
+    let hp_label_style = v.style(ui.Style {
+        color: .Some(col_hp())
+        font: ui.Font {
+            size_pt: 13.0
+            face: ui.FACE_BOLD
+            explicit_face: true
+            align: ui.TextAlign.Right
+        }
+    })
+    let hp_value_style = v.style(ui.Style {
+        color: .Some(col_hp())
+        font: ui.Font {
+            size_pt: 20.0
+            face: ui.FACE_MONO
+            explicit_face: true
+            align: ui.TextAlign.Right
+        }
+    })
+    v.row("place_box", ui.Box { style: box_style, w: .Fill, gap: 8.0, align: ui.Align.Center }, |mut v| {
+        v.text_box("name", name, .Fill, .Fixed { pt: 28.0 }, name_style)
+        if hp.len() > 0u64 {
+            v.text_box("hp_label", "HP", .Fixed { pt: 40.0 }, .Fixed { pt: 20.0 }, hp_label_style)
+            v.text_box("hp_value", hp, .Fixed { pt: 110.0 }, .Fixed { pt: 28.0 }, hp_value_style)
+        }
+    })
+}
+
+priv fn shop_text(mut v: ui.View<Msg>, color: ui.Color, size_pt: f32, face: u8, align: ui.TextAlign) -> ui.StyleId {
+    v.style(ui.Style { color: .Some(color), font: ui.Font { size_pt, face, explicit_face: true, align } })
+}
+
+// slots from here on are the shop pictures, drawn by web/icons.js
+priv const ICON_SLOTS: u32 = 100u32
+
+priv fn col_muted() -> ui.Color { ui.Color.from_rgb(0x9ca6a1u32, 1.0) }
+
+// below PHONE_WIDTH the buttons sit above a hotbar without words.
+// below NARROW_WIDTH the title goes under the top bar and a message takes its place
+priv const PHONE_WIDTH: f32 = 760.0
+priv const NARROW_WIDTH: f32 = 980.0
+// the top right corner belongs to the profile button of the page (style.css)
+priv const PROFILE_PLACE: f32 = 40.0
+
+priv fn range_row(mut v: ui.View<Msg>, key: str, label: str, filled: u32, text: str, width: f32, move less_msg: Msg, move more_msg: Msg) {
+    let label_style = shop_text(mut v, col_text(), 13.0, ui.FACE_BOLD, ui.TextAlign.Left)
+    let value_style = shop_text(mut v, col_gold_light(), 12.0, ui.FACE_MONO, ui.TextAlign.Right)
+    // what the label, both buttons, the number and the gaps leave
+    let bar_w = width - 236.0
+    v.row(key, ui.Box { w: .Fill, gap: 8.0, align: ui.Align.Center }, |mut v| {
+        v.text_box("label", label, .Fill, .Fixed { pt: 18.0 }, label_style)
+        pixel_button(mut v, "less", "-", 42.0, false, move less_msg)
+        hud_bar(mut v, "bar", bar_w, 14.0, filled, 100u32, col_inset(), col_copper(), col_gold())
+        pixel_button(mut v, "more", "+", 42.0, false, move more_msg)
+        v.text_box("value", text, .Fixed { pt: 40.0 }, .Fixed { pt: 18.0 }, value_style)
+    })
+}
+
+// tells a screen reader which one of a row of buttons is chosen
+priv fn describe_picked(mut v: ui.View<Msg>, is_picked: bool) {
+    v.describe(ui.SELECTABLE | (if is_picked { ui.SELECTED } else { 0u8 }), "")
+}

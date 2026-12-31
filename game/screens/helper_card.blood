@@ -1,0 +1,83 @@
+/// The card of a helper for hire.
+namespace preview
+
+// the pictures of badges.jpg, drawn by web/icons.js
+priv const BADGE_SLOTS: u32 = 400u32
+priv const CARD_WIDTH: f32 = 548.0
+priv const CARD_PICTURE: f32 = 220.0
+
+// the names of the skills he uses at this rank
+priv fn helper_skills(offer: Offer) -> str {
+    let skills = SKILLS[offer.look.to_u64()]
+    let slot = main_slot(offer.look)
+    if !RANKS[offer.rank.to_u64()].has_second || !helps_now(skills[1u64 - slot], 0.0) { return "Uses ${skills[slot].name}" }
+    "Uses ${skills[slot].name} and ${skills[1u64 - slot].name}"
+}
+
+// who stands on this plate: his picture, what he does, what he costs, and Hire or Send away
+priv fn helper_card(s: Model, mut v: ui.View<Msg>, inset_style: ui.StyleId, panel_style: ui.StyleId, rivet_style: ui.StyleId) {
+    let plate = plate_of(s.counter)
+    let offer = my_offers(s)[plate]
+    let rank = RANKS[offer.rank.to_u64()]
+    let look = LOOKS[offer.look.to_u64()]
+    let is_mine = is_hired(s, plate)
+    let is_poor = !is_mine && s.gold < rank.price
+    let is_full = !is_mine && count_hired(s) >= MOST_HELPERS
+    let title_style = shop_text(mut v, col_gold(), 20.0, ui.FACE_BOLD, ui.TextAlign.Left)
+    let gold_style = shop_text(mut v, col_gold(), 15.0, ui.FACE_MONO, ui.TextAlign.Right)
+    let role_style = shop_text(mut v, col_text(), 16.0, ui.FACE_BOLD, ui.TextAlign.Left)
+    let rank_style = shop_text(mut v, col_gold_light(), 13.0, ui.FACE_MONO, ui.TextAlign.Left)
+    let words_style = shop_text(mut v, col_text(), 12.0, ui.FACE_MONO, ui.TextAlign.Left)
+    let muted_style = shop_text(mut v, col_muted(), 12.0, ui.FACE_MONO, ui.TextAlign.Left)
+    let price_style = shop_text(mut v, if is_mine { col_hp() } else if is_poor { ui.Color.from_rgb(0xe86b5eu32, 1.0) } else { col_gold() }, 16.0, ui.FACE_MONO, ui.TextAlign.Left)
+    let keys_style = shop_text(mut v, col_muted(), 11.0, ui.FACE_MONO, ui.TextAlign.Center)
+    let divider_style = v.style(ui.Style { bg: .Some(col_stone_line()) })
+    let picture_style = v.style(ui.Style { bg: .Some(col_inset()), border: .Some(if is_mine { col_hp_border() } else { col_copper() }), border_w: 2.0, corners: ui.CornerShape.Sharp })
+    let is_on = is_chosen(s, CHOOSE_HIRE)
+    let is_closing = is_chosen(s, CHOOSE_CLOSE)
+    let hire_frame = choice_style(mut v, is_on, ui.Color.from_rgb(0x1a2727u32, 0.0), ui.Insets.all(2.0))
+    let close_frame = choice_style(mut v, is_closing, ui.Color.from_rgb(0x1a2727u32, 0.0), ui.Insets.all(2.0))
+    v.row("card_wrap", ui.Box { w: .Fill, justify: ui.Justify.Center }, |mut v| {
+        v.stack("card_frame", ui.Box { w: .Fixed { pt: CARD_WIDTH }, h: .Hug }, |mut v| {
+            v.col("card_inset", ui.Box { style: inset_style, w: .Fill }, |mut v| {
+                v.col("card", ui.Box { style: panel_style, w: .Fill, gap: 12.0 }, |mut v| {
+                    v.row("card_header", ui.Box { w: .Fill, align: ui.Align.Center, gap: 12.0 }, |mut v| {
+                        v.text_box("card_name", look.name, .Fill, .Fixed { pt: 28.0 }, title_style)
+                        v.text_box("card_gold", "${s.gold} gold", .Fixed { pt: 132.0 }, .Fixed { pt: 22.0 }, gold_style)
+                    })
+                    v.rect("card_div", ui.Box { style: divider_style, w: .Fill, h: .Fixed { pt: 2.0 } })
+                    v.row("card_body", ui.Box { w: .Fill, gap: 18.0 }, |mut v| {
+                        v.col("card_picture", ui.Box { style: picture_style, w: .Fixed { pt: CARD_PICTURE * LOOK_SHAPE }, h: .Fixed { pt: CARD_PICTURE } }, |mut v| {
+                            v.surface("look", BIG_LOOK_SLOTS + offer.look, .Fixed { pt: CARD_PICTURE * LOOK_SHAPE - 4.0 }, .Fixed { pt: CARD_PICTURE - 4.0 })
+                        })
+                        v.col("card_about", ui.Box { w: .Fill, h: .Fixed { pt: CARD_PICTURE }, gap: 8.0 }, |mut v| {
+                            v.row("card_role", ui.Box { w: .Fill, gap: 10.0, align: ui.Align.Center }, |mut v| {
+                                v.surface("badge", BADGE_SLOTS + ROLE_BADGES[look.role.to_u64()], .Fixed { pt: 48.0 }, .Fixed { pt: 48.0 })
+                                v.text_box("role", ROLE_NAMES[look.role.to_u64()], .Fill, .Fixed { pt: 22.0 }, role_style)
+                            })
+                            v.text_box("rank", "Rank ${rank.name} · works at level ${work_level(s, offer.rank)} for you", .Fill, .Fixed { pt: 18.0 }, rank_style)
+                            v.text_box("words", ROLE_WORDS[look.role.to_u64()], .Fill, .Fixed { pt: 17.0 }, words_style)
+                            v.text_box("skills", helper_skills(offer), .Fill, .Fixed { pt: 17.0 }, words_style)
+                            v.text_box("share", "Takes ${HELPER_SHARE}% of the trip's XP", .Fill, .Fixed { pt: 17.0 }, muted_style)
+                            v.text_box("price", if is_mine { "Hired · paid ${rank.price} gold" } else if is_poor { "${rank.price} gold · ${rank.price - s.gold} short" } else { "${rank.price} gold for one hunt" }, .Fill, .Fixed { pt: 22.0 }, price_style)
+                            v.text_box("back", if is_mine { "Gold back only before the gate" } else { "" }, .Fill, .Fixed { pt: 17.0 }, muted_style)
+                        })
+                    })
+                    v.row("card_buttons", ui.Box { w: .Fill, gap: 12.0, justify: ui.Justify.Center }, |mut v| {
+                        v.col("hire_frame", ui.Box { style: hire_frame, w: .Fixed { pt: 238.0 } }, |mut v| {
+                            pixel_button(mut v, "hire_btn", if is_mine { "Send away (+${rank.price}g)" } else if is_full { "Only $MOST_HELPERS can come" } else if is_poor { "Not enough gold" } else { "Hire (${rank.price}g)" }, 230.0, !is_poor && !is_full && (is_on || s.is_touch), Msg.Hire)
+                        })
+                        v.col("close_frame", ui.Box { style: close_frame, w: .Fixed { pt: 128.0 } }, |mut v| {
+                            pixel_button(mut v, "close_card_btn", "Close", 120.0, is_closing, Msg.CloseGuild)
+                        })
+                    })
+                    if !s.is_touch { v.text_box("keys", "Arrows or A and D choose · X presses · Esc closes", .Fill, .Fixed { pt: 15.0 }, keys_style) }
+                })
+            })
+            v.col("card_rivets", ui.Box { w: .Fill, h: .Fill, justify: ui.Justify.SpaceBetween }, |mut v| {
+                rivet_row(mut v, "rivets_top", rivet_style)
+                rivet_row(mut v, "rivets_bottom", rivet_style)
+            })
+        })
+    })
+}

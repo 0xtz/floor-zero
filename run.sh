@@ -4,7 +4,7 @@ set -euo pipefail
 blood_bin="${BLOOD:-/home/tz/.local/blood/blood}"
 blood_src="${BLOOD_SRC:-/home/tz/.local/blood/src}"
 preview_height="${PREVIEW_HEIGHT:-360}"
-src_file="game/floor_zero_ui.blood"
+src_file="game/screens/draw.blood" # build.sh wants one file with `draw`
 out_dir="game/web"
 tmp_dir="game/blood-tmp"
 rooms_port="${ROOMS_PORT:-8082}"

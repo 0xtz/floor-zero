@@ -1,0 +1,61 @@
+/// The bars and buttons over the map.
+namespace preview
+
+// visual progress bar: dark track with a proportional filled inner bar
+priv fn hud_bar(
+    mut v: ui.View<Msg>,
+    key: str,
+    width: f32,
+    height: f32,
+    current: u32,
+    max_val: u32,
+    track_col: ui.Color,
+    border_col: ui.Color,
+    fill_col: ui.Color,
+) {
+    let inner_w = width - 4.0
+    let clamped = if max_val == 0u32 { 0u32 } else if current > max_val { max_val } else { current }
+    let fill_w = if max_val == 0u32 { 0.0 } else { inner_w * clamped.to_f32() / max_val.to_f32() }
+    let track_style = v.style(ui.Style {
+        bg: .Some(track_col)
+        border: .Some(border_col)
+        border_w: 2.0
+        corners: ui.CornerShape.Sharp
+        pad: ui.Insets.all(0.0)
+    })
+    let fill_style = v.style(ui.Style {
+        bg: .Some(fill_col)
+        corners: ui.CornerShape.Sharp
+    })
+    v.row(key, ui.Box { style: track_style, w: .Fixed { pt: width }, h: .Fixed { pt: height } }, |mut v| {
+        if fill_w >= 1.0 {
+            v.rect("fill", ui.Box { style: fill_style, w: .Fixed { pt: fill_w }, h: .Fill })
+        }
+    })
+}
+
+priv fn top_buttons(s: Model, mut v: ui.View<Msg>) {
+    let is_open = !s.in_town && is_floor_open(s)
+    let has_deeper = is_open && s.floor < LAST_FLOOR
+    let has_pts = s.stat_points > 0u32 && !s.show_stats
+    let stats_w: f32 = if has_pts { 102.0 } else { 86.0 }
+    let stats_lbl = if has_pts { "Stats +${s.stat_points}" } else { "Stats" }
+    let width: f32 = if s.in_town { if s.is_touch { stats_w + if s.is_in_guild { 166.0 } else { 262.0 } } else { stats_w } } else { stats_w + (if s.is_touch { 96.0 } else { 0.0 }) + (if has_deeper { 140.0 } else { 0.0 }) }
+    v.row("hud_actions", ui.Box { w: .Fixed { pt: width }, gap: if s.in_town { 5.0 } else { 8.0 }, align: ui.Align.Center, justify: ui.Justify.End }, |mut v| {
+        pixel_button(mut v, "stats_btn", stats_lbl, stats_w, s.show_stats || has_pts, Msg.ToggleStats)
+        if s.in_town {
+            if s.is_touch {
+                pixel_button(mut v, "heal_btn", "Heal", 68.0, false, Msg.Heal)
+                if s.is_in_guild {
+                    pixel_button(mut v, "leave_btn", "Town", 88.0, false, Msg.LeaveGuild)
+                } else {
+                    pixel_button(mut v, "guild_btn", "Guild", 77.0, false, Msg.OpenGuild)
+                    pixel_button(mut v, "enter_btn", "Dungeon", 102.0, true, Msg.EnterDungeon)
+                }
+            }
+        } else {
+            if s.is_touch { pixel_button(mut v, "town_btn", "Town", 88.0, is_cleared_now(s) && s.floor == LAST_FLOOR, Msg.GoTown) }
+            if has_deeper && !s.is_in_party { pixel_button(mut v, "deeper_btn", "Go Deeper", 132.0, true, Msg.GoDeeper) }
+        }
+    })
+}

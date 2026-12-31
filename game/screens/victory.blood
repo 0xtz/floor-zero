@@ -1,0 +1,35 @@
+/// The panel after the first win on floor 10.
+namespace preview
+
+priv fn victory_panel(s: Model, mut v: ui.View<Msg>, inset_style: ui.StyleId, panel_style: ui.StyleId, rivet_style: ui.StyleId) {
+    let title_style = shop_text(mut v, col_gold(), 22.0, ui.FACE_BOLD, ui.TextAlign.Center)
+    let boss_style = shop_text(mut v, col_gold_light(), 15.0, ui.FACE_BOLD, ui.TextAlign.Center)
+    let hint_style = shop_text(mut v, col_muted(), 11.0, ui.FACE_MONO, ui.TextAlign.Center)
+    let divider_style = v.style(ui.Style { bg: .Some(col_stone_line()) })
+    let room = v.width() - 28.0
+    v.row("victory_wrap", ui.Box { w: .Fill, justify: ui.Justify.Center }, |mut v| {
+        v.stack("victory_frame", ui.Box { w: .Fixed { pt: if room < 420.0 { room } else { 420.0 } }, h: .Hug }, |mut v| {
+            v.col("victory_inset", ui.Box { style: inset_style, w: .Fill }, |mut v| {
+                v.col("victory_panel", ui.Box { style: panel_style, w: .Fill, gap: 12.0 }, |mut v| {
+                    v.text_box("victory_title", "Victory", .Fill, .Fixed { pt: 28.0 }, title_style)
+                    v.rect("victory_div", ui.Box { style: divider_style, w: .Fill, h: .Fixed { pt: 2.0 } })
+                    v.text_box("victory_boss", "${monster_of(LAST_FLOOR, 0u32).name} defeated", .Fill, .Fixed { pt: 22.0 }, boss_style)
+                    v.row("victory_stats", ui.Box { gap: 8.0, w: .Fill }, |mut v| {
+                        stat_tile(mut v, "victory_lv", "Level", s.hero_level, s.hero_level)
+                        stat_tile(mut v, "victory_xp", "Trip XP", s.trip_xp, s.trip_xp)
+                    })
+                    v.row("victory_btn_row", ui.Box { w: .Fill, justify: ui.Justify.Center }, |mut v| {
+                        pixel_button(mut v, "keep_playing_btn", "Keep playing", 180.0, true, Msg.CloseVictory)
+                    })
+                    if !s.is_touch {
+                        v.text_box("victory_hint", "X, Enter or Esc to continue", .Fill, .Fixed { pt: 15.0 }, hint_style)
+                    }
+                })
+            })
+            v.col("victory_rivets", ui.Box { w: .Fill, h: .Fill, justify: ui.Justify.SpaceBetween }, |mut v| {
+                rivet_row(mut v, "rivets_top", rivet_style)
+                rivet_row(mut v, "rivets_bottom", rivet_style)
+            })
+        })
+    })
+}

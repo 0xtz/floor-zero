@@ -1,0 +1,46 @@
+/// Tests: the screens fit and list the right things.
+namespace preview
+
+test "the settings fit the screen beside the hero, or put him on top" {
+    for room in [762.0f32, 996.0, 1252.0, 1412.0, 1892.0] {
+        let height = settings_height(room, 900.0)
+        assert height >= 360.0 && height <= 600.0 && wide_settings_width(height) <= room
+    }
+    assert settings_height(1412.0, 900.0) == 600.0 && settings_height(1252.0, 720.0) == 448.0
+    assert settings_height(362.0, 844.0) < 360.0
+}
+
+test "the hero sheet lists what is carried, not what is worn" {
+    let s = Model {}
+    assert carried_items(s).len() == 0u64
+    s.items[POTION] = 3u32
+    s.items[1] = 1u32
+    s.items[LANTERN] = 1u32
+    let items = carried_items(s)
+    assert items.len() == 2u64 && items[0] == POTION && items[1] == LANTERN
+}
+
+test "the hotbar shows only owned items and fits a phone" {
+    let s = in_dungeon()
+    assert hotbar_slots(s, true).len() == 7u64
+    s.fights_won = POWER_STRIKE_AT
+    s.items[POTION] = 5u32
+    s.items[BIG_POTION] = 3u32
+    s.hero_level = SECOND_SKILL_LEVEL
+    assert hotbar_slots(s, true).len() == 11u64 && hotbar_slots(s, false).len() == 9u64
+    // a phone has no room for V and Z in the row, so they are buttons
+    assert hotbar_width(hotbar_slots(s, false), false) <= 390.0 - 28.0
+    assert needs_skill_buttons(s, 390.0) && !needs_skill_buttons(s, 480.0)
+    s.is_touch = true
+    assert needs_skill_buttons(s, 1280.0)
+}
+
+test "the numbers for the map fit TICK_CAP in web/window.js on the fullest floor" {
+    let most_foes = 0u32
+    for floor in 1u32..=LAST_FLOOR { if kills_needed(floor) > most_foes { most_foes = kills_needed(floor) } }
+    let rush_cap = RUSH_MOST + (MOST_FIGHTERS - 1u64).to_u32() * PARTY_EXTRA_MOST
+    if rush_cap > most_foes { most_foes = rush_cap }
+    // fullest floor including a 4-fighter monster rush, 13 props for each fighter: see Dungeon
+    let most = TICK_HEADER + most_foes.to_u64() * 7u64 + MAX_FLOOR_STONES * 3u64 + MOST_FIGHTERS * 13u64 * 5u64 + (MOST_FIGHTERS - 1u64) * HELPER_SIZE
+    assert most == 587u64 && most <= 1024u64
+}
