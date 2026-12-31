@@ -1,12 +1,15 @@
 // draws the pictures inside the slots blood reserves: items (ICON_SLOTS + place in SHOP) , heroes (LOOK_SLOTS and BIG_LOOK_SLOTS + place in LOOKS)
 // and badges (BADGE_SLOTS + place in badges.jpg)
-import { AVATARS } from './account.js'
-import catalog from './art/catalog.js'
+import { AVATARS } from './account.ts'
+import catalog, { type Sheet } from '../art/catalog.js'
+import type { SurfaceSlot } from './types.ts'
+
+interface Picture { file: string; rows: number; col: number; row: number }
 
 const FIRST_SLOT = 100
 const COLUMNS = 4
 // shop.jpg, shop_1.jpg, then shop_2.jpg, row by row. an item without a picture stays empty
-const cut = ({ file, rows }) => Array.from({ length: COLUMNS * rows }, (_, i) => ({ file, rows, col: i % COLUMNS, row: Math.floor(i / COLUMNS) }))
+const cut = ({ file, rows }: Sheet): Picture[] => Array.from({ length: COLUMNS * rows }, (_, i) => ({ file, rows, col: i % COLUMNS, row: Math.floor(i / COLUMNS) }))
 const { badges, ...shop } = catalog.items
 const pictures = Object.values(shop).flatMap(cut)
 // the Fang Blade has no picture of its own, it borrows the one of the Magic Sword
@@ -23,9 +26,9 @@ cut(badges).forEach((picture, i) => { pictures[FIRST_BADGE_SLOT - FIRST_SLOT + i
 // a hero leaves about a tenth of his cell empty: cut most of it off, the feet stay near the bottom edge
 const LOOK_ZOOM = 1.1
 const LOOK_TOP = 0.075
-const icons = []
+const icons: (HTMLElement | undefined)[] = []
 
-export function update_icons(surfaces) {
+export function update_icons(surfaces: SurfaceSlot[]) {
   for (const el of icons) if (el) el.hidden = true
   for (const { slotId, visible, rect: [x, y, w, h], clip: [, clip_y, , clip_h] } of surfaces) {
     const picture = pictures[slotId - FIRST_SLOT]
@@ -52,6 +55,6 @@ export function update_icons(surfaces) {
       clipPath: clip_h ? `inset(${Math.max(0, clip_y - y)}px 0 ${Math.max(0, y + h - clip_y - clip_h)}px)` : '',
     })
     el.hidden = false
-    if (!el.isConnected) document.getElementById('surface').append(el)
+    if (!el.isConnected) document.getElementById('surface')!.append(el)
   }
 }

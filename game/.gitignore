@@ -7,3 +7,4 @@
 *.o
 *.obj
 /floor_zero
+web/dist/

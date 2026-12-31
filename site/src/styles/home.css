@@ -173,7 +173,7 @@ body {
   }
 }
 
-/* shared shop item icon crop matching game/web/icons.js */
+/* shared shop item icon crop matching game/web/src/icons.ts */
 .item_frame {
   position: relative;
   flex-shrink: 0;

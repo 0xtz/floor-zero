@@ -1,12 +1,13 @@
-import { create_room_view, encode_input, KEY_BITS, MSG_STATE, MSG_WELCOME } from './room_view.js'
+import { create_room_view, encode_input, KEY_BITS, MSG_STATE, MSG_WELCOME } from './room_view.ts'
 
 const HEARTBEAT_MS = 1000
 const HEROES = ['explorer', 'ember_blade', 'moss_scout', 'lantern_sage']
 
-const status_el = document.getElementById('status')
-const players_count_el = document.getElementById('players_count')
-const ping_el = document.getElementById('ping')
-const max_gap_el = document.getElementById('max_gap')
+// all of these are in room_test.html
+const status_el = document.getElementById('status')!
+const players_count_el = document.getElementById('players_count')!
+const ping_el = document.getElementById('ping')!
+const max_gap_el = document.getElementById('max_gap')!
 
 // Optional synthetic lag (?lag=150) for local lag checks; 0 in normal use.
 const url_params = new URLSearchParams(location.search)
@@ -17,25 +18,25 @@ let status_text = 'Connecting...'
 let held_keys = 0
 let seq = 0
 let last_acked_seq = 0
-let ping_ms = null
+let ping_ms: number | null = null
 let last_msg_at = 0
 let max_gap_ms = 0
 
-const sent_at = new Map()
+const sent_at = new Map<number, number>()
 const view = create_room_view({
-  viewport_el: document.getElementById('viewport'),
-  world_el: document.getElementById('world'),
+  viewport_el: document.getElementById('viewport')!,
+  world_el: document.getElementById('world')!,
   get_look: id => ({ hero: HEROES[(id - 1) % HEROES.length], name: id === my_id ? `P${id} (you)` : `P${id}` }),
 })
-const held_codes = new Set()
+const held_codes = new Set<string>()
 
-function set_status(text, is_error = false) {
+function set_status(text: string, is_error = false) {
   status_text = text
   status_el.textContent = text
   status_el.classList.toggle('is_error', is_error)
 }
 
-function handle_server_bytes(bytes) {
+function handle_server_bytes(bytes: Uint8Array) {
   const type = view.receive(bytes)
   if (type === MSG_WELCOME) {
     my_id = view.my_id
@@ -62,7 +63,7 @@ function handle_server_bytes(bytes) {
   if (max_gap_ms > 0) max_gap_el.textContent = `${Math.round(max_gap_ms)} ms`
 }
 
-function draw_frame(now) {
+function draw_frame(now: number) {
   requestAnimationFrame(draw_frame)
   view.draw(now)
 }
@@ -162,7 +163,7 @@ addEventListener('blur', () => {
 })
 
 // Read-only state for automated browser checks.
-window.__room_test = {
+;(window as Window & { __room_test?: object }).__room_test = {
   get my_id() {
     return my_id
   },

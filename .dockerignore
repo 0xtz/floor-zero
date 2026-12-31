@@ -18,4 +18,5 @@ site/.vite
 game/blood-tmp
 game/*.blood
 game/package.blood
-game/web/*.test.mjs
+game/web/dist
+game/web/src/*.test.ts

@@ -1,4 +1,18 @@
 // floor zero: pure sync rules and DOM-free cloud save runner so tests run in plain node
+import type { Timer } from './types.ts'
+
+// the numbers of a hero, as read_surface_save writes them
+export type Words = number[]
+export type SaveStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+// whose save is in this browser, and if the account has it too
+export interface Marker { user_id: string; synced: boolean; updated_at: string | null }
+export interface Kept { words: Words; marker: Marker | null }
+export interface Profile { signed_in: boolean; user_name: string; avatar_id: string }
+export interface HeroChoice { local_words: Words | null; remote_words: Words | null }
+// what /api/stats answers. the edge to the server: every field is checked before it is used
+interface StatsRow { user_id?: string; avatar_id?: string; save_words?: Words | null; updated_at?: string }
+interface StatsAnswer { signed_in?: boolean; in_party?: boolean; user?: { id?: string; name?: string } | null; stats?: StatsRow | null }
+
 export const STATS_URL = '/api/stats'
 export const SYNC_KEY = 'floor_zero_sync'
 export const SAVE_KEY = 'floor_zero_save'
@@ -9,7 +23,7 @@ export const RETRY_MAX_MS = 60000
 export const PARTY_WAIT_MS = 250
 export const PARTY_WAIT_MAX_MS = 4000
 
-export function words_equal(a, b) {
+export function words_equal(a: unknown, b: unknown) {
   if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
   for (let i = 0; i < a.length; i++) {
     if (a[i] !== b[i]) return false
@@ -21,7 +35,7 @@ export function words_equal(a, b) {
 const OFFER_WORD = 50
 
 // a brand new hero: level 0, no xp, stones, gold, items or play counters
-export function is_fresh_hero(words) {
+export function is_fresh_hero(words: Words | null) {
   if (!Array.isArray(words) || words.length < 13) return true
   if ((words[1] ?? 0) !== 0) return false
   if ((words[3] ?? 0) !== 0 || (words[4] ?? 0) !== 0) return false
@@ -35,20 +49,24 @@ export function is_fresh_hero(words) {
   return true
 }
 
-export function hero_summary(words) {
+export function hero_summary(words: Words | null) {
   return {
     level: words?.[1] ?? 0,
     gold: words?.[17] ?? 0,
   }
 }
 
-export function next_retry_ms(failures) {
+export function next_retry_ms(failures: number) {
   return Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** Math.max(0, failures - 1))
 }
 
 // decides what to do on boot when signed in:
 // 'synced' (same words), 'local' (keep and upload), 'cloud' (load account), 'ask', 'fresh'
-export function decide_sync({ user_id, local_words, remote_words, remote_updated_at, marker }) {
+export function decide_sync({ user_id, local_words, remote_words, remote_updated_at, marker }: HeroChoice & {
+  user_id: string | null
+  remote_updated_at: string | null
+  marker: Marker | null
+}): 'synced' | 'local' | 'cloud' | 'ask' | 'fresh' {
   const has_remote = Array.isArray(remote_words) && remote_words.length >= 13
   const has_local = Array.isArray(local_words) && local_words.length >= 13
   const marker_user = typeof marker?.user_id === 'string' && marker.user_id.length > 0
@@ -65,8 +83,8 @@ export function decide_sync({ user_id, local_words, remote_words, remote_updated
 
   const is_same_account = marker_user !== null && marker_user === user_id
   if (is_same_account) {
-    if (marker.synced === true) return 'cloud'
-    if (marker.synced === false && marker.updated_at != null && marker.updated_at === remote_updated_at) {
+    if (marker!.synced === true) return 'cloud'
+    if (marker!.synced === false && marker!.updated_at != null && marker!.updated_at === remote_updated_at) {
       return 'local'
     }
   }
@@ -75,11 +93,11 @@ export function decide_sync({ user_id, local_words, remote_words, remote_updated
 }
 
 // only reading localStorage already throws when the browser blocks it
-function open_storage() {
+function open_storage(): SaveStorage | null {
   try { return globalThis.localStorage } catch { return null }
 }
 
-export function read_marker(storage) {
+export function read_marker(storage: SaveStorage | null): Marker | null {
   try {
     const raw = storage?.getItem(SYNC_KEY)
     if (!raw) return null
@@ -98,7 +116,7 @@ export function read_marker(storage) {
   }
 }
 
-export function write_marker(storage, marker) {
+export function write_marker(storage: SaveStorage | null, marker: Marker) {
   if (!marker?.user_id) return
   try {
     storage?.setItem(SYNC_KEY, JSON.stringify({
@@ -111,7 +129,7 @@ export function write_marker(storage, marker) {
   }
 }
 
-export function clear_marker(storage) {
+export function clear_marker(storage: SaveStorage | null) {
   try {
     storage?.removeItem(SYNC_KEY)
   } catch {
@@ -120,9 +138,9 @@ export function clear_marker(storage) {
 }
 
 // a save this version may not know: any list of whole numbers, else null
-export function parse_words(text) {
+export function parse_words(text: string | null): Words | null {
   try {
-    const words = JSON.parse(text)
+    const words: unknown = JSON.parse(text!)
     if (!Array.isArray(words) || words.length < 13) return null
     return words.every(w => Number.isInteger(w) && w >= 0 && w <= 0xffffffff) ? words : null
   } catch {
@@ -130,28 +148,28 @@ export function parse_words(text) {
   }
 }
 
-function is_hero_text(text) {
+function is_hero_text(text: string | null) {
   const words = parse_words(text)
   return words !== null && !is_fresh_hero(words)
 }
 
 // before writing: is there a hero in the browser that this tab did not load or write,
 // while it has only a new one itself?
-export function must_keep(stored_text, known_text) {
+export function must_keep(stored_text: string | null, known_text: string | null) {
   return stored_text !== known_text && is_hero_text(stored_text) && !is_hero_text(known_text)
 }
 
 // a kept hero of one account must not end up in another one
-export function may_come_back(kept, current_words, marker) {
+export function may_come_back(kept: Kept, current_words: Words | null, marker: Marker | null) {
   const owner = kept?.marker?.user_id
   return is_fresh_hero(current_words) && Array.isArray(kept?.words)
     && (!owner || !marker || marker.user_id === owner)
 }
 
-function read_kept(storage) {
+function read_kept(storage: SaveStorage): Kept[] {
   const text = storage.getItem(KEPT_KEY)
   try {
-    const list = JSON.parse(text)
+    const list: unknown = JSON.parse(text!)
     return Array.isArray(list) ? list : []
   } catch {
     return []
@@ -160,26 +178,26 @@ function read_kept(storage) {
 
 // the hero in this browser. load(words) puts them into the game, false = refused.
 // KEPT_KEY is a list of { words, marker }: going back twice can leave two heroes
-export function open_save_slot({ storage = open_storage(), load }) {
+export function open_save_slot({ storage = open_storage(), load }: { storage?: SaveStorage | null; load: (words: Words) => boolean }) {
   // what this tab last loaded or wrote
-  let known_text = null
+  let known_text: string | null = null
 
   // throws when the browser cannot store it, then nothing may be written over the hero
   function keep_stored() {
-    const text = storage.getItem(SAVE_KEY)
+    const text = storage!.getItem(SAVE_KEY)
     if (!must_keep(text, known_text)) return
     const words = parse_words(text)
-    const list = read_kept(storage)
+    const list = read_kept(storage!)
     if (!list.some(kept => words_equal(kept?.words, words))) {
-      storage.setItem(KEPT_KEY, JSON.stringify([...list, { words, marker: read_marker(storage) }]))
+      storage!.setItem(KEPT_KEY, JSON.stringify([...list, { words, marker: read_marker(storage) }]))
     }
     // the next hero here is another one: he must not count as the newer save of that account
     clear_marker(storage)
-    storage.removeItem(SAVE_KEY)
+    storage!.removeItem(SAVE_KEY)
   }
 
-  function bring_back(current_words) {
-    const list = read_kept(storage)
+  function bring_back(current_words: Words | null) {
+    const list = read_kept(storage!)
     const marker = read_marker(storage)
     const kept = list.findLast(kept => may_come_back(kept, current_words, marker) && load(kept.words))
     if (!kept) return null
@@ -187,11 +205,11 @@ export function open_save_slot({ storage = open_storage(), load }) {
       if (kept.marker) write_marker(storage, kept.marker)
       else clear_marker(storage)
       const text = JSON.stringify(kept.words)
-      storage.setItem(SAVE_KEY, text)
+      storage!.setItem(SAVE_KEY, text)
       known_text = text
       const rest = list.filter(other => other !== kept)
-      if (rest.length) storage.setItem(KEPT_KEY, JSON.stringify(rest))
-      else storage.removeItem(KEPT_KEY)
+      if (rest.length) storage!.setItem(KEPT_KEY, JSON.stringify(rest))
+      else storage!.removeItem(KEPT_KEY)
     } catch (error) {
       // he plays on, the copy stays
       console.error('save:bring_back', error)
@@ -202,7 +220,7 @@ export function open_save_slot({ storage = open_storage(), load }) {
   // the loaded words, or null for a new hero
   function start() {
     if (!storage) return null
-    let words = null
+    let words: Words | null = null
     try {
       const text = storage.getItem(SAVE_KEY)
       words = parse_words(text)
@@ -217,10 +235,10 @@ export function open_save_slot({ storage = open_storage(), load }) {
     }
   }
 
-  function write(text) {
+  function write(text: string) {
     try {
       keep_stored()
-      storage.setItem(SAVE_KEY, text)
+      storage!.setItem(SAVE_KEY, text)
       known_text = text
     } catch {
       // storage may be blocked or full
@@ -230,6 +248,22 @@ export function open_save_slot({ storage = open_storage(), load }) {
   return { start, write }
 }
 
+export interface SyncRunnerOptions {
+  fetch_fn?: (url: string, init?: RequestInit) => Promise<Pick<Response, 'ok' | 'status' | 'json'>>
+  storage?: SaveStorage | null
+  set_timeout?: (fn: () => void, ms: number) => Timer
+  clear_timeout?: (id: Timer) => void
+  stats_url?: string
+  debounce_ms?: number
+  valid_avatars?: object | null
+  get_local_words: () => Words | null
+  // false = the game refused the words
+  on_remote_save: (words: Words) => boolean | void
+  on_fresh_hero?: () => unknown
+  ask_choice: (choice: HeroChoice) => Promise<'local' | 'cloud'>
+  on_profile: (profile: Profile) => void
+  on_status: (text: string, is_error: boolean) => void
+}
 export function create_sync_runner({
   fetch_fn = globalThis.fetch,
   storage = open_storage(),
@@ -244,10 +278,10 @@ export function create_sync_runner({
   ask_choice,
   on_profile,
   on_status,
-}) {
+}: SyncRunnerOptions) {
   let signed_in = false
-  let user_id = null
-  let last_updated_at = null
+  let user_id: string | null = null
+  let last_updated_at: string | null = null
   let avatar_id = 'explorer'
   let user_name = 'Guest'
   let ready = false
@@ -256,21 +290,21 @@ export function create_sync_runner({
   let booting = true
   let closed = false
 
-  let pending_words = null
+  let pending_words: Words | null = null
   let in_flight = false
-  let in_flight_words = null
+  let in_flight_words: Words | null = null
   let in_flight_keepalive = false
-  let in_flight_promise = null
-  let active_controller = null
+  let in_flight_promise: Promise<boolean> | null = null
+  let active_controller: AbortController | null = null
   // lets a newer save on pagehide ignore an aborted older save
   let save_seq = 0
 
-  let boot_timer = null
-  let save_timer = null
+  let boot_timer: Timer | null = null
+  let save_timer: Timer | null = null
   let boot_failures = 0
   let party_waits = 0
   // set while the hero of the account must come, whatever is in the browser. called with true once he is here
-  let on_taken = null
+  let on_taken: ((is_here: boolean) => void) | null = null
   let save_failures = 0
 
   function clear_boot_timer() {
@@ -310,7 +344,7 @@ export function create_sync_runner({
     }
   }
 
-  function schedule_save_timer(delay_ms) {
+  function schedule_save_timer(delay_ms: number) {
     clear_save_timer()
     if (closed || !signed_in || !ready) return
     save_timer = set_timeout(() => {
@@ -319,7 +353,7 @@ export function create_sync_runner({
     }, delay_ms)
   }
 
-  async function send_save(words, keepalive) {
+  async function send_save(words: Words, keepalive: boolean) {
     const seq = ++save_seq
     const controller = typeof AbortController === 'function' ? new AbortController() : null
     active_controller = controller
@@ -330,7 +364,7 @@ export function create_sync_runner({
     on_status('Saving...', false)
     const run = (async () => {
       try {
-        const init = {
+        const init: RequestInit = {
           method: 'POST',
           credentials: 'include',
           keepalive,
@@ -362,7 +396,7 @@ export function create_sync_runner({
         }
         if (!response.ok) throw new Error(`status ${response.status}`)
 
-        const data = await response.json().catch(() => null)
+        const data = await response.json().catch(() => null) as { stats?: StatsRow | null } | null
         if (seq !== save_seq || closed) return false
         const row = data?.stats
         if (typeof row?.user_id === 'string' && row.user_id) user_id = row.user_id
@@ -443,7 +477,7 @@ export function create_sync_runner({
     void send_save(words, true)
   }
 
-  function on_save(words) {
+  function on_save(words: Words) {
     if (closed || in_party || !Array.isArray(words) || words.length < 13) return
     mark_local_unsynced()
     if (!signed_in || !ready) return
@@ -456,7 +490,7 @@ export function create_sync_runner({
     schedule_save_timer(debounce_ms)
   }
 
-  function apply_cloud(remote_words, remote_updated_at) {
+  function apply_cloud(remote_words: Words, remote_updated_at: string | null) {
     const loaded = on_remote_save(remote_words) !== false
     if (!loaded) {
       console.error('account:load', 'cloud save refused')
@@ -475,7 +509,7 @@ export function create_sync_runner({
     return true
   }
 
-  function upload_now(words) {
+  function upload_now(words: Words | null) {
     ready = true
     if (!Array.isArray(words) || words.length < 13) {
       on_status('Saved to your account', false)
@@ -494,7 +528,7 @@ export function create_sync_runner({
       const response = await fetch_fn(stats_url, { credentials: 'include' })
       if (closed) return
       if (!response.ok) throw new Error(`status ${response.status}`)
-      const data = await response.json()
+      const data = await response.json() as StatsAnswer | null
       if (closed) return
       if (!data || typeof data.signed_in !== 'boolean') {
         throw new Error('invalid stats response')
@@ -578,7 +612,7 @@ export function create_sync_runner({
       }
 
       if (choice === 'cloud') {
-        apply_cloud(remote_words, remote_updated_at)
+        apply_cloud(remote_words!, remote_updated_at)
         return
       }
 
@@ -603,7 +637,7 @@ export function create_sync_runner({
       if (closed) return
 
       if (picked === 'cloud') {
-        apply_cloud(remote_words, remote_updated_at)
+        apply_cloud(remote_words!, remote_updated_at)
       } else {
         if (user_id) {
           write_marker(storage, {
@@ -651,7 +685,7 @@ export function create_sync_runner({
   }
 
   // true once the account has it
-  async function save_avatar(next_id) {
+  async function save_avatar(next_id: string) {
     if (closed || !signed_in) return false
     try {
       const response = await fetch_fn(stats_url, {
@@ -675,7 +709,7 @@ export function create_sync_runner({
     }
   }
 
-  function end_taking(is_here) {
+  function end_taking(is_here: boolean) {
     const tell = on_taken
     on_taken = null
     tell?.(is_here)
@@ -683,7 +717,7 @@ export function create_sync_runner({
 
   // after a party trip: waits until the server has saved him, then takes him, and never sends the one in the browser.
   // true once he is here, false when there is none to take
-  function reload_from_account() {
+  function reload_from_account(): Promise<boolean> {
     if (closed) return Promise.resolve(false)
     pause_saves()
     ready = false

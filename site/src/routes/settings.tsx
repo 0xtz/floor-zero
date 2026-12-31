@@ -36,7 +36,7 @@ interface SoundSettings {
 
 type LoadState = 'loading' | 'ready' | 'failed'
 
-// same key, shape and defaults as game/web/audio.js, so the game picks these up when it opens
+// same key, shape and defaults as game/web/src/audio.ts, so the game picks these up when it opens
 const SOUND_STORE_KEY = 'floor_zero_sound'
 const DEFAULT_SOUND: SoundSettings = { sound: 0.6, music: 0.4, is_muted: false }
 const VOLUME_ROWS = [

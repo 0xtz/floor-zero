@@ -7,6 +7,7 @@ preview_height="${PREVIEW_HEIGHT:-360}"
 src_file="game/floor_zero_ui.blood"
 out_dir="game/web"
 tmp_dir="game/blood-tmp"
+rooms_port="${ROOMS_PORT:-8082}"
 
 cmd_art() {
   python3 assets/build_art.py
@@ -23,12 +24,21 @@ cmd_build() {
   cp "${tmp_dir}/surface.wasm" "${tmp_dir}/view.txt" "${out_dir}/"
   rm -rf "${tmp_dir}"
   echo "ok: updated ${out_dir}/surface.wasm and ${out_dir}/view.txt"
+  bun run --cwd site build:game
 }
 
 cmd_serve() {
-  # the home page, and the game behind its Play button (site/public/game links to game/web)
+  # the home page, and the game behind its Play button (site/public/game links to game/web).
+  # dev first builds game/web/src into game/web/dist. after an edit there: bun run --cwd site build:game, then reload
   [ -d site/node_modules ] || bun install --cwd site
-  exec bun run --cwd site dev
+  # the dev server has no party rooms, so the party server runs next to it, as on Vercel and Railway.
+  # it reads surface.wasm once: after ./run.sh build start this again
+  export ROOMS_SECRET
+  ROOMS_SECRET="$(openssl rand -hex 32)"
+  (cd site && ROOMS_ORIGINS=http://localhost:8080 PORT="${rooms_port}" \
+    exec bun -e "import { run_server } from './server.ts'; await run_server({ client_dir: 'public' })") &
+  trap "kill $! 2>/dev/null || true" EXIT
+  HAS_ROOMS=1 ROOMS_URL="http://localhost:${rooms_port}" bun run --cwd site dev
 }
 
 cmd_online() {
@@ -68,13 +78,14 @@ cmd_vercel() {
       exit 1
     fi
     [ -d node_modules ] || bun install
+    bun run build:game
     # the settings of my own computer must not get into the build
-    env -u DATABASE_URL -u BETTER_AUTH_SECRET -u BETTER_AUTH_URL VERCEL=1 bunx vite build
+    env -u DATABASE_URL -u BETTER_AUTH_SECRET -u BETTER_AUTH_URL -u ROOMS_SECRET VERCEL=1 bunx vite build
     # nobody needs the tests and the game source there
     cd .vercel/output/static/game
-    rm -f ./*.test.mjs view.txt room_test.html room_test.js sounds.html
+    rm -rf src tsconfig.json view.txt room_test.html dist/room_test.js dist/audio.js sounds.html
     cd - >/dev/null
-    if grep -rqE 'neon\.tech|BETTER_AUTH_SECRET=' .vercel/output; then
+    if grep -rqE 'neon\.tech|(BETTER_AUTH|ROOMS)_SECRET=' .vercel/output; then
       echo "error: a secret got into the build, nothing was sent" >&2
       exit 1
     fi

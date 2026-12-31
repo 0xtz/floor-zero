@@ -532,13 +532,13 @@ describe('site/server.ts room_test WebSocket integration', () => {
     }
   })
 
-  test('serves /game/room_test.html and /game/room_test.js', async () => {
+  test('serves /game/room_test.html and /game/dist/room_test.js', async () => {
     const html_res = await fetch(`http://127.0.0.1:${room_port}/game/room_test.html`)
     assert.equal(html_res.status, 200)
     const html = await html_res.text()
-    assert.ok(html.includes('room_test.js'))
+    assert.ok(html.includes('dist/room_test.js'))
 
-    const js_res = await fetch(`http://127.0.0.1:${room_port}/game/room_test.js`)
+    const js_res = await fetch(`http://127.0.0.1:${room_port}/game/dist/room_test.js`)
     assert.equal(js_res.status, 200)
   })
 })

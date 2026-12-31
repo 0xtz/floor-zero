@@ -6,25 +6,23 @@ import { after, before, describe, test } from 'node:test'
 import { start_server } from './server'
 import { CLOSE_BAD_MESSAGE, CLOSE_STOPPING } from './src/rooms/lobby'
 import { MSG_PARTY_STATE } from './src/rooms/party_game'
+import { make_ticket } from './src/rooms/ticket'
 
-// a site with logins and heroes but without a database: the cookie is the id of the account
-const FAKE_SITE = `{
-  fetch(request) {
-    const id = request.headers.get('cookie')?.match(/^user=(\\w+)$/)?.[1]
-    const { pathname } = new URL(request.url)
-    if (pathname === '/api/auth/get-session') return Response.json(id ? { user: { id, name: 'Hero ' + id } } : null)
-    if (pathname === '/api/stats') return Response.json(id
-      ? { signed_in: true, user: { name: 'Hero ' + id }, stats: { avatar_id: 'iron_delver', level: 5, deepest_floor: 2 } }
-      : { signed_in: false, user: null, stats: null })
-    return new Response('Not Found', { status: 404 })
-  },
+// who comes is in the ticket. the site itself has nothing to say here
+process.env.ROOMS_SECRET = 'test'.repeat(16)
+const ticket_of = (id: string) => make_ticket(id, process.env.ROOMS_SECRET!)
+const FAKE = `{
+  save_hero: async () => {},
+  load_hero: async (id) => ({ name: 'Hero ' + id, avatar_id: 'iron_delver', level: 5, deepest_floor: 2, save_words: null }),
+  site_app: { fetch: () => new Response('Not Found', { status: 404 }) },
 }`
+const fake = () => new Function(`return ${FAKE}`)()
 
 describe('/ws/party of site/server.ts', () => {
   let started: Awaited<ReturnType<typeof start_server>>
   let port = 0
   before(async () => {
-    started = await start_server({ port: 0, room_test: false, save_hero: async () => {}, site_app: new Function(`return ${FAKE_SITE}`)() })
+    started = await start_server({ port: 0, room_test: false, ...fake() })
     port = started.server.port!
   })
   after(() => started.stop())
@@ -36,9 +34,9 @@ describe('/ws/party of site/server.ts', () => {
     wait_for: (is_it: (message: any) => boolean) => Promise<any>
   }
 
-  function connect(on_port: number, id: string): Promise<Client> {
+  function connect(on_port: number, id: string, origin = `http://127.0.0.1:${on_port}`): Promise<Client> {
     const BunSocket = WebSocket as unknown as new (url: string, options: { headers: Record<string, string> }) => WebSocket
-    const ws = new BunSocket(`ws://127.0.0.1:${on_port}/ws/party`, { headers: { origin: `http://127.0.0.1:${on_port}`, cookie: `user=${id}` } })
+    const ws = new BunSocket(`ws://127.0.0.1:${on_port}/ws/party?ticket=${ticket_of(id)}`, { headers: { origin } })
     const messages: any[] = []
     ws.binaryType = 'arraybuffer'
     ws.onmessage = ({ data }) => { messages.push(typeof data === 'string' ? JSON.parse(data) : { t: 'bytes', data: new Uint8Array(data) }) }
@@ -64,25 +62,63 @@ describe('/ws/party of site/server.ts', () => {
   const say = (client: Client, message: unknown) => client.ws.send(JSON.stringify(message))
   const is_room_of = (count: number) => (message: any) => message.t === 'room' && message.seats.length === count
 
-  const ask = async (headers: Record<string, string>, method = 'GET') => {
-    const response = await fetch(`http://127.0.0.1:${port}/ws/party`, {
+  const ask = async (headers: Record<string, string>, { method = 'GET', ticket = ticket_of('a'), on_port = port } = {}) => {
+    const response = await fetch(`http://127.0.0.1:${on_port}/ws/party?ticket=${ticket}`, {
       method,
       headers: { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==', ...headers },
     })
     return response.status
   }
 
-  test('only from our own address, and only logged in', async () => {
+  test('only from our own address, and only with a good ticket', async () => {
     const origin = `http://127.0.0.1:${port}`
-    assert.equal(await ask({ cookie: 'user=a' }), 403)
-    assert.equal(await ask({ cookie: 'user=a', origin: 'https://evil.example' }), 403)
-    assert.equal(await ask({ cookie: 'user=a', origin: 'null' }), 403)
-    assert.equal(await ask({ cookie: 'user=a', origin: `http://127.0.0.1:${port + 1}` }), 403)
+    assert.equal(await ask({}), 403)
+    assert.equal(await ask({ origin: 'https://evil.example' }), 403)
+    assert.equal(await ask({ origin: 'null' }), 403)
+    assert.equal(await ask({ origin: `http://127.0.0.1:${port + 1}` }), 403)
     // behind a proxy with https the page has another address than the server sees
-    assert.equal(await ask({ cookie: 'user=a', origin, 'x-forwarded-proto': 'https' }), 403)
-    assert.equal(await ask({ origin }), 401)
-    assert.equal(await ask({ origin, cookie: 'user=' }), 401)
-    assert.equal(await ask({ origin, cookie: 'user=a' }, 'POST'), 405)
+    assert.equal(await ask({ origin, 'x-forwarded-proto': 'https' }), 403)
+    assert.equal(await ask({ origin }, { ticket: '' }), 401)
+    assert.equal(await ask({ origin }, { ticket: make_ticket('a', 'other'.repeat(16)) }), 401)
+    assert.equal(await ask({ origin }, { ticket: make_ticket('a', process.env.ROOMS_SECRET!, Date.now() - 61_000) }), 401)
+    // the ticket of a with the name of b on it
+    assert.equal(await ask({ origin }, { ticket: [ticket_of('b').split('.')[0], ...ticket_of('a').split('.').slice(1)].join('.') }), 401)
+    assert.equal(await ask({ origin }, { method: 'POST' }), 405)
+  })
+
+  test('as party server only: the pages of ROOMS_ORIGINS come in, and there is no site', async () => {
+    const page = 'https://game.example'
+    const rooms = await start_server({ port: 0, room_test: false, ...fake(), rooms_origins: `${page}/, https://two.example` })
+    const on_port = rooms.server.port!
+    try {
+      assert.equal(await ask({ origin: `http://127.0.0.1:${on_port}` }, { on_port }), 403)
+      assert.equal(await ask({ origin: 'https://evil.example' }, { on_port }), 403)
+      assert.equal(await ask({ origin: `${page}.evil.example` }, { on_port }), 403)
+      assert.equal(await ask({}, { on_port }), 403)
+      assert.equal(await ask({ origin: page }, { on_port, ticket: 'x' }), 401)
+      const client = await connect(on_port, 'a', page)
+      const hello = await client.wait_for((message) => message.t === 'hello')
+      const wasm = new Uint8Array(await Bun.file(new URL('../game/web/surface.wasm', import.meta.url)).arrayBuffer())
+      // counted as in game/web/src/window.ts. dist has a copy, so build the site first when this fails
+      assert.equal(hello.wasm, Buffer.from(await crypto.subtle.digest('SHA-256', wasm)).toString('hex').slice(0, 16))
+      client.ws.close()
+      for (const [path, status] of [['/health', 200], ['/', 404], ['/game/', 404], ['/api/stats', 404]] as const) {
+        assert.equal((await fetch(`http://127.0.0.1:${on_port}${path}`)).status, status, path)
+      }
+    } finally {
+      await rooms.stop()
+    }
+  })
+
+  test('the party server does not start with a short secret or a wrong address', async () => {
+    const secret = process.env.ROOMS_SECRET
+    try {
+      await assert.rejects(start_server({ port: 0, ...fake(), rooms_origins: 'game.example' }))
+      process.env.ROOMS_SECRET = 'short'
+      await assert.rejects(start_server({ port: 0, ...fake(), rooms_origins: 'https://game.example' }), /ROOMS_SECRET/)
+    } finally {
+      process.env.ROOMS_SECRET = secret
+    }
   })
 
   test('the room shows what the database says, the browser only picks the picture', async () => {
@@ -117,7 +153,7 @@ describe('/ws/party of site/server.ts', () => {
   })
 
   test('who never answers a ping is dropped, who answers stays', async () => {
-    const quick = await start_server({ port: 0, room_test: false, ping_ms: 50, save_hero: async () => {}, site_app: new Function(`return ${FAKE_SITE}`)() })
+    const quick = await start_server({ port: 0, room_test: false, ping_ms: 50, ...fake() })
     const quick_port = quick.server.port!
     const dead = net.connect(quick_port, '127.0.0.1')
     try {
@@ -131,8 +167,8 @@ describe('/ws/party of site/server.ts', () => {
       dead.on('error', () => {})
       const greeted = new Promise((resolve) => dead.once('data', resolve))
       dead.write([
-        'GET /ws/party HTTP/1.1', `Host: 127.0.0.1:${quick_port}`, 'Upgrade: websocket', 'Connection: Upgrade', 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
-        'Sec-WebSocket-Version: 13', `Origin: http://127.0.0.1:${quick_port}`, 'Cookie: user=b', '', '',
+        `GET /ws/party?ticket=${ticket_of('b')} HTTP/1.1`, `Host: 127.0.0.1:${quick_port}`, 'Upgrade: websocket', 'Connection: Upgrade', 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
+        'Sec-WebSocket-Version: 13', `Origin: http://127.0.0.1:${quick_port}`, '', '',
       ].join('\r\n'))
       await greeted
       say_raw({ t: 'join', code })
@@ -153,7 +189,7 @@ describe('/ws/party of site/server.ts', () => {
   })
 
   test('the program stops within a second with players in a room, and tells them', async () => {
-    const proc = spawn('bun', ['-e', `import { run_server } from './server.ts'; await run_server({ port: 0, save_hero: async () => {}, site_app: ${FAKE_SITE} })`], {
+    const proc = spawn('bun', ['-e', `import { run_server } from './server.ts'; await run_server({ port: 0, ...${FAKE} })`], {
       cwd: import.meta.dirname,
       stdio: ['ignore', 'pipe', 'inherit'],
     })

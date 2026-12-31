@@ -1,7 +1,8 @@
 // a party through the exports a server calls: 4 players go down together, bad calls are refused, a step takes less than 1 ms.
-// run: node --test game/web/party.test.mjs   or: bun game/web/party.test.mjs
+// run: bun game/web/src/party.test.ts
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import type { GameExports } from './types.ts'
 
 const STEP_MS = 50
 // 30 minutes of play
@@ -11,21 +12,21 @@ const KEY = { swing: 1, power: 2, v: 32768, z: 65536 }
 const PARTY_HEADER = 62, PLACES_AT = 39, TICK_HEADER = 25, FOE = 7
 const OUT_WORDS = 1200, TEXT_BYTES = 1024
 
-const module = new WebAssembly.Module(readFileSync(new URL('./surface.wasm', import.meta.url)))
-const { exports: e } = new WebAssembly.Instance(module, {})
+const module = new WebAssembly.Module(readFileSync(new URL('../surface.wasm', import.meta.url)))
+const { exports: e } = new WebAssembly.Instance(module, {}) as unknown as { exports: GameExports }
 e.__wasm_call_ctors?.()
 const ptr = e.blood_alloc(OUT_WORDS * 4, 16) >>> 0
 const text_ptr = e.blood_alloc(TEXT_BYTES, 16) >>> 0
 
-const join = (party, words, look) => {
+const join = (party: bigint, words: number[], look: number) => {
   new Uint32Array(e.memory.buffer, ptr, words.length).set(words)
   return e.read_surface_party_join(party, ptr, words.length, look)
 }
-const state_of = (party, who) => new Float32Array(e.memory.buffer, ptr, e.read_surface_party_state(party, who, ptr, OUT_WORDS, text_ptr, TEXT_BYTES) >>> 0).slice()
-const text_of = view => new TextDecoder().decode(new Uint8Array(e.memory.buffer, text_ptr, view[0])).split('\n')
-const save_of = (party, who) => [...new Uint32Array(e.memory.buffer, ptr, e.read_surface_party_save(party, who, ptr, OUT_WORDS) >>> 0)]
+const state_of = (party: bigint, who: number) => new Float32Array(e.memory.buffer, ptr, e.read_surface_party_state(party, who, ptr, OUT_WORDS, text_ptr, TEXT_BYTES) >>> 0).slice()
+const text_of = (view: Float32Array) => new TextDecoder().decode(new Uint8Array(e.memory.buffer, text_ptr, view[0])).split('\n')
+const save_of = (party: bigint, who: number) => [...new Uint32Array(e.memory.buffer, ptr, e.read_surface_party_save(party, who, ptr, OUT_WORDS) >>> 0)]
 
-function make_save(level) {
+function make_save(level: number) {
   const words = new Array(53).fill(0)
   words[0] = 1
   words[1] = level
@@ -36,7 +37,7 @@ function make_save(level) {
   words[38] = level * 2
   return words
 }
-function open_party(seed, levels) {
+function open_party(seed: number, levels: number[]) {
   const party = e.read_surface_party_open(seed)
   assert(party !== 0n)
   levels.forEach((level, i) => assert.equal(join(party, make_save(level), i), i))
@@ -70,9 +71,9 @@ function open_party(seed, levels) {
 }
 
 // 4 strong heroes who fight all the time, only the steps are timed. a new party when nobody is left, or on the safe floor, where nothing happens
-const open_full = seed => open_party(seed, [7, 8, 9, 10])
+const open_full = (seed: number) => open_party(seed, [7, 8, 9, 10])
 let party = open_full(1), parties = 1, memory = 0, deepest = 0
-const times = []
+const times: number[] = []
 for (let step = 0; step < STEPS; step++) {
   for (let who = 0; who < 4 && step % 4 === 0; who++) {
     const view = state_of(party, who).slice(PARTY_HEADER)
@@ -80,7 +81,7 @@ for (let step = 0; step < STEPS; step++) {
     foes.sort((a, b) => Math.hypot(a.dx, a.dy) - Math.hypot(b.dx, b.dy))
     // open stairs: up to them now and then
     const goal = view[9] === 2 && step % 1200 > 800 ? { dx: view[7] - view[0], dy: view[8] - view[1] } : foes[0] ?? { dx: 0, dy: 0 }
-    const way = far => Math.abs(far) < 20 ? 0 : Math.sign(far)
+    const way = (far: number) => Math.abs(far) < 20 ? 0 : Math.sign(far)
     assert(e.read_surface_party_keys(party, who, way(goal.dx), way(goal.dy), KEY.swing | KEY.power | KEY.v | KEY.z))
     deepest = Math.max(deepest, view[10])
   }
@@ -95,7 +96,7 @@ for (let step = 0; step < STEPS; step++) {
 }
 const mean = times.reduce((sum, ms) => sum + ms, 0) / STEPS
 times.sort((a, b) => a - b)
-const at = part => times[Math.floor(STEPS * part)]
+const at = (part: number) => times[Math.floor(STEPS * part)]
 console.log(`${STEPS} steps with 4 players, ${parties} parties, down to floor ${deepest}: mean ${(mean * 1000).toFixed(1)} us, median ${(at(0.5) * 1000).toFixed(1)}, 99.9% under ${(at(0.999) * 1000).toFixed(1)}, slowest ${(times[STEPS - 1] * 1000).toFixed(0)}`)
 // the mean: a busy computer makes single steps slow
 assert(mean < 1, 'a step takes 1 ms or more')

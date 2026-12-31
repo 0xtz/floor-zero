@@ -1,4 +1,5 @@
-// self-checks for safe cloud saves (plain node, no DOM)
+// self-checks for safe cloud saves (no DOM)
+// run: bun game/web/src/account.test.ts
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
@@ -14,9 +15,19 @@ import {
   open_save_slot,
   read_marker,
   write_marker,
-} from './sync_choice.js'
+  type HeroChoice,
+  type Kept,
+  type Marker,
+  type Profile,
+  type SaveStorage,
+  type SyncRunnerOptions,
+  type Words,
+} from './sync_choice.ts'
+import type { GameExports } from './types.ts'
 
-function make_save({ level = 0, xp = 0, gold = 0, floor = 1, best_floor = 0, item0 = 0 } = {}) {
+type SaveOptions = { level?: number; xp?: number; gold?: number; floor?: number; best_floor?: number; item0?: number }
+
+function make_save({ level = 0, xp = 0, gold = 0, floor = 1, best_floor = 0, item0 = 0 }: SaveOptions = {}): Words {
   const words = new Array(50).fill(0)
   words[0] = 1
   words[1] = level
@@ -30,10 +41,10 @@ function make_save({ level = 0, xp = 0, gold = 0, floor = 1, best_floor = 0, ite
   return words
 }
 
-function make_storage() {
-  const map = new Map()
+function make_storage(): SaveStorage {
+  const map = new Map<string, string>()
   return {
-    getItem: key => (map.has(key) ? map.get(key) : null),
+    getItem: key => (map.has(key) ? map.get(key)! : null),
     setItem: (key, value) => map.set(key, String(value)),
     removeItem: key => map.delete(key),
   }
@@ -41,14 +52,14 @@ function make_storage() {
 
 function make_timers() {
   let next_id = 1
-  const pending = []
+  const pending: { id: number; fn: () => void; ms: number }[] = []
   return {
-    set_timeout(fn, ms) {
+    set_timeout(fn: () => void, ms: number) {
       const id = next_id++
       pending.push({ id, fn, ms })
       return id
     },
-    clear_timeout(id) {
+    clear_timeout(id: unknown) {
       const idx = pending.findIndex(t => t.id === id)
       if (idx >= 0) pending.splice(idx, 1)
     },
@@ -62,7 +73,7 @@ function make_timers() {
   }
 }
 
-function json_res(body, status = 200) {
+function json_res(body: unknown, status = 200) {
   return {
     ok: status >= 200 && status < 300,
     status,
@@ -205,7 +216,7 @@ const flush_microtasks = () => new Promise(resolve => setImmediate(resolve))
   const lv6 = make_save({ level: 6, gold: 320 })
   write_marker(storage, { user_id: 'alice', synced: false, updated_at: 'T1' })
 
-  const calls = []
+  const calls: RequestInit[] = []
   let loaded_remote = false
   const runner = create_sync_runner({
     storage,
@@ -237,7 +248,7 @@ const flush_microtasks = () => new Promise(resolve => setImmediate(resolve))
 
   assert.equal(loaded_remote, false)
   assert.equal(calls.length, 2)
-  assert.deepEqual(JSON.parse(calls[1].body), { save_words: lv6, based_on: 'T1' })
+  assert.deepEqual(JSON.parse(calls[1].body as string), { save_words: lv6, based_on: 'T1' })
   assert.deepEqual(read_marker(storage), { user_id: 'alice', synced: true, updated_at: 'T2' })
   runner.close()
 }
@@ -248,9 +259,9 @@ const flush_microtasks = () => new Promise(resolve => setImmediate(resolve))
   const timers = make_timers()
   const guest = make_save({ level: 4, gold: 90 })
   const cloud = make_save({ level: 3, gold: 150 })
-  let resolve_choice
-  let asked_with = null
-  let loaded_words = null
+  let resolve_choice!: (choice: 'local' | 'cloud') => void
+  let asked_with: HeroChoice | null = null
+  let loaded_words: Words | null = null
 
   const runner = create_sync_runner({
     storage,
@@ -292,7 +303,7 @@ const flush_microtasks = () => new Promise(resolve => setImmediate(resolve))
   const storage = make_storage()
   const timers = make_timers()
   const guest = make_save({ level: 3, gold: 75 })
-  const posts = []
+  const posts: unknown[] = []
 
   const runner = create_sync_runner({
     storage,
@@ -308,7 +319,7 @@ const flush_microtasks = () => new Promise(resolve => setImmediate(resolve))
       if (!init.method || init.method === 'GET') {
         return json_res({ signed_in: true, user: { name: 'Newbie' }, stats: null })
       }
-      posts.push(JSON.parse(init.body))
+      posts.push(JSON.parse(init.body as string))
       return json_res({ stats: { user_id: 'newbie', save_words: guest, updated_at: 'T1' } })
     },
   })
@@ -359,7 +370,7 @@ const flush_microtasks = () => new Promise(resolve => setImmediate(resolve))
 {
   const storage = make_storage()
   const timers = make_timers()
-  const statuses = []
+  const statuses: [string, boolean][] = []
   let attempt = 0
 
   const runner = create_sync_runner({
@@ -399,7 +410,7 @@ const flush_microtasks = () => new Promise(resolve => setImmediate(resolve))
   const lv2 = make_save({ level: 2, gold: 20 })
   const lv3 = make_save({ level: 3, gold: 30 })
   let post_attempt = 0
-  let saved_body = null
+  let saved_body: { save_words: Words; based_on: string | null } | null = null
 
   const runner = create_sync_runner({
     storage,
@@ -422,14 +433,14 @@ const flush_microtasks = () => new Promise(resolve => setImmediate(resolve))
       }
       post_attempt += 1
       if (post_attempt <= 2) return json_res({ error: 'down' }, 503)
-      saved_body = JSON.parse(init.body)
-      return json_res({ stats: { user_id: 'alice', save_words: saved_body.save_words, updated_at: 'T2' } })
+      saved_body = JSON.parse(init.body as string)
+      return json_res({ stats: { user_id: 'alice', save_words: saved_body!.save_words, updated_at: 'T2' } })
     },
   })
 
   await runner.boot()
   runner.on_save(lv2)
-  assert.equal(read_marker(storage).synced, false)
+  assert.equal(read_marker(storage)!.synced, false)
   assert.equal(timers.run_next(), 100)
   await flush_microtasks()
 
@@ -452,7 +463,7 @@ const flush_microtasks = () => new Promise(resolve => setImmediate(resolve))
   const lv1 = make_save({ level: 1 })
   const lv2 = make_save({ level: 2 })
   const lv3 = make_save({ level: 3 })
-  const posts = []
+  const posts: { words: Words; keepalive: boolean; aborted: boolean }[] = []
 
   const runner = create_sync_runner({
     storage,
@@ -474,14 +485,14 @@ const flush_microtasks = () => new Promise(resolve => setImmediate(resolve))
         })
       }
       const entry = {
-        words: JSON.parse(init.body).save_words,
+        words: JSON.parse(init.body as string).save_words,
         keepalive: Boolean(init.keepalive),
         aborted: false,
       }
       posts.push(entry)
       if (!init.keepalive) {
         return new Promise((_resolve, reject) => {
-          init.signal.addEventListener('abort', () => {
+          init.signal!.addEventListener('abort', () => {
             entry.aborted = true
             reject(new Error('aborted'))
           })
@@ -518,7 +529,7 @@ const flush_microtasks = () => new Promise(resolve => setImmediate(resolve))
     removeItem() { throw new Error('blocked') },
   }
   const timers = make_timers()
-  const statuses = []
+  const statuses: [string, boolean][] = []
   const bad_cloud = make_save({ level: 99 })
 
   const runner = create_sync_runner({
@@ -546,22 +557,23 @@ const flush_microtasks = () => new Promise(resolve => setImmediate(resolve))
 // 10. a browser that throws on localStorage itself still starts the game
 {
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('blocked') } })
-  create_sync_runner({}).close()
-  delete globalThis.localStorage
+  create_sync_runner({} as SyncRunnerOptions).close()
+  delete (globalThis as { localStorage?: Storage }).localStorage
 }
 
 // 11. another hero counts only when the account took it
 {
-  const profiles = []
+  const profiles: Profile[] = []
   let patch_status = 500
   const runner = create_sync_runner({
     storage: make_storage(),
     get_local_words: () => make_save(),
     on_remote_save: () => true,
     on_fresh_hero: () => true,
+    ask_choice: () => assert.fail('nothing to ask'),
     on_profile: profile => profiles.push(profile),
     on_status: () => {},
-    fetch_fn: async (_, init) => init.method === 'PATCH'
+    fetch_fn: async (_, init) => init!.method === 'PATCH'
       ? json_res({}, patch_status)
       : json_res({ signed_in: true, user: { name: 'Alice' }, stats: { user_id: 'alice', avatar_id: 'explorer', save_words: make_save(), updated_at: 'T1' } }),
   })
@@ -580,38 +592,38 @@ const flush_microtasks = () => new Promise(resolve => setImmediate(resolve))
 
 // 12. the game, the menu and the site know the same heroes in the same order
 {
-  const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
-  const ids = (text, pattern) => [...text.matchAll(pattern)].map(match => match[1])
-  const in_menu = ids(read('./account.js').split('const AVATARS = {')[1].split('\n}')[0], /^  (\w+): \[/gm)
-  const looks = read('../content.blood')
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
+  const ids = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].map(match => match[1])
+  const in_menu = ids(read('./account.ts').split('const AVATARS = {')[1].split('\n}')[0], /^  (\w+): \[/gm)
+  const looks = read('../../content.blood')
   assert.ok(in_menu.length > 5)
   assert.deepEqual(ids(looks, /Look \{ art: "(\w+)"/g), in_menu, 'LOOKS in content.blood')
-  assert.equal(Number(looks.match(/LOOK_COUNT: u32 = (\d+)/)[1]), in_menu.length)
-  assert.deepEqual(ids(read('../../site/src/lib/avatars.ts'), /^    id: '(\w+)'/gm), in_menu, 'site/src/lib/avatars.ts')
+  assert.equal(Number(looks.match(/LOOK_COUNT: u32 = (\d+)/)![1]), in_menu.length)
+  assert.deepEqual(ids(read('../../../site/src/lib/avatars.ts'), /^    id: '(\w+)'/gm), in_menu, 'site/src/lib/avatars.ts')
   // and the same skills
   const skills = [...looks.matchAll(/Skill \{ name: "([^"]+)", kind: (\w+)/g)].map(([, name, kind]) => `${name} ${kind}`)
-  const on_site = read('../../site/src/lib/avatars.ts').split('const HERO_SKILLS')[1]
+  const on_site = read('../../../site/src/lib/avatars.ts').split('const HERO_SKILLS')[1]
   assert.equal(skills.length, in_menu.length * 2)
   assert.deepEqual([...on_site.matchAll(/\['([^']+)', '([A-Z]+)'\]/g)].map(([, name, kind]) => `${name} ${kind}`), skills)
   assert.deepEqual(ids(on_site, /^  (\w+): \[\[/gm), in_menu)
   // and the same titles
   const blood_titles = [...looks.split('const TITLES: [str; 6] = [')[1].split(']')[0].matchAll(/"([^"]+)"/g)].map(m => m[1])
-  const site_titles = [...read('../../site/src/lib/titles.ts').split('TITLE_NAMES = [')[1].split(']')[0].matchAll(/'([^']+)'/g)].map(m => m[1])
+  const site_titles = [...read('../../../site/src/lib/titles.ts').split('TITLE_NAMES = [')[1].split(']')[0].matchAll(/'([^']+)'/g)].map(m => m[1])
   assert.equal(blood_titles.length, 6)
   assert.deepEqual(site_titles, blood_titles, 'TITLE_NAMES in site/src/lib/titles.ts')
 }
 
 // 13. the About page and the home page print numbers from site/src/data/game_data.ts: they are the numbers of the game
 {
-  const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
-  const content = read('../content.blood')
-  const code = ['../content.blood', '../dungeon.blood', '../floor_zero_ui.blood', '../party.blood'].map(read).join('\n')
-  const site_code = ['lobby', 'party_game', 'room'].map(name => read(`../../site/src/rooms/${name}.ts`)).join('\n')
-  const site = await import(new URL('../../site/src/data/game_data.ts', import.meta.url).href)
-  const rows = (pattern) => [...content.matchAll(pattern)].map(match => match.slice(1))
-  const by_floor = name => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
+  const content = read('../../content.blood')
+  const code = ['../../content.blood', '../../dungeon.blood', '../../floor_zero_ui.blood', '../../party.blood'].map(read).join('\n')
+  const site_code = ['lobby', 'party_game', 'room'].map(name => read(`../../../site/src/rooms/${name}.ts`)).join('\n')
+  const site = await import('../../../site/src/data/game_data.ts')
+  const rows = (pattern: RegExp) => [...content.matchAll(pattern)].map(match => match.slice(1))
+  const by_floor = (name: string) => {
     const body = content.split(`fn ${name}(floor: u32)`)[1].split('\n}\n')[0]
-    const out = {}
+    const out: Record<string, string> = {}
     for (const [, key, value] of body.matchAll(/^\s*(\d+|_)(?:u32)? => (\w+?)(?:\(\)|u32)?\s*$/gm)) out[key === '_' ? 10 : key] = value
     return out
   }
@@ -621,7 +633,7 @@ const flush_microtasks = () => new Promise(resolve => setImmediate(resolve))
   assert.equal(monsters.length, 15)
   assert.deepEqual(Object.keys(site.MONSTERS).sort(), monsters.map(m => m[0]).sort(), 'monsters on the site')
   for (const [art, name, hp, attack, speed, xp, stone_gold] of monsters) {
-    const { sheet, ...numbers } = site.MONSTERS[art]
+    const { sheet, ...numbers } = site.MONSTERS[art as keyof typeof site.MONSTERS]
     assert.deepEqual(numbers, { name, hp: +hp, attack: +attack, speed: +speed, xp: +xp, stone_gold: +stone_gold }, `monster ${art}`)
   }
   const [main, other, kills, level] = ['deep_caves', 'deep_caves_other', 'deep_caves_kills', 'deep_caves_level'].map(by_floor)
@@ -636,28 +648,28 @@ const flush_microtasks = () => new Promise(resolve => setImmediate(resolve))
   }
   assert.equal(+kills[6], 0)
   assert.equal(site.SAFE_FLOOR.level_hint, +level[6])
-  assert.equal(+content.match(/DEEP_CAVES_SAFE: u32 = (\d+)/)[1], site.SAFE_FLOOR.floor)
+  assert.equal(+content.match(/DEEP_CAVES_SAFE: u32 = (\d+)/)![1], site.SAFE_FLOOR.floor)
 
   // shop
   const shop = rows(/Item \{ name: "([^"]+)", kind: (\w+), price: (\d+)u32, amount: (\d+)u32, most: (\d+)u32 \}/g)
   assert.equal(shop.length, 21)
   assert.deepEqual(site.GEAR_ITEMS.map(i => i.name).sort(), shop.filter(i => i[1] !== 'NOT_SOLD').map(i => i[0]).sort(), 'items on the site')
   for (const item of site.GEAR_ITEMS) {
-    const [, kind, price, amount, most] = shop.find(i => i[0] === item.name)
+    const [, kind, price, amount, most] = shop.find(i => i[0] === item.name)!
     assert.deepEqual([item.price, item.amount, item.most, item.is_tool], [+price, +amount, +most, kind === 'TOOLS'], `item ${item.name}`)
     if (kind !== 'TOOLS' && +amount !== 100) assert.ok(item.effect.includes(amount), `effect of ${item.name} says ${amount}`)
   }
-  assert.equal(site.CRYSTAL_GOLD, +shop.find(i => i[0] === 'Purple Crystal')[3])
+  assert.equal(site.CRYSTAL_GOLD, +shop.find(i => i[0] === 'Purple Crystal')![3])
 
   // helpers: ranks, roles, who has which role
   const ranks = rows(/Rank \{ name: "(\w)", chance: (\d+)u32, level: (\d+)u32, price: (\d+)u32(, has_second: true)? \}/g)
   assert.deepEqual(site.HELPER_RANKS.map(r => [r.name, r.chance, r.level, r.price, r.has_second]), ranks.map(r => [r[0], +r[1], +r[2], +r[3], !!r[4]]), 'helper ranks')
   const role_block = content.split('const ROLES: [Role; 5] = [')[1].split('\n]')[0]
   const roles = [...role_block.matchAll(/Role \{([^}]*)\}/g)].map(([, body]) => {
-    const get = (key, fallback) => +(body.match(new RegExp(`${key}: (\\d+)u32`))?.[1] ?? fallback)
+    const get = (key: string, fallback: number) => +(body.match(new RegExp(`${key}: (\\d+)u32`))?.[1] ?? fallback)
     return { hp: get('hp', 100), attack: get('attack', 100), defense: get('defense', 0) }
   })
-  const strings = name => [...content.split(`const ${name}: [str; 5] = [`)[1].split(']')[0].matchAll(/"([^"]*)"/g)].map(m => m[1])
+  const strings = (name: string) => [...content.split(`const ${name}: [str; 5] = [`)[1].split(']')[0].matchAll(/"([^"]*)"/g)].map(m => m[1])
   const [role_names, role_words] = [strings('ROLE_NAMES'), strings('ROLE_WORDS')]
   assert.deepEqual(site.HELPER_ROLES.map(r => [r.name, r.words, r.hp, r.attack, r.defense]),
     [1, 2, 3, 4].map(i => [role_names[i], role_words[i], roles[i].hp, roles[i].attack, roles[i].defense]), 'helper roles')
@@ -679,32 +691,32 @@ const flush_microtasks = () => new Promise(resolve => setImmediate(resolve))
   assert.equal(site.xp_needed(8), 55250)
 
   // every other number of a sentence
-  const value_of = name => {
+  const value_of = (name: string) => {
     const found = code.match(new RegExp(`const ${name}: [^=]+= (\\[[^\\]]*\\]|[\\d.]+)`)) ?? site_code.match(new RegExp(`const ${name} = ([\\d_]+)`))
     assert.ok(found, `no constant ${name}`)
-    const numbers = found[1].replace(/u(32|64)|_/g, '').match(/[\d.]+/g).map(Number)
+    const numbers = found[1].replace(/u(32|64)|_/g, '').match(/[\d.]+/g)!.map(Number)
     return found[1].startsWith('[') ? numbers : numbers[0]
   }
   for (const [name, wanted] of Object.entries(site.RULES)) assert.deepEqual(wanted, value_of(name), `RULES.${name}`)
 }
 
 // the rest is about the hero in the browser. a game that knows some save lengths,
-// and starts() like window.js: the words of the hero who is then played
-const silently = fn => {
+// and starts() like window.ts: the words of the hero who is then played
+const silently = <T>(fn: () => T) => {
   const log = console.error
   console.error = () => {}
   try { return fn() } finally { console.error = log }
 }
-const KNOWS_50 = words => words.length <= 50
-const KNOWS_70 = words => words.length <= 70
-const make_70 = options => [...make_save(options), ...new Array(19).fill(0), 7]
-const stored = (storage, key) => JSON.parse(storage.getItem(key))
-const kept_words = storage => (stored(storage, KEPT_KEY) ?? []).map(kept => kept.words)
-function start_game(storage, load) {
+const KNOWS_50 = (words: Words) => words.length <= 50
+const KNOWS_70 = (words: Words) => words.length <= 70
+const make_70 = (options: SaveOptions) => [...make_save(options), ...new Array(19).fill(0), 7]
+const stored = (storage: SaveStorage, key: string) => JSON.parse(storage.getItem(key)!)
+const kept_words = (storage: SaveStorage) => ((stored(storage, KEPT_KEY) ?? []) as Kept[]).map(kept => kept.words)
+function start_game(storage: SaveStorage | null, load: (words: Words) => boolean) {
   const slot = open_save_slot({ storage, load })
-  return { hero: slot.start(), write: words => slot.write(JSON.stringify(words)) }
+  return { hero: slot.start(), write: (words: Words) => slot.write(JSON.stringify(words)) }
 }
-function storage_with(words, marker = null) {
+function storage_with(words: Words, marker: Marker | null = null) {
   const storage = make_storage()
   storage.setItem(SAVE_KEY, JSON.stringify(words))
   if (marker) write_marker(storage, marker)
@@ -713,11 +725,11 @@ function storage_with(words, marker = null) {
 
 // 13. the real game refuses 60 words, they are kept and come back once a game knows them
 {
-  const { instance: { exports: e } } = await WebAssembly.instantiate(readFileSync(new URL('./surface.wasm', import.meta.url)), {})
+  const { instance: { exports: e } } = await WebAssembly.instantiate(readFileSync(new URL('../surface.wasm', import.meta.url)), {}) as unknown as { instance: { exports: GameExports } }
   e.__wasm_call_ctors?.()
   const handle = e.open_surface(800, 600, 0)
   const ptr = e.blood_alloc(128 * 4, 16) >>> 0
-  const real_game = words => {
+  const real_game = (words: Words) => {
     new Uint32Array(e.memory.buffer, ptr, words.length).set(words)
     return !!e.read_surface_load(handle, ptr, words.length)
   }
@@ -734,7 +746,7 @@ function storage_with(words, marker = null) {
   assert.equal(is_fresh_hero(new_hero.with(50, 7)), true)
   assert.equal(is_fresh_hero(new_hero.with(50, 7).with(52, 1)), false)
   // the server takes exactly the save lengths of the game
-  const [, rule] = readFileSync(new URL('../../site/src/lib/save-hero.ts', import.meta.url), 'utf8').match(/is_valid_save_length\(length: number\): boolean \{\s*return (.+)\n/)
+  const [, rule] = readFileSync(new URL('../../../site/src/lib/save-hero.ts', import.meta.url), 'utf8').match(/is_valid_save_length\(length: number\): boolean \{\s*return (.+)\n/)!
   const server_takes = new Function('length', `return ${rule}`)
   for (let length = 1; length <= 70; length++) {
     const words = [...make_save(), ...new Array(20).fill(0)].slice(0, length)
@@ -844,9 +856,9 @@ function storage_with(words, marker = null) {
   const hero = make_70({ level: 6 })
   const storage = storage_with(hero)
   const text = JSON.stringify(hero)
-  for (const name of ['setItem', 'removeItem']) {
-    const change = storage[name]
-    storage[name] = (...args) => {
+  for (const name of ['setItem', 'removeItem'] as const) {
+    const change = storage[name] as (...args: string[]) => void
+    storage[name] = (...args: string[]) => {
       change(...args)
       assert.ok([SAVE_KEY, KEPT_KEY].some(key => storage.getItem(key)?.includes(text)), `${name} ${args[0]}`)
     }
@@ -900,10 +912,10 @@ function storage_with(words, marker = null) {
 {
   const hero = make_70({ level: 6 })
   const storage = storage_with(hero, { user_id: 'alice', synced: true, updated_at: 'T1' })
-  const posts = []
+  const posts: unknown[] = []
   const game = start_game(storage, KNOWS_50)
   let asked = 0
-  const make_runner = (words, load) => create_sync_runner({
+  const make_runner = (words: Words | null, load: (words: Words) => boolean) => create_sync_runner({
     storage,
     set_timeout: () => 1,
     clear_timeout: () => {},
@@ -947,8 +959,8 @@ function storage_with(words, marker = null) {
   let row = { user_id: 'alice', save_words: old_hero, updated_at: 'T1' }
   let is_broken = false
   let in_party = false
-  const posts = []
-  const loaded = []
+  const posts: { save_words: Words; based_on: string }[] = []
+  const loaded: Words[] = []
   const runner = create_sync_runner({
     storage,
     set_timeout: timers.set_timeout,
@@ -962,7 +974,7 @@ function storage_with(words, marker = null) {
     fetch_fn: async (_url, init = {}) => {
       if (is_broken) throw new Error('no network')
       if (init.method !== 'POST') return json_res({ signed_in: true, in_party, user: { name: 'Alice' }, stats: row })
-      const body = JSON.parse(init.body)
+      const body = JSON.parse(init.body as string)
       posts.push(body)
       if (in_party || body.based_on < row.updated_at) return json_res({ error: 'older' }, 409)
       row = { ...row, save_words: body.save_words, updated_at: 'T9' }
@@ -971,7 +983,7 @@ function storage_with(words, marker = null) {
   })
   await runner.boot()
   in_party = true
-  let is_home = null
+  let is_home: boolean | null = null
   const reloading = runner.reload_from_account().then(here => { is_home = here })
   await flush_microtasks()
   // whatever the game shows meanwhile is not saved
@@ -1034,7 +1046,7 @@ function storage_with(words, marker = null) {
     fetch_fn: async (_url, init = {}) => {
       if (init.method !== 'POST') return json_res({ signed_in: true, user: { name: 'Alice' }, stats: row })
       posts += 1
-      return JSON.parse(init.body).based_on < row.updated_at ? json_res({}, 409) : assert.fail('saved over the trip')
+      return JSON.parse(init.body as string).based_on < row.updated_at ? json_res({}, 409) : assert.fail('saved over the trip')
     },
   })
   await runner.boot()
@@ -1052,4 +1064,4 @@ function storage_with(words, marker = null) {
   runner.close()
 }
 
-console.log('account.test.mjs: all checks passed')
+console.log('account.test.ts: all checks passed')

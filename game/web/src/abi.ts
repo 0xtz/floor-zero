@@ -2,6 +2,8 @@
 // Verified directly against `pkg/ui/mac/ui_types.h`, `pkg/ui/*.blood`,
 // `pkg/ui/linux/shaders.wgsl.inc`, and `pkg/ui/web/surface.blood` by `abi_check.js`.
 
+import type { Wakeup } from './types.ts'
+
 export const ABI_VERSION = 2
 export const HEADER_WORDS = 32
 export const HEADER_BYTES = HEADER_WORDS * 4
@@ -254,7 +256,7 @@ export const BINDING = Object.freeze({
 })
 
 // Decodes the ABI v2 header flag/deadline pair into a single wakeup union.
-export function decodeWakeup(flags, deadlineNs) {
+export function decodeWakeup(flags: number, deadlineNs: bigint): Wakeup {
   if (flags & FLAG_QUIT) return { kind: 'idle' }
   if (flags & FLAG_ANIMATING) return { kind: 'now' }
   if (flags & FLAG_HAS_DEADLINE) return { kind: 'at', deadline: Number(deadlineNs) / 1e6 }

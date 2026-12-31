@@ -1,11 +1,52 @@
 import {
   STRIDE, QUAD, QUAD_KIND, STROKE, STROKE_KIND, CAP_ROUND, CAP_DASH, RUN, CLIP, BINDING, FACE, ROLE,
   CTRL_OVERLAY, QUAD_OVERLAY, QUAD_CLIP_INDEX, QUAD_FIELD_MARK, QUAD_OVERLAY_BAND_SHIFT, QUAD_OVERLAY_BAND_MASK, RUN_BANDED, RUN_CLIP_INDEX, RUN_OVERLAY, NO_CLIP,
-} from './abi.js'
+} from './abi.ts'
+
+import type { Frame, Rect, Run } from './types.ts'
+
+type Rgba = [number, number, number, number]
+type Ctx = CanvasRenderingContext2D
+type Layer = 'all' | 'base' | 'overlay'
+interface ClipBox { rect: number[]; radii: number[] | null }
+interface FocusTarget { rect: Rect; overlay: boolean }
+// how many shapes of a plane lie in each layer and band
+interface BandScan {
+  baseCount: number
+  overlayCount: number
+  direct: boolean
+  baseMaxBand: number
+  ovMaxBand: number
+  baseCounts: Uint32Array | null
+  ovCounts: Uint32Array | null
+}
+interface RunsInfo { count: number; minBand: number; maxBand: number; ordered: boolean; present: Uint8Array | null }
+interface Buckets { order: Uint32Array | null; baseFirst: Uint32Array | null; ovFirst: Uint32Array | null }
+type ReadFlags = (data: DataView, off: number) => number
+type Emit = (slot: number, off: number) => void
+export interface DrawTargets { baseInk?: Ctx | null; overlayInk?: Ctx | null; showShapes?: boolean; showLabels?: boolean }
+export type Draw = (frame: Frame, w: number, h: number, scale: number, targets?: DrawTargets | null) => boolean
+export type Renderer = [kind: string, draw: Draw, destroy: () => void]
+// WebGPU only, see USE_GPU
+interface GpuTarget { view: GPUTextureView; width: number; height: number }
+interface GpuLayer {
+  qBase: number
+  qFirst: Uint32Array | null
+  qCounts: Uint32Array | null
+  qTotal: number
+  qMax: number
+  sBase: number
+  sFirst: Uint32Array | null
+  sCounts: Uint32Array | null
+  sTotal: number
+  sMax: number
+  loBand?: number
+  hiBand?: number
+}
 
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true })
 
-const FACES = {
+const FACES: Record<number, string | undefined> = {
   [FACE.regular]: '400 {s}px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
   [FACE.medium]: '500 {s}px "Silkscreen", "JetBrains Mono", ui-monospace, Menlo, monospace',
   [FACE.semibold]: '700 {s}px "Silkscreen", "JetBrains Mono", ui-monospace, Menlo, monospace',
@@ -15,14 +56,14 @@ const FACES = {
   [FACE.tabularMono]: '400 {s}px "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
 }
 
-export const load = async path => {
+export const load = async (path: string | URL) => {
   const r = await fetch(path)
   if (!r.ok) throw Error(`${path}: HTTP ${r.status}`)
   return r
 }
 
 // Decodes an IEEE 754 binary16 word, preserving ±Infinity and NaN.
-export function decodeHalf(word) {
+export function decodeHalf(word: number) {
   const sign = word & 0x8000 ? -1 : 1
   const exponent = (word >> 10) & 0x1f
   const frac = word & 0x03ff
@@ -31,14 +72,14 @@ export function decodeHalf(word) {
   return sign * (1024 + frac) * 2 ** (exponent - 25)
 }
 
-function linToSrgbByte(c) {
+function linToSrgbByte(c: number) {
   if (!(c > 0)) return 0
   if (c >= 1) return 255
   const s = c < 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055
   return Math.min(255, Math.max(0, Math.round(255 * s)))
 }
 
-function decodePremulRgba(data, off) {
+function decodePremulRgba(data: DataView, off: number): Rgba | null {
   const rawA = decodeHalf(data.getUint16(off + 6, true))
   if (!(rawA > 0) || !Number.isFinite(rawA)) return null
   return [
@@ -49,36 +90,36 @@ function decodePremulRgba(data, off) {
   ]
 }
 
-function formatRgba(c, a = c[3]) {
+function formatRgba(c: Rgba, a = c[3]) {
   return `rgba(${c[0]},${c[1]},${c[2]},${a})`
 }
 
-function decodePremulColor(data, off) {
+function decodePremulColor(data: DataView, off: number) {
   const c = decodePremulRgba(data, off)
   return c ? formatRgba(c) : 'transparent'
 }
 
 // Canvas 2D interpolates gradient stops in non-premultiplied sRGB, so a transparent stop must
 // carry the other stop's RGB instead of rgba(0,0,0,0) to avoid fading through grey.
-function decodeGradientStops(data, off0, off1) {
+function decodeGradientStops(data: DataView, off0: number, off1: number) {
   const c0 = decodePremulRgba(data, off0)
   const c1 = decodePremulRgba(data, off1)
   if (!c0 && !c1) return ['transparent', 'transparent']
   return [
-    c0 ? formatRgba(c0) : formatRgba(c1, 0),
-    c1 ? formatRgba(c1) : formatRgba(c0, 0),
+    c0 ? formatRgba(c0) : formatRgba(c1!, 0),
+    c1 ? formatRgba(c1) : formatRgba(c0!, 0),
   ]
 }
 
-function finiteNonNeg(v) {
+function finiteNonNeg(v: number) {
   return Number.isFinite(v) && v > 0 ? v : 0
 }
 
-function emptyClip() {
+function emptyClip(): ClipBox {
   return { rect: [-1, -1, 0, 0], radii: null }
 }
 
-function validCount(view, count, stride) {
+function validCount(view: ArrayBufferView | null, count: number, stride: number) {
   if (!ArrayBuffer.isView(view) || typeof count !== 'number' || !Number.isFinite(count) || count <= 0) {
     return 0
   }
@@ -86,30 +127,30 @@ function validCount(view, count, stride) {
 }
 
 // Matches `inst_clip_ok` in pkg/ui/ui_clips.h: drop indexed clips past the frame's clip table.
-function instClipOk(flags, clipCount) {
+function instClipOk(flags: number, clipCount: number) {
   return (flags & QUAD_CLIP_INDEX) === 0 || (flags >>> 16) < clipCount
 }
 
-const flagBand = flags => (flags & QUAD_OVERLAY_BAND_MASK) >>> QUAD_OVERLAY_BAND_SHIFT
-const runBand = r => (r && Number.isInteger(r.band) && r.band >= 0 && r.band <= 255) ? r.band : 0
+const flagBand = (flags: number) => (flags & QUAD_OVERLAY_BAND_MASK) >>> QUAD_OVERLAY_BAND_SHIFT
+const runBand = (r: Run) => (r && Number.isInteger(r.band) && r.band >= 0 && r.band <= 255) ? r.band : 0
 
 const TAU = Math.PI * 2
 const HALF_PI = Math.PI / 2
 
 // Matches `clip_ok` in pkg/ui/ui_clips.h: drop indexed clips past the frame's clip table.
-function strokeClipOk(clipIx, clipCount) {
+function strokeClipOk(clipIx: number, clipCount: number) {
   return clipIx === NO_CLIP || clipIx < clipCount
 }
 
-function bandCount(counts, total, b) {
+function bandCount(counts: Uint32Array | null, total: number, b: number) {
   return counts ? counts[b] : (b === 0 ? total : 0)
 }
 
-function hasRunBand(info, b) {
+function hasRunBand(info: RunsInfo, b: number) {
   return info.count > 0 && (info.present ? info.present[b] !== 0 : b === 0)
 }
 
-function buildBandOffsets(counts, maxBand, baseOffset) {
+function buildBandOffsets(counts: Uint32Array, maxBand: number, baseOffset: number) {
   const first = new Uint32Array(maxBand + 1)
   let acc = baseOffset
   for (let b = 0; b <= maxBand; b++) {
@@ -122,14 +163,14 @@ function buildBandOffsets(counts, maxBand, baseOffset) {
 // Returns -1 for unfiltered (omitted/null/finite negative integer, e.g. -1), 0..255 for an
 // exact band, or -2 for invalid values (NaN, +/-Infinity, non-integers, > 255, non-numbers)
 // that match none.
-function parseBandFilter(band) {
+function parseBandFilter(band: number | null | undefined) {
   if (band == null) return -1
   if (typeof band !== 'number' || !Number.isInteger(band)) return -2
   if (band < 0) return -1
   return band <= 255 ? band : -2
 }
 
-function reset2dPaintState(ctx) {
+function reset2dPaintState(ctx: Ctx) {
   ctx.globalAlpha = 1
   ctx.globalCompositeOperation = 'source-over'
   ctx.shadowColor = 'rgba(0,0,0,0)'
@@ -147,19 +188,19 @@ const GEOM_EPS = 0.01
 const QUAD_SQUIRCLE = 1
 const FOCUS_RING_ALLOWED_FLAGS = QUAD_SQUIRCLE | QUAD_OVERLAY | QUAD_CLIP_INDEX | QUAD_OVERLAY_BAND_MASK
 
-function isHalfZero(data, off) {
+function isHalfZero(data: DataView, off: number) {
   return (data.getUint16(off, true) & 0x7fff) === 0
 }
 
-function isHalf4Zero(data, off) {
+function isHalf4Zero(data: DataView, off: number) {
   return isHalfZero(data, off) && isHalfZero(data, off + 2) && isHalfZero(data, off + 4) && isHalfZero(data, off + 6)
 }
 
-function approxEq(a, b) {
+function approxEq(a: number, b: number) {
   return Math.abs(a - b) <= GEOM_EPS
 }
 
-function suppressionTargets(frame) {
+function suppressionTargets(frame: Frame): [FocusTarget | null, FocusTarget | null] {
   if (!frame || !frame.focus || !frame.controls) return [null, null]
   for (let i = 0; i < frame.controls.length; i++) {
     const c = frame.controls[i]
@@ -176,7 +217,7 @@ function suppressionTargets(frame) {
 // the matching overlay layer) and the focus-ring quad when focus came from a pointer
 // (`gpu_encode.blood:449-461`: same overlay bit, clear fill, 1.5 pt border, outset 3.5 pt on all
 // four sides, radii >= 3.5 pt, zero shadow, no frost).
-export function isSuppressedQuad(data, p, field, pointerFocus = null) {
+export function isSuppressedQuad(data: DataView, p: number, field: FocusTarget | null, pointerFocus: FocusTarget | null = null) {
   const kind = data.getUint32(p + QUAD.kind, true)
   if (kind !== QUAD_KIND.rect) return false
   const flags = data.getUint32(p + QUAD.flags, true)
@@ -210,7 +251,7 @@ export function isSuppressedQuad(data, p, field, pointerFocus = null) {
   return false
 }
 
-function sanitizeRadii(radii) {
+function sanitizeRadii(radii: number[] | null) {
   if (!radii) return null
   const r0 = finiteNonNeg(radii[0])
   const r1 = finiteNonNeg(radii[1])
@@ -219,7 +260,7 @@ function sanitizeRadii(radii) {
   return (r0 || r1 || r2 || r3) ? [r0, r1, r2, r3] : null
 }
 
-function readClipSlot(clips, clipCount, slot) {
+function readClipSlot(clips: Uint8Array | null, clipCount: number, slot: number): ClipBox {
   if (
     !ArrayBuffer.isView(clips) ||
     !Number.isInteger(slot) ||
@@ -246,7 +287,7 @@ function readClipSlot(clips, clipCount, slot) {
   return { rect: [x, y, cw, ch], radii }
 }
 
-function clip(ctx, [x, y, w, h], radii = null) {
+function clip(ctx: Ctx, [x, y, w, h]: Rect, radii: number[] | null = null) {
   if (x === 0 && y === 0 && w === 0 && h === 0) return 'none'
   const cw = finiteNonNeg(w)
   const ch = finiteNonNeg(h)
@@ -264,21 +305,21 @@ function clip(ctx, [x, y, w, h], radii = null) {
   return empty ? 'empty' : 'box'
 }
 
-function readQuadFlags(data, off, clipCount, field, pointerFocus) {
+function readQuadFlags(data: DataView, off: number, clipCount: number, field: FocusTarget | null, pointerFocus: FocusTarget | null) {
   const flags = data.getUint32(off + QUAD.flags, true)
   if (!instClipOk(flags, clipCount)) return -1
   if ((field || pointerFocus) && isSuppressedQuad(data, off, field, pointerFocus)) return -1
   return flags
 }
 
-function readStrokeCaps(data, off, clipCount) {
+function readStrokeCaps(data: DataView, off: number, clipCount: number) {
   if (!strokeClipOk(data.getUint32(off + STROKE.meta, true), clipCount)) return -1
   return data.getUint32(off + STROKE.meta + 8, true)
 }
 
 // Partitions a plane whose per-instance u32 flags carry QUAD_OVERLAY and QUAD_OVERLAY_BAND_MASK
 // (abi_check.js pins STROKE_OVERLAY and STROKE_BAND_* to match). readFlags returns -1 to skip.
-function scanBanded(view, count, stride, readFlags) {
+function scanBanded(view: Uint8Array, count: number, stride: number, readFlags: ReadFlags): BandScan {
   if (!count) {
     return { baseCount: 0, overlayCount: 0, direct: true, baseMaxBand: 0, ovMaxBand: 0, baseCounts: null, ovCounts: null }
   }
@@ -288,7 +329,7 @@ function scanBanded(view, count, stride, readFlags) {
   let seenOverlay = false
   let direct = true
   let baseMaxBand = 0, ovMaxBand = 0
-  let baseCounts = null, ovCounts = null
+  let baseCounts: Uint32Array | null = null, ovCounts: Uint32Array | null = null
   for (let i = 0; i < count; i++) {
     const flags = readFlags(data, i * stride)
     if (flags < 0) {
@@ -321,28 +362,28 @@ function scanBanded(view, count, stride, readFlags) {
   return { baseCount, overlayCount, direct, baseMaxBand, ovMaxBand, baseCounts, ovCounts }
 }
 
-function scanQuads(quads, count, clipCount, field = null, pointerFocus = null) {
+function scanQuads(quads: Uint8Array, count: number, clipCount: number, field: FocusTarget | null = null, pointerFocus: FocusTarget | null = null) {
   return scanBanded(quads, count, STRIDE.quad, (data, off) => readQuadFlags(data, off, clipCount, field, pointerFocus))
 }
 
-function scanStrokes(strokes, count, clipCount) {
+function scanStrokes(strokes: Uint8Array, count: number, clipCount: number) {
   return scanBanded(strokes, count, STRIDE.stroke, (data, off) => readStrokeCaps(data, off, clipCount))
 }
 
-function hasRunBox(r) {
+function hasRunBox(r: Run) {
   return Number.isFinite(r.x) && Number.isFinite(r.y) &&
     Number.isFinite(r.w) && Number.isFinite(r.h) && r.w > 0 && r.h > 0
 }
 
 // Knuth TwoSum rounding residual for s = fl(a + b).
-function sumError(a, b, s) {
+function sumError(a: number, b: number, s: number) {
   const v = s - a
   return (a - (s - v)) + (b - v)
 }
 
 // Returns true when a + aw > b + bw in exact arithmetic, or conservatively on f64 overflow,
 // so cancellation or rounding never hides a parent clip that extends past the run box.
-function endExceeds(a, aw, b, bw) {
+function endExceeds(a: number, aw: number, b: number, bw: number) {
   const ae = a + aw
   const be = b + bw
   if (!Number.isFinite(ae) || !Number.isFinite(be)) return true
@@ -352,8 +393,8 @@ function endExceeds(a, aw, b, bw) {
   return !Number.isFinite(aErr) || !Number.isFinite(bErr) || aErr > bErr
 }
 
-function scanRuns(runs, wantOverlay) {
-  const info = { count: 0, minBand: 256, maxBand: 0, ordered: true, present: null }
+function scanRuns(runs: Run[], wantOverlay: boolean) {
+  const info: RunsInfo = { count: 0, minBand: 256, maxBand: 0, ordered: true, present: null }
   if (!runs || !runs.length) return info
   for (const r of runs) {
     if (!!r.overlay !== wantOverlay || !hasRunBox(r)) continue
@@ -371,16 +412,16 @@ function scanRuns(runs, wantOverlay) {
   return info
 }
 
-function needsInterleave(shapeCount, maxShapeBand, runsInfo) {
+function needsInterleave(shapeCount: number, maxShapeBand: number, runsInfo: RunsInfo | null) {
   return !!(runsInfo && shapeCount > 0 && runsInfo.count > 0 && maxShapeBand > runsInfo.minBand)
 }
 
-function crossesLayer(baseRuns, shapeCount) {
+function crossesLayer(baseRuns: RunsInfo | null, shapeCount: number) {
   return !!(baseRuns && shapeCount > 0 && baseRuns.count > 0)
 }
 
-function bucketRunsByBand(runs, wantOverlay, info) {
-  const buckets = new Array(Math.max(info.maxBand, 0) + 1)
+function bucketRunsByBand(runs: Run[], wantOverlay: boolean, info: RunsInfo) {
+  const buckets: (Run[] | undefined)[] = new Array(Math.max(info.maxBand, 0) + 1)
   if (!runs || !runs.length || !info.count) return buckets
   for (const r of runs) {
     if (!!r.overlay !== wantOverlay || !hasRunBox(r)) continue
@@ -391,12 +432,12 @@ function bucketRunsByBand(runs, wantOverlay, info) {
   return buckets
 }
 
-export function partitionQuads(quads, count) {
+export function partitionQuads(quads: Uint8Array, count: number) {
   const { baseCount, overlayCount, direct } = scanQuads(quads, count, 0x10000)
   return { baseCount, overlayCount, ordered: direct }
 }
 
-export function hasOverlayQuads(frame) {
+export function hasOverlayQuads(frame: Frame) {
   const count = validCount(frame.quads, frame.count, STRIDE.quad)
   if (!count) return false
   const fbClipCount = validCount(frame.clips, frame.clipCount, STRIDE.clip)
@@ -415,11 +456,11 @@ export function hasOverlayQuads(frame) {
 
 // Rounded rectangles, rounded clips, and linear gradients for browsers without WebGPU, sharing
 // the quad-rendering body with the pre-bucketed interleaved Canvas 2D pass.
-function createQuadPainter(ctx, frame, data, fbClipCount, field, pointerFocus, scale) {
-  const half = p => decodeHalf(data.getUint16(p, true))
+function createQuadPainter(ctx: Ctx, frame: Frame, data: DataView, fbClipCount: number, field: FocusTarget | null, pointerFocus: FocusTarget | null, scale: number) {
+  const half = (p: number) => decodeHalf(data.getUint16(p, true))
   // Canvas expects straight sRGB; the GPU records contain premultiplied linear color.
-  const color = p => decodePremulColor(data, p)
-  return function drawOne(p, flags) {
+  const color = (p: number) => decodePremulColor(data, p)
+  return function drawOne(p: number, flags: number) {
     if ((field || pointerFocus) && isSuppressedQuad(data, p, field, pointerFocus)) return
     const x = data.getFloat32(p + QUAD.rect, true)
     const y = data.getFloat32(p + QUAD.rect + 4, true)
@@ -450,7 +491,7 @@ function createQuadPainter(ctx, frame, data, fbClipCount, field, pointerFocus, s
       }
       let hasShadow = false
       let blur = 0, dy = 0, sa = 0
-      let strokeStyle = null
+      let strokeStyle: string | null = null
       if (kind === QUAD_KIND.gradient) {
         const vertical = half(p + QUAD.shadow) > 0.5
         const g = vertical
@@ -518,7 +559,7 @@ function createQuadPainter(ctx, frame, data, fbClipCount, field, pointerFocus, s
 // `null`/`undefined` or any finite negative integer draws all bands in stable ascending 8-bit band
 // order per layer pass; integer `0..255` filters to that exact band; all other values (including
 // `NaN`, `±Infinity`, non-integers, and values `> 255`) match none (still honoring `clear`).
-export function drawQuads2d(ctx, frame, width, height, scale, layer = 'all', clear = true, band = -1) {
+export function drawQuads2d(ctx: Ctx, frame: Frame, width: number, height: number, scale: number, layer: Layer = 'all', clear = true, band = -1) {
   ctx.setTransform(scale, 0, 0, scale, 0, 0)
   if (clear) ctx.clearRect(0, 0, width, height)
   const wantBand = parseBandFilter(band)
@@ -567,7 +608,7 @@ export function drawQuads2d(ctx, frame, width, height, scale, layer = 'all', cle
 }
 
 // Canvas 2D quadratic Bezier arc-length helpers matching stroke_fs on the GPU.
-function bezierSpeedInt(x, d2, eps) {
+function bezierSpeedInt(x: number, d2: number, eps: number) {
   const r = Math.sqrt(x * x + d2)
   let lt = 0
   if (d2 > eps) {
@@ -576,7 +617,7 @@ function bezierSpeedInt(x, d2, eps) {
   return 0.5 * (x * r + lt)
 }
 
-function bezierArcLen(ax, ay, bx, by, t) {
+function bezierArcLen(ax: number, ay: number, bx: number, by: number, t: number) {
   const c2 = ax * ax + ay * ay
   const a2 = bx * bx + by * by
   if (a2 <= 1e-4 * c2) return t * Math.hypot(ax + 0.5 * t * bx, ay + 0.5 * t * by)
@@ -588,7 +629,7 @@ function bezierArcLen(ax, ay, bx, by, t) {
   return Math.max((bezierSpeedInt(u1, d2, eps) - bezierSpeedInt(u0, d2, eps)) / sa, 0)
 }
 
-function bezierTForS(ax, ay, bx, by, total, sNorm) {
+function bezierTForS(ax: number, ay: number, bx: number, by: number, total: number, sNorm: number) {
   if (sNorm <= 0 || sNorm >= 1 || total <= 1e-6) return sNorm
   const goal = sNorm * total
   let lo = 0
@@ -607,8 +648,8 @@ function bezierTForS(ax, ay, bx, by, total, sNorm) {
   return t
 }
 
-function subdivideQuadBezier(x0, y0, cx, cy, x1, y1, t0, t1) {
-  const lerp = (a, b, t) => a + (b - a) * t
+function subdivideQuadBezier(x0: number, y0: number, cx: number, cy: number, x1: number, y1: number, t0: number, t1: number) {
+  const lerp = (a: number, b: number, t: number) => a + (b - a) * t
   const ax = lerp(x0, cx, t0), ay = lerp(y0, cy, t0)
   const bx = lerp(cx, x1, t0), by = lerp(cy, y1, t0)
   const px = lerp(ax, bx, t0), py = lerp(ay, by, t0)
@@ -618,7 +659,7 @@ function subdivideQuadBezier(x0, y0, cx, cy, x1, y1, t0, t1) {
   return [px, py, c1x, c1y, lerp(c1x, r2x, t), lerp(c1y, r2y, t)]
 }
 
-function trimBezier2d(x0, y0, cx, cy, x1, y1, lo, hi) {
+function trimBezier2d(x0: number, y0: number, cx: number, cy: number, x1: number, y1: number, lo: number, hi: number) {
   if (lo === 0 && hi === 1) return [x0, y0, cx, cy, x1, y1]
   const ax = cx - x0, ay = cy - y0
   const bx = x0 - 2 * cx + x1, by = y0 - 2 * cy + y1
@@ -633,24 +674,24 @@ function trimBezier2d(x0, y0, cx, cy, x1, y1, lo, hi) {
   return subdivideQuadBezier(x0, y0, cx, cy, x1, y1, t0, t1)
 }
 
-function bezierEndTangent(tx, ty, dx, dy) {
+function bezierEndTangent(tx: number, ty: number, dx: number, dy: number) {
   const t2 = tx * tx + ty * ty
   return t2 < 1e-8 && dx * dx + dy * dy > t2 ? [dx, dy] : [tx, ty]
 }
 
-function fillDisc(ctx, x, y, r) {
+function fillDisc(ctx: Ctx, x: number, y: number, r: number) {
   ctx.beginPath()
   ctx.arc(x, y, r, 0, TAU)
   ctx.fill()
 }
 
-function fillRoundCap(ctx, x, y, r, outAngle) {
+function fillRoundCap(ctx: Ctx, x: number, y: number, r: number, outAngle: number) {
   ctx.beginPath()
   ctx.arc(x, y, r, outAngle - HALF_PI, outAngle + HALF_PI)
   ctx.fill()
 }
 
-function fillSector(ctx, x, y, r, a0, a1, ccw) {
+function fillSector(ctx: Ctx, x: number, y: number, r: number, a0: number, a1: number, ccw: boolean) {
   ctx.beginPath()
   ctx.moveTo(x, y)
   ctx.arc(x, y, r, a0, a1, ccw)
@@ -674,8 +715,8 @@ function fillSector(ctx, x, y, r, a0, a1, ccw) {
 // - CAP_ROUND | CAP_DASH strokes the dashed body with butt caps and fills outward endpoint
 //   semicircles separately, which can leave a sub-pixel AA seam on translucent ink or overlap on
 //   degenerate, tight-curvature (e.g. hw > r), or self-overlapping curves.
-function createStrokePainter(ctx, frame, data, fbClipCount) {
-  return function drawOne(p) {
+function createStrokePainter(ctx: Ctx, frame: Frame, data: DataView, fbClipCount: number) {
+  return function drawOne(p: number) {
     const clipIx = data.getUint32(p + STROKE.meta, true)
     if (!strokeClipOk(clipIx, fbClipCount)) return
     const kind = data.getUint32(p + STROKE.meta + 12, true)
@@ -713,15 +754,15 @@ function createStrokePainter(ctx, frame, data, fbClipCount) {
     // uses raw end_w.w).
     const useLen = Number.isFinite(lenPt) ? lenPt : 0
     const activeDash = dashed && useLen !== 0 && duty < 1
-    const dashOn = s => {
+    const dashOn = (s: number) => {
       const raw = s * useLen / period
       return Number.isFinite(raw) && raw - Math.floor(raw) <= duty
     }
 
     // Resolve geometry and drop empty strokes before ctx.save().
-    let disc = null
-    let sector = null
-    let bez = null
+    let disc: [number, number] | null = null
+    let sector: [number, number, boolean] | null = null
+    let bez: number[] | null = null
     let arcStart = 0, arcEnd = 0, fullCircle = false
     if (isArc) {
       arcStart = cx + sweep * lo
@@ -797,8 +838,8 @@ function createStrokePainter(ctx, frame, data, fbClipCount) {
           ctx.moveTo(x0 + (x1 - x0) * lo, y0 + (y1 - y0) * lo)
           ctx.lineTo(x0 + (x1 - x0) * hi, y0 + (y1 - y0) * hi)
         } else if (kind === STROKE_KIND.bezier) {
-          ctx.moveTo(bez[0], bez[1])
-          ctx.quadraticCurveTo(bez[2], bez[3], bez[4], bez[5])
+          ctx.moveTo(bez![0], bez![1])
+          ctx.quadraticCurveTo(bez![2], bez![3], bez![4], bez![5])
         } else {
           ctx.arc(x0, y0, x1, arcStart, arcEnd, sweep < 0)
         }
@@ -811,7 +852,7 @@ function createStrokePainter(ctx, frame, data, fbClipCount) {
           if (cap0) fillRoundCap(ctx, x0 + dx * lo, y0 + dy * lo, hw, Math.atan2(-dy, -dx))
           if (cap1) fillRoundCap(ctx, x0 + dx * hi, y0 + dy * hi, hw, Math.atan2(dy, dx))
         } else if (kind === STROKE_KIND.bezier) {
-          const [sx0, sy0, scx, scy, sx1, sy1] = bez
+          const [sx0, sy0, scx, scy, sx1, sy1] = bez!
           const dx = sx1 - sx0, dy = sy1 - sy0
           if (cap0) {
             const [tx, ty] = bezierEndTangent(scx - sx0, scy - sy0, dx, dy)
@@ -833,7 +874,7 @@ function createStrokePainter(ctx, frame, data, fbClipCount) {
   }
 }
 
-function buildLayerOffsets(part) {
+function buildLayerOffsets(part: BandScan) {
   const baseFirst = part.baseCounts && part.baseMaxBand > 0
     ? buildBandOffsets(part.baseCounts, part.baseMaxBand, 0)
     : null
@@ -843,7 +884,7 @@ function buildLayerOffsets(part) {
   return { baseFirst, ovFirst }
 }
 
-function scatterByBand(data, count, stride, readFlags, part, baseFirst, ovFirst, emit) {
+function scatterByBand(data: DataView, count: number, stride: number, readFlags: ReadFlags, part: BandScan, baseFirst: Uint32Array | null, ovFirst: Uint32Array | null, emit: Emit) {
   const baseCur = baseFirst ? baseFirst.slice() : null
   const ovCur = ovFirst ? ovFirst.slice() : null
   let baseSlot = 0
@@ -860,11 +901,11 @@ function scatterByBand(data, count, stride, readFlags, part, baseFirst, ovFirst,
   }
 }
 
-function scatterQuadsByBand(data, count, clipCount, field, pointerFocus, part, baseFirst, ovFirst, emit) {
+function scatterQuadsByBand(data: DataView, count: number, clipCount: number, field: FocusTarget | null, pointerFocus: FocusTarget | null, part: BandScan, baseFirst: Uint32Array | null, ovFirst: Uint32Array | null, emit: Emit) {
   scatterByBand(data, count, STRIDE.quad, (d, off) => readQuadFlags(d, off, clipCount, field, pointerFocus), part, baseFirst, ovFirst, emit)
 }
 
-function buildQuadBuckets(data, count, clipCount, field, pointerFocus, part) {
+function buildQuadBuckets(data: DataView, count: number, clipCount: number, field: FocusTarget | null, pointerFocus: FocusTarget | null, part: BandScan) {
   const { baseFirst, ovFirst } = buildLayerOffsets(part)
   const order = new Uint32Array(part.baseCount + part.overlayCount)
   scatterQuadsByBand(data, count, clipCount, field, pointerFocus, part, baseFirst, ovFirst, (slot, off) => {
@@ -873,11 +914,11 @@ function buildQuadBuckets(data, count, clipCount, field, pointerFocus, part) {
   return { order, baseFirst, ovFirst }
 }
 
-function scatterStrokesByBand(data, count, clipCount, part, baseFirst, ovFirst, emit) {
+function scatterStrokesByBand(data: DataView, count: number, clipCount: number, part: BandScan, baseFirst: Uint32Array | null, ovFirst: Uint32Array | null, emit: Emit) {
   scatterByBand(data, count, STRIDE.stroke, (d, off) => readStrokeCaps(d, off, clipCount), part, baseFirst, ovFirst, emit)
 }
 
-function buildStrokeBuckets(data, count, clipCount, part) {
+function buildStrokeBuckets(data: DataView, count: number, clipCount: number, part: BandScan) {
   const { baseFirst, ovFirst } = buildLayerOffsets(part)
   const order = new Uint32Array(part.baseCount + part.overlayCount)
   scatterStrokesByBand(data, count, clipCount, part, baseFirst, ovFirst, (slot, off) => {
@@ -888,11 +929,11 @@ function buildStrokeBuckets(data, count, clipCount, part) {
 
 // floor zero: only the hud is drawn here, canvas 2d is enough for it, and a browser that
 // loses its graphics card (sleep, laptops with two cards) would stop the whole game
-const USE_GPU = false
+const USE_GPU: boolean = false
 
-export async function renderer(back, fail, overlay = null) {
+export async function renderer(back: HTMLCanvasElement, fail: (err: unknown) => void, overlay: HTMLCanvasElement | null = null): Promise<Renderer> {
   if (USE_GPU && navigator.gpu) {
-    let device = null
+    let device: GPUDevice | null = null
     let destroyed = false
     try {
       const adapter = await navigator.gpu.requestAdapter()
@@ -900,18 +941,18 @@ export async function renderer(back, fail, overlay = null) {
       device = await adapter.requestDevice()
       if (!device) throw Error('No WebGPU device')
       const format = navigator.gpu.getPreferredCanvasFormat()
-      const wgsl = await (await load(new URL('ui.wgsl', import.meta.url))).text()
+      const wgsl = await (await load(new URL('../ui.wgsl', import.meta.url))).text()
       const passApi = await shapePass(device, wgsl, format)
       const gpu = back.getContext('webgpu')
       if (!gpu) throw Error('No WebGPU context')
       gpu.configure({ device, format, alphaMode: 'premultiplied' })
-      let overlayGpu = null
+      let overlayGpu: GPUCanvasContext | null = null
       if (overlay) {
         overlayGpu = overlay.getContext('webgpu')
         if (!overlayGpu) throw Error('No WebGPU overlay context')
         overlayGpu.configure({ device, format, alphaMode: 'premultiplied' })
       }
-      const acquireTarget = (ctx, canvas) => {
+      const acquireTarget = (ctx: GPUCanvasContext, canvas: HTMLCanvasElement): GpuTarget | null => {
         const cw = canvas.width, ch = canvas.height
         if (!(Number.isFinite(cw) && cw >= 1 && Number.isFinite(ch) && ch >= 1)) return null
         const tex = ctx.getCurrentTexture()
@@ -923,7 +964,7 @@ export async function renderer(back, fail, overlay = null) {
         if (!destroyed) fail(Error('The browser lost the graphics card.'))
       })
       let overlayDirty = false
-      const draw = (frame, w, h, scale, targets = null) => {
+      const draw: Draw = (frame, w, h, scale, targets = null) => {
         if (destroyed) return false
         const baseInk = targets?.baseInk ?? null
         const overlayInk = targets?.overlayInk ?? null
@@ -935,7 +976,7 @@ export async function renderer(back, fail, overlay = null) {
         const ovShapes = part.overlayCount + strokePart.overlayCount
         const baseBandMax = Math.max(part.baseMaxBand, strokePart.baseMaxBand)
         const ovBandMax = Math.max(part.ovMaxBand, strokePart.ovMaxBand)
-        const makeLayer = wantOverlay => ({
+        const makeLayer = (wantOverlay: boolean): GpuLayer => ({
           qBase: wantOverlay ? part.baseCount : 0,
           qFirst: wantOverlay ? ovFirst : baseFirst,
           qCounts: wantOverlay ? part.ovCounts : part.baseCounts,
@@ -954,11 +995,11 @@ export async function renderer(back, fail, overlay = null) {
         // canvas (drawImage) before that band's text runs, then the WebGPU canvas is cleared so it
         // does not double-show behind #labels. This leaves surface.children and the 2-context limit
         // unchanged; WebGPU<->2D compositing occurs in sRGB matching the 2D text canvas.
-        const compositeBands = (canvas, view, inkCtx, layer, runsInfo, runBuckets) => {
+        const compositeBands = (canvas: HTMLCanvasElement, view: GpuTarget | null, inkCtx: Ctx, layer: GpuLayer, runsInfo: RunsInfo, runBuckets: (Run[] | undefined)[]) => {
           const top = Math.max(layer.qMax, layer.sMax, runsInfo.maxBand)
           let pendingLo = -1
           let pendingHi = -1
-          const submitRange = (lo, hi) => {
+          const submitRange = (lo: number, hi: number) => {
             passApi.submitLayers(view, [{ ...layer, loBand: lo, hiBand: hi }])
             if ((canvas.width ?? 1) > 0 && (canvas.height ?? 1) > 0) {
               inkCtx.save()
@@ -977,7 +1018,7 @@ export async function renderer(back, fail, overlay = null) {
             pendingLo = -1
             pendingHi = -1
           }
-          const include = b => {
+          const include = (b: number) => {
             if (pendingLo < 0) pendingLo = b
             pendingHi = b
           }
@@ -995,7 +1036,7 @@ export async function renderer(back, fail, overlay = null) {
           }
           flush()
         }
-        const compositeLayer = (canvas, view, inkCtx, layer, runsInfo, runBuckets) => {
+        const compositeLayer = (canvas: HTMLCanvasElement, view: GpuTarget | null, inkCtx: Ctx, layer: GpuLayer, runsInfo: RunsInfo, runBuckets: (Run[] | undefined)[]) => {
           inkCtx.setTransform(scale, 0, 0, scale, 0, 0)
           inkCtx.clearRect(0, 0, w, h)
           compositeBands(canvas, view, inkCtx, layer, runsInfo, runBuckets)
@@ -1011,13 +1052,13 @@ export async function renderer(back, fail, overlay = null) {
           if (!doBase && !doOv) {
             const baseView = acquireTarget(gpu, back)
             const hasOv = ovShapes > 0
-            const ovView = (hasOv || overlayDirty) ? acquireTarget(overlayGpu, overlay) : null
+            const ovView = (hasOv || overlayDirty) ? acquireTarget(overlayGpu, overlay!) : null
             if (baseView || ovView) {
               try {
-                const command = device.createCommandEncoder()
+                const command = device!.createCommandEncoder()
                 if (baseView) passApi.encodeLayers(command, baseView, [baseLayer])
                 if (ovView) passApi.encodeLayers(command, ovView, [ovLayer])
-                device.queue.submit([command.finish()])
+                device!.queue.submit([command.finish()])
               } finally {
                 passApi.flushRetired()
               }
@@ -1028,21 +1069,21 @@ export async function renderer(back, fail, overlay = null) {
           } else {
             const baseView = acquireTarget(gpu, back)
             if (doBase) {
-              const baseRunBuckets = bucketRunsByBand(frame.runs, false, baseRuns)
-              compositeLayer(back, baseView, baseInk, baseLayer, baseRuns, baseRunBuckets)
+              const baseRunBuckets = bucketRunsByBand(frame.runs, false, baseRuns!)
+              compositeLayer(back, baseView, baseInk!, baseLayer, baseRuns!, baseRunBuckets)
             } else {
               passApi.submitLayers(baseView, [baseLayer])
               if (baseInk) labels(baseInk, frame.runs, w, h, scale, 'base', true)
             }
             if (doOv) {
-              const ovView = acquireTarget(overlayGpu, overlay)
-              const ovRunBuckets = bucketRunsByBand(frame.runs, true, ovRuns)
-              compositeLayer(overlay, ovView, overlayInk, ovLayer, ovRuns, ovRunBuckets)
+              const ovView = acquireTarget(overlayGpu, overlay!)
+              const ovRunBuckets = bucketRunsByBand(frame.runs, true, ovRuns!)
+              compositeLayer(overlay!, ovView, overlayInk!, ovLayer, ovRuns!, ovRunBuckets)
               overlayDirty = false
             } else {
               const hasOv = ovShapes > 0
               if (hasOv || overlayDirty) {
-                const ovView = acquireTarget(overlayGpu, overlay)
+                const ovView = acquireTarget(overlayGpu, overlay!)
                 if (ovView) passApi.submitLayers(ovView, [ovLayer])
                 overlayDirty = hasOv && !!ovView
               }
@@ -1056,12 +1097,12 @@ export async function renderer(back, fail, overlay = null) {
         const ovInterleave = needsInterleave(ovShapes, ovBandMax, ovRuns)
         const crossLayer = crossesLayer(baseRuns, ovShapes)
         if (showShapes && showLabels && baseInk && (baseInterleave || ovInterleave || crossLayer)) {
-          const baseRunBuckets = bucketRunsByBand(frame.runs, false, baseRuns)
-          const ovRunBuckets = bucketRunsByBand(frame.runs, true, ovRuns)
+          const baseRunBuckets = bucketRunsByBand(frame.runs, false, baseRuns!)
+          const ovRunBuckets = bucketRunsByBand(frame.runs, true, ovRuns!)
           baseInk.setTransform(scale, 0, 0, scale, 0, 0)
           baseInk.clearRect(0, 0, w, h)
-          compositeBands(back, baseView, baseInk, baseLayer, baseRuns, baseRunBuckets)
-          compositeBands(back, baseView, baseInk, ovLayer, ovRuns, ovRunBuckets)
+          compositeBands(back, baseView, baseInk, baseLayer, baseRuns!, baseRunBuckets)
+          compositeBands(back, baseView, baseInk, ovLayer, ovRuns!, ovRunBuckets)
           passApi.submitLayers(baseView, [])
         } else {
           passApi.submitLayers(baseView, [baseLayer, ovLayer])
@@ -1082,21 +1123,21 @@ export async function renderer(back, fail, overlay = null) {
     } catch (err) {
       destroyed = true
       try { device?.destroy?.() } catch {}
-      console.warn('Using Canvas 2D:', err.message)
+      console.warn('Using Canvas 2D:', (err as Error).message)
     }
   }
-  const canvas = back.cloneNode()
+  const canvas = back.cloneNode() as HTMLCanvasElement
   back.replaceWith(canvas)
-  const ctx = canvas.getContext('2d')
-  let ovCtx = null
+  const ctx = canvas.getContext('2d')!
+  let ovCtx: Ctx | null = null
   if (overlay) {
-    const ovCanvas = overlay.cloneNode()
+    const ovCanvas = overlay.cloneNode() as HTMLCanvasElement
     overlay.replaceWith(ovCanvas)
     ovCtx = ovCanvas.getContext('2d')
   }
   let overlayDirty = false
   let baseDirty = false
-  const draw = (frame, w, h, scale, targets = null) => {
+  const draw: Draw = (frame, w, h, scale, targets = null) => {
     const baseInk = targets?.baseInk ?? null
     const overlayInk = targets?.overlayInk ?? null
     const showShapes = targets?.showShapes !== false
@@ -1113,7 +1154,7 @@ export async function renderer(back, fail, overlay = null) {
     const ovShapeCount = part.overlayCount + strokePart.overlayCount
     const baseBandMax = Math.max(part.baseMaxBand, strokePart.baseMaxBand)
     const ovBandMax = Math.max(part.ovMaxBand, strokePart.ovMaxBand)
-    let quadBuckets = null
+    let quadBuckets: Buckets | null = null
     const ensureQuadBuckets = () => {
       if (!quadBuckets && data) {
         quadBuckets = part.direct
@@ -1122,7 +1163,7 @@ export async function renderer(back, fail, overlay = null) {
       }
       return quadBuckets
     }
-    let strokeBuckets = null
+    let strokeBuckets: Buckets | null = null
     const ensureStrokeBuckets = () => {
       if (!strokeBuckets && strokeData) {
         strokeBuckets = strokePart.direct
@@ -1131,32 +1172,32 @@ export async function renderer(back, fail, overlay = null) {
       }
       return strokeBuckets
     }
-    const composite2dLayer = (target, wantOverlay, runsInfo = null, runBuckets = null) => {
+    const composite2dLayer = (target: Ctx, wantOverlay: boolean, runsInfo: RunsInfo | null = null, runBuckets: (Run[] | undefined)[] | null = null) => {
       const qTotal = wantOverlay ? part.overlayCount : part.baseCount
       const sTotal = wantOverlay ? strokePart.overlayCount : strokePart.baseCount
       const hasRuns = !!(runsInfo && runsInfo.count > 0)
       if (!qTotal && !sTotal && !hasRuns) return
       const qBase = wantOverlay ? part.baseCount : 0
       const sBase = wantOverlay ? strokePart.baseCount : 0
-      const drawQuad = qTotal ? createQuadPainter(target, frame, data, fbClipCount, field, pointerFocus, scale) : null
-      const drawStroke = sTotal ? createStrokePainter(target, frame, strokeData, fbClipCount) : null
-      const emitQuads = (qOrder, start, n) => {
+      const drawQuad = qTotal ? createQuadPainter(target, frame, data!, fbClipCount, field, pointerFocus, scale) : null
+      const drawStroke = sTotal ? createStrokePainter(target, frame, strokeData!, fbClipCount) : null
+      const emitQuads = (qOrder: Uint32Array | null, start: number, n: number) => {
         for (let k = 0; k < n; k++) {
           const p = qOrder ? qOrder[start + k] : (start + k) * STRIDE.quad
-          drawQuad(p, data.getUint32(p + QUAD.flags, true))
+          drawQuad!(p, data!.getUint32(p + QUAD.flags, true))
         }
       }
-      const emitStrokes = (sOrder, start, n) => {
+      const emitStrokes = (sOrder: Uint32Array | null, start: number, n: number) => {
         for (let k = 0; k < n; k++) {
-          drawStroke(sOrder ? sOrder[start + k] : (start + k) * STRIDE.stroke)
+          drawStroke!(sOrder ? sOrder[start + k] : (start + k) * STRIDE.stroke)
         }
       }
       if (!sTotal && !hasRuns) {
-        emitQuads(part.direct ? null : ensureQuadBuckets().order, qBase, qTotal)
+        emitQuads(part.direct ? null : ensureQuadBuckets()!.order, qBase, qTotal)
         return
       }
       if (!qTotal && !hasRuns) {
-        emitStrokes(strokePart.direct ? null : ensureStrokeBuckets().order, sBase, sTotal)
+        emitStrokes(strokePart.direct ? null : ensureStrokeBuckets()!.order, sBase, sTotal)
         return
       }
       const qb = qTotal ? ensureQuadBuckets() : null
@@ -1169,16 +1210,16 @@ export async function renderer(back, fail, overlay = null) {
       const sOrder = sb?.order ?? null
       const qMax = qTotal ? (wantOverlay ? part.ovMaxBand : part.baseMaxBand) : 0
       const sMax = sTotal ? (wantOverlay ? strokePart.ovMaxBand : strokePart.baseMaxBand) : 0
-      const top = Math.max(qMax, sMax, hasRuns ? runsInfo.maxBand : 0)
+      const top = Math.max(qMax, sMax, hasRuns ? runsInfo!.maxBand : 0)
       for (let b = 0; b <= top; b++) {
         const qn = bandCount(qCounts, qTotal, b)
         if (qn > 0) emitQuads(qOrder, qFirst ? qFirst[b] : qBase, qn)
         const sn = bandCount(sCounts, sTotal, b)
         if (sn > 0) emitStrokes(sOrder, sFirst ? sFirst[b] : sBase, sn)
-        if (hasRuns && hasRunBand(runsInfo, b)) paintRunBand(target, runBuckets?.[b], scale)
+        if (hasRuns && hasRunBand(runsInfo!, b)) paintRunBand(target, runBuckets?.[b], scale)
       }
     }
-    const drawShapes2dLayer = (target, layer, clear) => {
+    const drawShapes2dLayer = (target: Ctx, layer: Layer, clear: boolean) => {
       target.setTransform(scale, 0, 0, scale, 0, 0)
       if (clear) target.clearRect(0, 0, w, h)
       if (layer !== 'overlay' && baseShapeCount > 0) composite2dLayer(target, false)
@@ -1195,10 +1236,10 @@ export async function renderer(back, fail, overlay = null) {
           ctx.clearRect(0, 0, w, h)
           baseDirty = false
         }
-        baseInk.setTransform(scale, 0, 0, scale, 0, 0)
-        baseInk.clearRect(0, 0, w, h)
-        const baseRunBuckets = bucketRunsByBand(frame.runs, false, baseRuns)
-        composite2dLayer(baseInk, false, baseRuns, baseRunBuckets)
+        baseInk!.setTransform(scale, 0, 0, scale, 0, 0)
+        baseInk!.clearRect(0, 0, w, h)
+        const baseRunBuckets = bucketRunsByBand(frame.runs, false, baseRuns!)
+        composite2dLayer(baseInk!, false, baseRuns, baseRunBuckets)
       } else {
         drawShapes2dLayer(ctx, 'base', true)
         baseDirty = baseShapeCount > 0
@@ -1210,10 +1251,10 @@ export async function renderer(back, fail, overlay = null) {
           ovCtx.clearRect(0, 0, w, h)
           overlayDirty = false
         }
-        overlayInk.setTransform(scale, 0, 0, scale, 0, 0)
-        overlayInk.clearRect(0, 0, w, h)
-        const ovRunBuckets = bucketRunsByBand(frame.runs, true, ovRuns)
-        composite2dLayer(overlayInk, true, ovRuns, ovRunBuckets)
+        overlayInk!.setTransform(scale, 0, 0, scale, 0, 0)
+        overlayInk!.clearRect(0, 0, w, h)
+        const ovRunBuckets = bucketRunsByBand(frame.runs, true, ovRuns!)
+        composite2dLayer(overlayInk!, true, ovRuns, ovRunBuckets)
       } else {
         const hasOv = ovShapeCount > 0
         if (hasOv || overlayDirty) {
@@ -1242,8 +1283,8 @@ export async function renderer(back, fail, overlay = null) {
       }
       baseInk.setTransform(scale, 0, 0, scale, 0, 0)
       baseInk.clearRect(0, 0, w, h)
-      const baseRunBuckets = bucketRunsByBand(frame.runs, false, baseRuns)
-      const ovRunBuckets = bucketRunsByBand(frame.runs, true, ovRuns)
+      const baseRunBuckets = bucketRunsByBand(frame.runs, false, baseRuns!)
+      const ovRunBuckets = bucketRunsByBand(frame.runs, true, ovRuns!)
       composite2dLayer(baseInk, false, baseRuns, baseRunBuckets)
       composite2dLayer(baseInk, true, ovRuns, ovRunBuckets)
     } else {
@@ -1256,7 +1297,7 @@ export async function renderer(back, fail, overlay = null) {
   return ['Canvas 2D', draw, () => {}]
 }
 
-function paintRun(ink, r, scale) {
+function paintRun(ink: Ctx, r: Run, scale: number) {
   if (!hasRunBox(r)) return
   const { text, face, size, scaleY = 1, align, ink: fill, x, y, w, h, bounds, radii } = r
   ink.save()
@@ -1275,8 +1316,8 @@ function paintRun(ink, r, scale) {
       ink.rect(x, y, w, h)
       ink.clip()
     }
-    ink.font = (FACES[face] ?? FACES[0]).replace('{s}', String(size))
-    ink.textAlign = ['left', 'center', 'right'][align] ?? 'left'
+    ink.font = (FACES[face] ?? FACES[0]!).replace('{s}', String(size))
+    ink.textAlign = (['left', 'center', 'right'] as const)[align] ?? 'left'
     ink.fillStyle = fill
     const tx = x + (align & 3) * w / 2
     const cy = Math.round((y + h / 2) * scale) / scale
@@ -1292,7 +1333,7 @@ function paintRun(ink, r, scale) {
   }
 }
 
-function paintRunBand(ink, list, scale) {
+function paintRunBand(ink: Ctx, list: Run[] | undefined, scale: number) {
   if (!list || !list.length) return
   ink.setTransform(scale, 0, 0, scale, 0, 0)
   ink.textBaseline = 'middle'
@@ -1304,14 +1345,14 @@ function paintRunBand(ink, list, scale) {
 // stable ascending 8-bit band order per layer pass; integer `0..255` filters to that exact band;
 // all other values (including `NaN`, `±Infinity`, non-integers, and values `> 255`) match none
 // (still honoring `clear`).
-export function labels(ink, runs, width, height, scale, layer = 'all', clear = true, band = -1) {
+export function labels(ink: Ctx, runs: Run[], width: number, height: number, scale: number, layer: Layer = 'all', clear = true, band = -1) {
   ink.setTransform(scale, 0, 0, scale, 0, 0)
   if (clear) ink.clearRect(0, 0, width, height)
   const wantBand = parseBandFilter(band)
   if (wantBand === -2 || !runs || !runs.length) return
   ink.textBaseline = 'middle'
   const passes = layer === 'base' ? [false] : layer === 'overlay' ? [true] : [false, true]
-  const paint = r => paintRun(ink, r, scale)
+  const paint = (r: Run) => paintRun(ink, r, scale)
   for (const wantOverlay of passes) {
     if (wantBand >= 0) {
       for (const r of runs) {
@@ -1338,11 +1379,11 @@ export function labels(ink, runs, width, height, scale, layer = 'all', clear = t
   }
 }
 
-export function readRuns(buffer, r, nr, text, nt, clips = null, clipCount = 0) {
+export function readRuns(buffer: ArrayBuffer, r: number, nr: number, text: number, nt: number, clips: Uint8Array | null = null, clipCount = 0): Run[] {
   if (!nr || !r) return []
   const validClips = validCount(clips, clipCount, STRIDE.clip)
   const data = new DataView(buffer)
-  const runs = []
+  const runs: Run[] = []
   for (let i = 0; i < nr; i++) {
     const p = r + i * STRIDE.run
     const [x, y, w, h] = new Float32Array(buffer, p + RUN.rect, 4)
@@ -1353,7 +1394,7 @@ export function readRuns(buffer, r, nr, text, nt, clips = null, clipCount = 0) {
     const [red, green, blue, alpha] = new Uint8Array(buffer, p + RUN.rgba, 4)
     const rawAlign = data.getUint8(p + RUN.align)
     const banded = (rawAlign & (RUN_BANDED | RUN_CLIP_INDEX)) === (RUN_BANDED | RUN_CLIP_INDEX)
-    let bounds, radii = null
+    let bounds: Rect, radii: number[] | null = null
     if (rawAlign & RUN_CLIP_INDEX) {
       const slot = data.getUint32(p + RUN.clip, true)
       if (banded && slot === NO_CLIP) {
@@ -1422,7 +1463,7 @@ fn present_fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
 }
 `
 
-function hasLayerDraws(layers) {
+function hasLayerDraws(layers: GpuLayer[]) {
   for (const layer of layers) {
     if (!layer.qTotal && !layer.sTotal) continue
     const max = Math.max(layer.qMax, layer.sMax)
@@ -1443,14 +1484,14 @@ function hasLayerDraws(layers) {
 // when quads and strokes are base-before-overlay in ascending draw bands and every indexed
 // clip fits in the frame's clips (staging interleaved or band-decreasing frames in stable
 // (overlay, band) order and dropping out-of-range indexed clips like inst_clip_ok/clip_ok).
-async function shapePass(device, code, presentFormat) {
+async function shapePass(device: GPUDevice, code: string, presentFormat: GPUTextureFormat) {
   if (presentFormat !== 'bgra8unorm' && presentFormat !== 'rgba8unorm') {
     throw Error(`Unsupported WebGPU canvas format: ${presentFormat}`)
   }
-  const linearFormat = presentFormat + '-srgb'
+  const linearFormat = presentFormat + '-srgb' as GPUTextureFormat
   const module = device.createShaderModule({ code })
   const presentModule = device.createShaderModule({ code: PRESENT_WGSL })
-  const over = { operation: 'add', srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }
+  const over: GPUBlendComponent = { operation: 'add', srcFactor: 'one', dstFactor: 'one-minus-src-alpha' }
   const linearTargets = [{ format: linearFormat, blend: { color: over, alpha: over } }]
   const pipeline = await device.createRenderPipelineAsync({
     layout: 'auto',
@@ -1471,7 +1512,7 @@ async function shapePass(device, code, presentFormat) {
       targets: [{ format: presentFormat }],
     },
   })
-  const allocate = (size, usage) => device.createBuffer({ size, usage: usage | GPUBufferUsage.COPY_DST })
+  const allocate = (size: number, usage: number) => device.createBuffer({ size, usage: usage | GPUBufferUsage.COPY_DST })
   const uniforms = allocate(STRIDE.uniforms, GPUBufferUsage.UNIFORM)
   const uniformBuf = new ArrayBuffer(STRIDE.uniforms)
   const uniformF32 = new Float32Array(uniformBuf)
@@ -1493,18 +1534,18 @@ async function shapePass(device, code, presentFormat) {
     ],
   })
   let group = bind()
-  let strokeCap = 0, strokeStorage = null, strokeStaging = new Uint8Array(0), strokeGroup = null
+  let strokeCap = 0, strokeStorage: GPUBuffer | null = null, strokeStaging = new Uint8Array(0), strokeGroup: GPUBindGroup | null = null
   const bindStrokes = () => device.createBindGroup({
     layout: strokePipeline.getBindGroupLayout(0),
     entries: [
       { binding: BINDING.uniforms, resource: { buffer: uniforms } },
       { binding: BINDING.clips, resource: { buffer: clips } },
-      { binding: BINDING.strokes, resource: { buffer: strokeStorage } },
+      { binding: BINDING.strokes, resource: { buffer: strokeStorage! } },
       { binding: BINDING.targetPx, resource: { buffer: targetPx } },
     ],
   })
 
-  const prepare = (frame, width, height, scale, pxW, pxH) => {
+  const prepare = (frame: Frame, width: number, height: number, scale: number, pxW: number, pxH: number) => {
     const quadCount = validCount(frame.quads, frame.count, STRIDE.quad)
     const strokeCount = validCount(frame.strokes, frame.strokeCount, STRIDE.stroke)
     const fbClipCount = validCount(frame.clips, frame.clipCount, STRIDE.clip)
@@ -1573,7 +1614,7 @@ async function shapePass(device, code, presentFormat) {
     }
     if (validStrokes > 0) {
       if (strokePart.direct) {
-        device.queue.writeBuffer(strokeStorage, 0, frame.strokes.buffer, frame.strokes.byteOffset, validStrokes * STRIDE.stroke)
+        device.queue.writeBuffer(strokeStorage!, 0, frame.strokes.buffer, frame.strokes.byteOffset, validStrokes * STRIDE.stroke)
       } else {
         const totalBytes = validStrokes * STRIDE.stroke
         if (strokeStaging.byteLength < totalBytes) {
@@ -1586,7 +1627,7 @@ async function shapePass(device, code, presentFormat) {
         scatterStrokesByBand(data, strokeCount, fbClipCount, strokePart, strokeBaseFirst, strokeOvFirst, (slot, srcOff) => {
           strokeStaging.set(srcBytes.subarray(srcOff, srcOff + STRIDE.stroke), slot * STRIDE.stroke)
         })
-        device.queue.writeBuffer(strokeStorage, 0, strokeStaging.buffer, 0, totalBytes)
+        device.queue.writeBuffer(strokeStorage!, 0, strokeStaging.buffer, 0, totalBytes)
       }
     }
     if (fbClipCount > 0) {
@@ -1595,14 +1636,14 @@ async function shapePass(device, code, presentFormat) {
     return { part, baseFirst, ovFirst, strokePart, strokeBaseFirst, strokeOvFirst }
   }
 
-  let offTex = null, offView = null, offGroup = null, offW = 0, offH = 0
-  const retiredTex = []
+  let offTex: GPUTexture | null = null, offView: GPUTextureView | null = null, offGroup: GPUBindGroup | null = null, offW = 0, offH = 0
+  const retiredTex: GPUTexture[] = []
   const flushRetired = () => {
     while (retiredTex.length) {
-      try { retiredTex.pop().destroy?.() } catch {}
+      try { retiredTex.pop()!.destroy?.() } catch {}
     }
   }
-  const ensureOffscreen = (w, h) => {
+  const ensureOffscreen = (w: number, h: number) => {
     if (offTex && offW === w && offH === h) return { view: offView, group: offGroup }
     const scoped = typeof device.pushErrorScope === 'function'
       && typeof device.popErrorScope === 'function'
@@ -1610,7 +1651,7 @@ async function shapePass(device, code, presentFormat) {
       device.pushErrorScope('out-of-memory')
       device.pushErrorScope('validation')
     }
-    let tex = null, view = null, nextGroup = null
+    let tex: GPUTexture | null = null, view: GPUTextureView | null = null, nextGroup: GPUBindGroup | null = null
     try {
       tex = device.createTexture({
         size: [w, h],
@@ -1630,7 +1671,7 @@ async function shapePass(device, code, presentFormat) {
         // Evict asynchronously on OOM/validation so a transient failure is not cached forever;
         // draw() is synchronous through queue.submit(), so this never runs mid-encoder.
         const created = tex
-        const evict = err => {
+        const evict = (err: GPUError | null) => {
           if (!err || !created || offTex !== created) return
           offTex = null
           offView = null
@@ -1652,7 +1693,7 @@ async function shapePass(device, code, presentFormat) {
     return { view: offView, group: offGroup }
   }
 
-  const encodeLayers = (command, dst, layers) => {
+  const encodeLayers = (command: GPUCommandEncoder, dst: GpuTarget | null, layers: GpuLayer[]) => {
     if (!dst) return
     if (!hasLayerDraws(layers)) {
       const clear = command.beginRenderPass({ colorAttachments: [{
@@ -1663,10 +1704,10 @@ async function shapePass(device, code, presentFormat) {
     }
     const off = ensureOffscreen(dst.width, dst.height)
     const pass = command.beginRenderPass({ colorAttachments: [{
-      view: off.view, loadOp: 'clear', clearValue: [0, 0, 0, 0], storeOp: 'store',
+      view: off.view!, loadOp: 'clear', clearValue: [0, 0, 0, 0], storeOp: 'store',
     }] })
-    let activeKind = null
-    let pending = null
+    let activeKind: 'quad' | 'stroke' | null = null
+    let pending: { kind: 'quad' | 'stroke'; first: number; count: number } | null = null
     const flush = () => {
       if (!pending) return
       if (activeKind !== pending.kind) {
@@ -1677,7 +1718,7 @@ async function shapePass(device, code, presentFormat) {
       pass.draw(6, pending.count, 0, pending.first)
       pending = null
     }
-    const queue = (kind, first, count) => {
+    const queue = (kind: 'quad' | 'stroke', first: number, count: number) => {
       if (pending && pending.kind === kind && pending.first + pending.count === first) {
         pending.count += count
         return
@@ -1709,7 +1750,7 @@ async function shapePass(device, code, presentFormat) {
     present.end()
   }
 
-  const submitLayers = (dst, layers) => {
+  const submitLayers = (dst: GpuTarget | null, layers: GpuLayer[]) => {
     if (!dst) return
     try {
       const command = device.createCommandEncoder()
