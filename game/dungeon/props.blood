@@ -1,0 +1,117 @@
+/// What lies or flies in the dungeon: bombs, blasts, bolts, shots and opened chests.
+namespace preview
+
+const FLASH_MS: u32 = 450u32
+
+const BOMB_MS: u32 = 900u32
+const BLAST_MS: u32 = 300u32
+const BLAST_REACH: f32 = 110.0
+// on top of the hero's attack
+const BOMB_DAMAGE: u32 = 10u32
+
+// at most one bolt flies at a time: it is gone before the next one is ready
+const BOLT_WAIT_MS: u32 = 1500u32
+const BOLT_MS: u32 = 900u32
+// pixels a second
+const BOLT_SPEED: f32 = 480.0
+const BOLT_REACH: f32 = 36.0
+
+const SHOT_REACH: f32 = 36.0
+
+const OPEN_CHEST_MS: u32 = 1500u32
+
+// flies one step. true when it hit a wall, the first monster, or its end
+fn fly(mut d: Dungeon, mut p: Prop, room: str, floor: u32, damage: u32, ms: u32, mut won: Kills) -> bool {
+    p.ms += ms
+    let step = BOLT_SPEED * ms.to_f32() / 1000.0
+    match p.at.facing {
+        FACE_RIGHT => { p.at.x += step }
+        FACE_LEFT => { p.at.x -= step }
+        FACE_UP => { p.at.y -= step }
+        _ => { p.at.y += step }
+    }
+    if is_wall(room, p.at.x, p.at.y) || p.ms >= BOLT_MS { return true }
+    let first = d.foes.len()
+    let nearest = BOLT_REACH
+    for i in 0u64..d.foes.len() {
+        let far = distance(p.at, d.foes[i].at)
+        if can_fight(d.foes[i]) && far < nearest {
+            first = i
+            nearest = far
+        }
+    }
+    if first == d.foes.len() { return false }
+    let from = p.at
+    hurt(mut d, p.owner, first, room, floor, damage, from, mut won)
+    true
+}
+
+// fuses burn, bombs blow up, bolts fly, and what is over goes away.
+// takes the attack of each fighter now, returns what each of them killed
+fn move_props(mut d: Dungeon, room: str, floor: u32, attacks: [u32; 4], ms: u32) -> [Kills; 4] {
+    let won = [Kills {}, Kills {}, Kills {}, Kills {}]
+    let left: Vec<Prop> = []
+    for i in 0u64..d.props.len() {
+        let p = d.props[i]
+        let is_over = false
+        match p.kind {
+            PROP_BOMB => {
+                p.ms = less(p.ms, ms)
+                if p.ms == 0u32 {
+                    p.kind = PROP_BLAST
+                    for j in 0u64..d.foes.len() {
+                        let f = d.foes[j]
+                        if !can_fight(f) || distance(p.at, f.at) >= BLAST_REACH || !sees(room, p.at, f.at) { continue }
+                        hurt(mut d, p.owner, j, room, floor, attacks[p.owner] + BOMB_DAMAGE, p.at, mut won[p.owner])
+                    }
+                }
+            }
+            PROP_BLAST => {
+                p.ms += ms
+                is_over = p.ms >= BLAST_MS
+            }
+            PROP_BOLT => { is_over = fly(mut d, mut p, room, floor, attacks[p.owner], ms, mut won[p.owner]) }
+            PROP_SHOT => {
+                p.ms += ms
+                let step = BOLT_SPEED * ms.to_f32() / 1000.0
+                p.at.x += p.way_x * step
+                p.at.y += p.way_y * step
+                is_over = is_wall(room, p.at.x, p.at.y) || p.ms >= BOLT_MS
+                if !is_over {
+                    if p.bit == skill_bit(p.owner, 0u64, 3u32) {
+                        // a mage's small bolt hits only the first monster
+                        let first = d.foes.len()
+                        let nearest = SHOT_REACH
+                        for j in 0u64..d.foes.len() {
+                            let f = d.foes[j]
+                            let far = distance(p.at, f.at)
+                            if can_fight(f) && f.hit_by & p.bit == 0u32 && far < nearest && sees(room, p.at, f.at) {
+                                first = j
+                                nearest = far
+                            }
+                        }
+                        if first < d.foes.len() {
+                            d.foes[first].hit_by = d.foes[first].hit_by | p.bit
+                            hurt(mut d, p.owner, first, room, floor, p.damage, p.at, mut won[p.owner])
+                            is_over = true
+                        }
+                    } else {
+                        hurt_once(mut d, p.owner, p.at, SHOT_REACH, p.bit, p.damage, room, floor, mut won[p.owner])
+                    }
+                }
+            }
+            PROP_RING | PROP_CHILL | PROP_HEAL => {
+                p.ms += ms
+                is_over = p.ms >= FLASH_MS
+            }
+            PROP_OPEN_CHEST => {
+                p.ms += ms
+                is_over = p.ms >= OPEN_CHEST_MS
+            }
+            _ => {}
+        }
+        if !is_over { left.push(p) }
+    }
+    d.props = move left
+    won
+}

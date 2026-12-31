@@ -1,0 +1,223 @@
+/// What monsters do: pick a target, chase, strike and rest.
+namespace preview
+
+// the reaches fit the size everyone is drawn at (BODIES in web/map.js)
+const SIGHT: f32 = 420.0
+// with a lantern
+const LANTERN_SIGHT: f32 = 240.0
+const LOSE_SIGHT: f32 = 700.0
+
+const FOE_REACH: f32 = 39.0
+// stepping back this far during the windup dodges the hit
+const FOE_HIT_REACH: f32 = 53.0
+const FOE_GAP: f32 = 30.0
+const WINDUP_MS: u32 = 450u32
+const REST_MS: u32 = 700u32
+// bosses recover faster between swings and cleave nearby standing heroes so jump-dodge (1350 ms) and parties must respect windups
+const BOSS_REST_MS: u32 = 400u32
+const BOSS_CLEAVE_REACH: f32 = 82.0
+const DYING_MS: u32 = 600u32
+
+// a monster goes for a shield it sees this close
+const SHIELD_REACH: f32 = 200.0
+
+fn set_state(mut f: Foe, state: u32) {
+    f.path.detour_ms = 0u32
+    f.state = state
+    f.state_ms = 0u32
+}
+
+// the nearest shield a monster at `at` sees close by, fighters.len() without one. `old` stays when he is one
+fn find_shield(d: Dungeon, room: str, at: Walker, old: u64) -> u64 {
+    let found = d.fighters.len()
+    let nearest = SHIELD_REACH
+    for i in 0u64..d.fighters.len() {
+        let a = d.fighters[i]
+        if a.role != SHIELD || is_ignored(a) { continue }
+        let far = distance(at, a.hero)
+        if far >= SHIELD_REACH || !sees(room, at, a.hero) { continue }
+        if i == old { return i }
+        if far < nearest { found = i; nearest = far }
+    }
+    found
+}
+
+// the fighter a monster at `at` goes for: a shield close by, else the nearest it can see. fighters.len() when it sees nobody
+fn nearest_seen(d: Dungeon, room: str, at: Walker, skip_shield: bool = false) -> u64 {
+    if !skip_shield {
+        let shield = find_shield(d, room, at, d.fighters.len())
+        if shield < d.fighters.len() { return shield }
+    }
+    let found = d.fighters.len()
+    let nearest = LOSE_SIGHT
+    for i in 0u64..d.fighters.len() {
+        let a = d.fighters[i]
+        if is_ignored(a) || (skip_shield && a.role == SHIELD) { continue }
+        let far = distance(at, a.hero)
+        if far < a.sight && far < nearest && sees(room, at, a.hero) {
+            found = i
+            nearest = far
+        }
+    }
+    if found < d.fighters.len() || !skip_shield { return found }
+    nearest_seen(d, room, at, false)
+}
+
+// a chasing monster changes to a shield close by, and when it lost sight of its fighter or he fell, to another one it sees.
+// on a boss floor, after attacking a shield, it skips shields for the next attack if someone else is standing and seen.
+// when it sees nobody it still follows the old one, but not one who lies there
+fn find_target(d: Dungeon, mut f: Foe, room: str) {
+    if d.fighters.len() == 1u64 { return }
+    let old = d.fighters[f.target]
+    let seen = if f.skip_shield { d.fighters.len() } else { find_shield(d, room, f.at, f.target) }
+    if seen == f.target { return }
+    if seen == d.fighters.len() {
+        let keep_old = !is_down(old) && !(f.skip_shield && old.role == SHIELD) && distance(f.at, old.hero) <= LOSE_SIGHT && sees(room, f.at, old.hero)
+        if keep_old { return }
+        seen = nearest_seen(d, room, f.at, f.skip_shield)
+    }
+    if seen == d.fighters.len() {
+        if is_down(old) { set_state(mut f, FOE_WANDER) }
+        return
+    }
+    if seen == f.target { return }
+    f.target = seen
+    // the wall it followed was on the way to the old one
+    f.path.detour_ms = 0u32
+}
+
+// nearest standing non-ignored fighter regardless of sight (used by spawned pack monsters)
+fn nearest_fighter(d: Dungeon, at: Walker) -> u64 {
+    let found = d.fighters.len()
+    let nearest = 99999.0
+    for i in 0u64..d.fighters.len() {
+        let a = d.fighters[i]
+        if is_ignored(a) { continue }
+        let far = distance(at, a.hero)
+        if far < nearest { found = i; nearest = far }
+    }
+    found
+}
+
+// one foe for `ms`. returns true at the moment its attack lands on its target
+fn think(mut d: Dungeon, mut f: Foe, room: str, floor: u32, ms: u32) -> bool {
+    f.state_ms += ms
+    f.hurt_ms = less(f.hurt_ms, ms)
+    if f.state == FOE_CHASE { find_target(d, mut f, room) }
+    let hero = d.fighters[f.target].hero
+    let far = distance(f.at, hero)
+    let step = (50.0 + monster_of(floor, f.kind).speed.to_f32() * 8.0) * PACE * ms.to_f32() / 1000.0
+    match f.state {
+        FOE_WANDER => {
+            let seen = nearest_seen(d, room, f.at, f.skip_shield)
+            if seen < d.fighters.len() {
+                f.target = seen
+                set_state(mut f, FOE_CHASE)
+                return false
+            }
+            if f.is_pack {
+                let hunted = nearest_fighter(d, f.at)
+                if hunted < d.fighters.len() {
+                    f.target = hunted
+                    set_state(mut f, FOE_CHASE)
+                    return false
+                }
+            }
+            if f.state_ms > 1200u32 {
+                f.state_ms = 0u32
+                f.path.way_x = roll(mut d, 3u64).to_f32() - 1.0
+                f.path.way_y = roll(mut d, 3u64).to_f32() - 1.0
+            }
+            step_to(mut f.at, room, f.at.x + f.path.way_x * 100.0, f.at.y + f.path.way_y * 100.0, step * 0.4)
+        }
+        FOE_CHASE => {
+            if far > LOSE_SIGHT && !f.is_pack {
+                set_state(mut f, FOE_WANDER)
+            } else if far < FOE_REACH && sees(room, f.at, hero) {
+                f.at.facing = if hero.x > f.at.x { FACE_RIGHT } else { FACE_LEFT }
+                set_state(mut f, FOE_WINDUP)
+            } else {
+                chase(mut f.at, mut f.path, room, hero, step, ms)
+            }
+        }
+        FOE_WINDUP => {
+            if f.state_ms >= WINDUP_MS {
+                set_state(mut f, FOE_REST)
+                let a = d.fighters[f.target]
+                if is_boss_floor(floor) { f.skip_shield = a.role == SHIELD }
+                return far < FOE_HIT_REACH && !is_in_air(a) && !is_guarded(a) && !is_down(a) && a.safe_ms == 0u32
+            }
+        }
+        _ => {
+            let rest = if is_boss_floor(floor) { BOSS_REST_MS } else { REST_MS }
+            if f.state_ms >= rest { set_state(mut f, FOE_CHASE) }
+        }
+    }
+    false
+}
+
+// every foe moves. returns for each fighter the attack strength of the one that hit him, 0 when nobody did
+fn move_foes(mut d: Dungeon, room: str, floor: u32, ms: u32) -> [u32; 4] {
+    let hits = [0u32; 4]
+    d.foes.retain(|f: Foe| -> bool { f.state != FOE_DYING || f.state_ms < DYING_MS })
+    for i in 0u64..d.foes.len() {
+        let f = d.foes[i]
+        if f.state == FOE_DYING {
+            d.foes[i].state_ms += ms
+            continue
+        }
+        if f.state == FOE_EMERGE {
+            f.state_ms += ms
+            if f.state_ms >= monster_of(floor, f.kind).crack_ms + LEAP_MS { set_state(mut f, FOE_WANDER) }
+            d.foes[i] = f
+            continue
+        }
+        // half of the time passes for it while it is chilled
+        let cold = if f.chill_ms < ms { f.chill_ms } else { ms }
+        let own_ms = ms - cold + f.chill_ms / 2u32 - (f.chill_ms - cold) / 2u32
+        f.chill_ms -= cold
+        let was_windup = f.state == FOE_WINDUP
+        if think(mut d, mut f, room, floor, own_ms) {
+            hits[f.target] = monster_of(floor, f.kind).attack
+            d.fighters[f.target].safe_ms = SAFE_MS
+        }
+        // boss swings cleave every standing hero within reach even if the primary target jumped or guarded
+        if is_boss_floor(floor) && was_windup && f.state == FOE_REST {
+            let atk = monster_of(floor, f.kind).attack
+            for j in 0u64..d.fighters.len() {
+                let b = d.fighters[j]
+                if j == f.target || b.is_helper || is_in_air(b) || is_guarded(b) || is_down(b) || b.safe_ms > 0u32 { continue }
+                if distance(f.at, b.hero) < BOSS_CLEAVE_REACH {
+                    hits[j] = atk
+                    d.fighters[j].safe_ms = SAFE_MS
+                }
+            }
+        }
+        // keep some room between them, or they look like one monster
+        for j in 0u64..d.foes.len() {
+            let other = d.foes[j]
+            let gap = distance(f.at, other.at)
+            if j != i && can_fight(other) && gap < FOE_GAP {
+                let side = if f.at.x > other.at.x || (f.at.x == other.at.x && i > j) { 1.5 } else { -1.5 }
+                slide(mut f.at, room, side, if f.at.y > other.at.y { 1.0 } else { -1.0 })
+            }
+        }
+        d.foes[i] = f
+    }
+    hits
+}
+
+fn is_chased(d: Dungeon) -> bool {
+    for i in 0u64..d.foes.len() {
+        if d.foes[i].state != FOE_WANDER && can_fight(d.foes[i]) { return true }
+    }
+    false
+}
+
+// a monster is after fighter `who` or a helper. alone that is the same as `is_chased`
+fn is_hunted(d: Dungeon, who: u64) -> bool {
+    for f in d.foes {
+        if f.state != FOE_WANDER && can_fight(f) && (f.target == who || d.fighters[f.target].is_helper) { return true }
+    }
+    false
+}

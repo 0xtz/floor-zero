@@ -1,0 +1,76 @@
+/// Tests: helpers walk behind a hero and stay near him.
+namespace preview
+
+test "helpers walk behind a hero on every floor, never in a wall and never far away for long" {
+    let appeared = 0u32
+    for floor in 1u32..=DEEP_CAVES_FLOORS {
+        let room = dungeon_room(floor)
+        // web/helper.test.mjs walks 200 times on each floor, in the real game
+        for seed in 1u64..4u64 {
+            let d = Dungeon { fighters: [Fighter {}, Fighter { is_helper: true }, Fighter { is_helper: true }, Fighter { is_helper: true }], luck: seed * 99991u64 + floor.to_u64() }
+            enter_floor(mut d)
+            let dx = 0
+            let dy = -1
+            let left = 40u32
+            let far_ms = [0u32; 4]
+            // 60 seconds
+            for _ in 0u32..1800u32 {
+                left -= 1u32
+                if left == 0u32 {
+                    dx = roll(mut d, 3u64).to_i32() - 1
+                    dy = roll(mut d, 3u64).to_i32() - 1
+                    left = 5u32 + roll(mut d, 80u64).to_u32()
+                    if roll(mut d, 6u64) == 0u64 {
+                        d.fighters[0].dash = 150.0
+                        d.fighters[0].dash_x = dx.to_f32()
+                        d.fighters[0].dash_y = 0.0
+                    }
+                }
+                if d.fighters[0].dash > 0.0 { let _ = rush(mut d, 0u64, room, floor, 33u32) } else { walk(mut d.fighters[0].hero, room, dx, dy, 4.0) }
+                let luck = d.luck
+                let old: Vec<Fighter> = d.fighters.clone()
+                let _ = move_helpers(mut d, 0u64, room, floor, 4.0, 33u32)
+                assert d.luck == luck && distance(old[0].hero, d.fighters[0].hero) == 0.0
+                for i in 1u64..4u64 {
+                    let at = d.fighters[i].hero
+                    assert feet_fit(room, at.x, at.y)
+                    far_ms[i] = if distance(at, d.fighters[0].hero) > FOLLOW_LOST { far_ms[i] + 33u32 } else { 0u32 }
+                    assert far_ms[i] <= 3000u32
+                    if distance(at, old[i].hero) > 4.0 * FOLLOW_FASTER + 0.1 { appeared += 1u32 }
+                }
+            }
+        }
+    }
+    // 90 walks
+    assert appeared < 9u32
+}
+
+test "a helper starts and stops without shaking, and appears beside a hero who is far away" {
+    let room = deep_caves_room()
+    let d = Dungeon { fighters: [Fighter { hero: Walker { x: 1008.0, y: 1000.0, facing: FACE_RIGHT } }, Fighter { is_helper: true, hero: Walker { x: 948.0, y: 960.0, facing: FACE_DOWN } }] }
+    // on his place, and a bit away from it, he stands still
+    for x in [1008.0f32, 1090.0f32] {
+        d.fighters[0].hero.x = x
+        let _ = move_helpers(mut d, 0u64, room, 1u32, 2.0, 16u32)
+        assert !d.fighters[1].is_walking && d.fighters[1].hero.x == 948.0 && d.fighters[1].hero.facing == FACE_DOWN
+    }
+    d.fighters[0].hero.x = 1140.0
+    let _ = move_helpers(mut d, 0u64, room, 1u32, 2.0, 16u32)
+    assert d.fighters[1].is_walking && d.fighters[1].hero.x == 950.0 && d.fighters[1].hero.facing == FACE_RIGHT
+    // a moment without time changes nothing
+    let _ = move_helpers(mut d, 0u64, room, 1u32, 0.0, 0u32)
+    assert d.fighters[1].is_walking && d.fighters[1].hero.x == 950.0
+    for _ in 0u32..100u32 { let _ = move_helpers(mut d, 0u64, room, 1u32, 2.0, 16u32) }
+    assert !d.fighters[1].is_walking && distance(d.fighters[1].hero, Walker { x: 1080.0, y: 960.0 }) < FOLLOW_STOP
+    d.fighters[0].hero.x = 1700.0
+    let _ = move_helpers(mut d, 0u64, room, 1u32, 2.0, 16u32)
+    assert d.fighters[1].hero.x == 1640.0 && d.fighters[1].hero.y == 960.0 && !d.fighters[1].is_walking
+    // with his back to a wall there is still a free place, and it is not on top of the hero
+    let back = Walker { x: 800.0, y: 320.0, facing: FACE_DOWN }
+    assert feet_fit(room, back.x, back.y)
+    while feet_fit(room, back.x, back.y - 1.0) { back.y -= 1.0 }
+    for n in 0u64..2u64 {
+        let at = helper_place(back, n, room)
+        assert feet_fit(room, at.x, at.y) && distance(at, back) >= HELPER_SIDE
+    }
+}

@@ -1,0 +1,58 @@
+/// Seeing somebody, and walking to him around walls.
+namespace preview
+
+fn distance(a: Walker, b: Walker) -> f32 {
+    let dx = a.x - b.x
+    let dy = a.y - b.y
+    (dx * dx + dy * dy).sqrt()
+}
+
+// looks for a wall every few steps on the straight line between them
+fn sees(room: str, a: Walker, b: Walker) -> bool {
+    for i in 1u32..16u32 {
+        let part = i.to_f32() / 16.0
+        if is_wall(room, a.x + (b.x - a.x) * part, a.y + (b.y - a.y) * part) { return false }
+    }
+    true
+}
+
+// steps toward a point in a straight line that slides along walls
+fn step_to(mut at: Walker, room: str, x: f32, y: f32, step: f32) {
+    let dx = x - at.x
+    let dy = y - at.y
+    let far = (dx * dx + dy * dy).sqrt()
+    if far < 1.0 { return }
+    at.facing = if dx > 0.0 { FACE_RIGHT } else { FACE_LEFT }
+    slide(mut at, room, dx / far * step, dy / far * step)
+}
+
+const DETOUR_MS: u32 = 20000u32
+const DETOUR_LEAST_MS: u32 = 400u32
+
+// straight at the target. when a wall stops that, follows it around its corners until the target is in sight again,
+// and turns back at a dead end. ponytail: good for single walls and pillars, path finding if rooms become mazes
+fn chase(mut at: Walker, mut p: Path, room: str, target: Walker, step: f32, ms: u32) {
+    let old = at
+    if p.detour_ms > 0u32 {
+        p.detour_ms = less(p.detour_ms, ms)
+        slide(mut at, room, p.into_x * step, p.into_y * step)
+        if distance(old, at) == 0.0 { slide(mut at, room, p.way_x * step, p.way_y * step) }
+        if distance(old, at) == 0.0 {
+            p.way_x = -p.way_x
+            p.way_y = -p.way_y
+        }
+        // a bit further than the first glimpse, so the feet also clear the corner
+        if p.detour_ms + DETOUR_LEAST_MS < DETOUR_MS && sees(room, at, target) { p.detour_ms = 0u32 }
+        return
+    }
+    step_to(mut at, room, target.x, target.y, step)
+    if distance(old, at) >= step * 0.3 { return }
+    let dx = target.x - at.x
+    let dy = target.y - at.y
+    let is_wide = dx.abs() > dy.abs()
+    p.way_x = if is_wide { 0.0 } else if dx < 0.0 { -1.0 } else { 1.0 }
+    p.way_y = if !is_wide { 0.0 } else if dy < 0.0 { -1.0 } else { 1.0 }
+    p.into_x = if !is_wide { 0.0 } else if dx < 0.0 { -1.0 } else { 1.0 }
+    p.into_y = if is_wide { 0.0 } else if dy < 0.0 { -1.0 } else { 1.0 }
+    p.detour_ms = DETOUR_MS
+}

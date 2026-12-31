@@ -1,0 +1,59 @@
+/// One hero or helper in the dungeon: is he up, in the air or guarded, and how his waits pass.
+namespace preview
+
+// all distances are screen pixels, all times are milliseconds
+// everyone's walking speed, hero and monsters alike, so fights stay fair when it changes.
+// the hero is 64 px tall: at 0.65 a new hero jogs at 114 px a second, almost two body lengths
+const PACE: f32 = 0.65
+
+const JUMP_MS: u32 = 450u32
+const JUMP_WAIT_MS: u32 = 1350u32
+const JUMP_HEIGHT: f32 = 46.0
+
+// after a hit nothing else can hurt the hero for this long, so a group cannot kill in one moment
+const SAFE_MS: u32 = 600u32
+// from the last hit until the hero wakes in town
+const FALL_MS: u32 = 900u32
+
+// loaded from a save: becomes the whole wait of the hero's skill as soon as time passes, see `pass_waits`
+const WHOLE_WAIT: u32 = 4294967295u32
+// shared wait for healing potions (small and big). blue potion is not affected
+const POTION_WAIT_MS: u32 = 8000u32
+
+// jump_ms also counts the wait on the ground, the air part comes first
+fn is_in_air(a: Fighter) -> bool { a.jump_ms > JUMP_WAIT_MS - JUMP_MS }
+
+fn less(time: u32, ms: u32) -> u32 { if time > ms { time - ms } else { 0u32 } }
+
+// nothing can hurt him
+fn is_guarded(a: Fighter) -> bool { a.guard_ms > 0u32 || a.dash > 0.0 }
+
+// a helper without hp, or a friend who is gone or lies fallen. he keeps his place in `fighters`
+fn is_down(a: Fighter) -> bool { a.is_gone || a.is_fallen || a.is_helper && a.hp == 0u32 }
+
+// monsters do not see a helper who lies there or who does not fight
+fn is_ignored(a: Fighter) -> bool { is_down(a) || a.is_helper && a.role == NO_ROLE }
+
+fn walk_speed(speed: u32) -> f32 { (160.0 + speed.to_f32() * 5.0) * PACE }
+
+// `ms` pass for everything one fighter waits for, except his skills
+fn pass_time(mut a: Fighter, ms: u32) {
+    a.swing_ms = less(a.swing_ms, ms)
+    a.power_ms = less(a.power_ms, ms)
+    a.jump_ms = less(a.jump_ms, ms)
+    a.safe_ms = less(a.safe_ms, ms)
+    a.bolt_ms = less(a.bolt_ms, ms)
+    a.guard_ms = less(a.guard_ms, ms)
+    a.rage_ms = less(a.rage_ms, ms)
+    if a.rage_ms == 0u32 { a.rage = 0u32 }
+    a.lead_ms = less(a.lead_ms, ms)
+    a.hit_wait_ms = less(a.hit_wait_ms, ms)
+}
+
+// what a skill still does to the hero stops at once. the waits go on
+fn end_skills(mut a: Fighter) {
+    a.guard_ms = 0u32
+    a.rage_ms = 0u32
+    a.rage = 0u32
+    a.dash = 0.0
+}

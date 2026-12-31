@@ -1,0 +1,159 @@
+/// One floor: its room, its doors, how many monsters and kills it has for who is there, and arriving on it.
+namespace preview
+
+// feet that stand beside each other in a doorway
+const DOOR_SIDE: f32 = 30.0
+
+// one floor in this many has a chest
+const CHEST_ODDS: u64 = 4u64
+
+// the painted arches: stairs down (north), open when the floor is cleared, and the way to town (south), always open
+const STAIRS_X: f32 = 1008.0
+const STAIRS_Y: f32 = 300.0
+const EXIT_X: f32 = 1008.0
+const EXIT_Y: f32 = 1272.0
+// covers the painted doorways from side to side, same as the town gate
+const DOOR_REACH: f32 = 44.0
+// the hero arrives in a doorway, and has to step this far away before it works
+const DOOR_AWAY: f32 = 60.0
+
+// floor in both rooms, far from the hero's spawn
+const CHEST_SPOTS: [Walker; 8] = [
+    Walker { x: 216.0, y: 312.0 }, Walker { x: 1800.0, y: 312.0 },
+    Walker { x: 216.0, y: 1140.0 }, Walker { x: 1800.0, y: 1140.0 },
+    Walker { x: 312.0, y: 624.0 }, Walker { x: 1704.0, y: 624.0 },
+    Walker { x: 696.0, y: 480.0 }, Walker { x: 1320.0, y: 480.0 },
+]
+
+fn monster_of(floor: u32, kind: u32) -> Monster {
+    if kind == 1u32 { deep_caves_other(floor) } else { deep_caves(floor) }
+}
+fn kills_needed(floor: u32) -> u32 { deep_caves_kills(floor) }
+fn pace_of(floor: u32) -> Pace { deep_caves_pace(floor) }
+
+// real non-helper heroes still in the dungeon (at least 1 so scaling never drops to 0)
+fn live_heroes(d: Dungeon) -> u64 {
+    let n = 0u64
+    for a in d.fighters { if !a.is_helper && !a.is_gone { n += 1u64 } }
+    if n == 0u64 { 1u64 } else { n }
+}
+
+// active helpers with a fighting role still on the floor (a helper without a role changes nothing)
+fn active_helpers(d: Dungeon) -> u64 {
+    let n = 0u64
+    for a in d.fighters { if a.is_helper && a.role != NO_ROLE && !a.is_gone { n += 1u64 } }
+    n
+}
+
+fn scaled_kills_needed(d: Dungeon, floor: u32) -> u32 {
+    let base = kills_needed(floor)
+    if base <= 1u32 || is_boss_floor(floor) { return base }
+    let heroes = live_heroes(d)
+    let idx = if heroes > 4u64 { 3u64 } else { heroes - 1u64 }
+    let pct = PARTY_KILLS_PCT[idx] + active_helpers(d).to_u32() * HELPER_KILLS_PCT
+    part_of(base, pct)
+}
+
+fn scaled_most(d: Dungeon, floor: u32) -> u32 {
+    let pace = pace_of(floor)
+    if is_boss_floor(floor) || pace.most == 0u32 { return pace.most }
+    pace.most + (live_heroes(d) - 1u64).to_u32() * PARTY_EXTRA_MOST + active_helpers(d).to_u32()
+}
+
+fn scaled_pack(d: Dungeon, floor: u32) -> u32 {
+    let pace = pace_of(floor)
+    if is_boss_floor(floor) || pace.pack == 0u32 { return pace.pack }
+    pace.pack + (live_heroes(d) - 1u64).to_u32() * PARTY_EXTRA_PACK
+}
+
+// in solo helpers add no monster HP; in a party each active helper adds +30% monster HP on top of party strength
+fn scaled_max_hp(d: Dungeon, floor: u32, kind: u32) -> u32 {
+    let base = monster_of(floor, kind).max_hp
+    let heroes = live_heroes(d)
+    let idx = if heroes > 4u64 { 3u64 } else { heroes - 1u64 }
+    let pct = if is_boss_floor(floor) { PARTY_BOSS_HP_PCT[idx] } else { PARTY_HP_PCT[idx] }
+    let helper_hp = if d.is_party { active_helpers(d).to_u32() * PARTY_HELPER_HP_PCT } else { 0u32 }
+    part_of(base, pct + helper_hp)
+}
+
+fn is_cleared(d: Dungeon, floor: u32) -> bool { d.killed >= scaled_kills_needed(d, floor) }
+fn dungeon_room(floor: u32) -> str { cave_room(floor) }
+
+// `percent` of a number, to the nearest
+fn part_of(whole: u32, percent: u32) -> u32 { (whole * percent + 50u32) / 100u32 }
+
+// 0 up to `below`
+fn roll(mut d: Dungeon, below: u64) -> u64 {
+    d.luck = d.luck * 48271u64 % 2147483647u64
+    d.luck % below
+}
+
+// keeps the cooldowns and the luck, everything else starts over
+fn enter_floor(mut d: Dungeon) {
+    d.foes.clear()
+    d.stones.clear()
+    d.props.clear()
+    if roll(mut d, CHEST_ODDS) == 0u64 { d.props.push(Prop { kind: PROP_CHEST, at: CHEST_SPOTS[roll(mut d, 8u64)] }) }
+    d.spawned = 0u32
+    d.wave_spawned = 0u32
+    d.killed = 0u32
+    d.spawn_ms = 300u32
+    d.respawn_ms = 0u32
+    d.pack_left = 0u32
+    d.spawn_turn = 0u64
+    d.is_rush_floor = false
+    d.rush_state = RUSH_NONE
+    d.rush_ms = 0u32
+    d.rush_bonus_value = 0u32
+    let helpers = 0u64
+    for i in 0u64..d.fighters.len() {
+        // they come in through the south door, helpers beside the heroes
+        let side = if !d.fighters[i].is_helper { 0.0 } else if helpers == 0u64 { -DOOR_SIDE } else if helpers == 1u64 { DOOR_SIDE } else { 0.0 }
+        if d.fighters[i].is_helper { helpers += 1u64 }
+        d.fighters[i].hero = Walker { x: EXIT_X + side, y: EXIT_Y, facing: FACE_UP }
+        stop_following(mut d.fighters[i])
+        d.fighters[i].is_at_chest = false
+        d.fighters[i].is_off_stairs = false
+        d.fighters[i].is_off_exit = false
+        d.fighters[i].fall_ms = 0u32
+        d.fighters[i].is_fallen = false
+        d.fighters[i].lead_ms = 0u32
+        // who fell on the last floor stands up again
+        if is_down(d.fighters[i]) && !d.fighters[i].is_gone { d.fighters[i].hp = part_of(d.fighters[i].max_hp, 50u32) }
+        end_skills(mut d.fighters[i])
+    }
+}
+
+// the hero is home or dead. who was hired goes, the others start the next hunt whole
+fn end_hunt(mut d: Dungeon) {
+    let left: Vec<Fighter> = []
+    for a in d.fighters { if a.hired == 0u64 { left.push(a) } }
+    d.fighters = move left
+    for i in 0u64..d.fighters.len() {
+        d.fighters[i].lead_ms = 0u32
+        if !d.fighters[i].is_helper { continue }
+        d.fighters[i].hp = d.fighters[i].max_hp
+        d.fighters[i].fall_ms = 0u32
+        d.fighters[i].safe_ms = 0u32
+        d.fighters[i].hit_wait_ms = 0u32
+        d.fighters[i].skill_ms = [0u32; 2]
+        end_skills(mut d.fighters[i])
+    }
+}
+
+// true when the hero walks into the door from outside. `is_off` remembers that he was away from it
+fn walks_into(hero: Walker, door: Walker, mut is_off: bool) -> bool {
+    let far = distance(hero, door)
+    if far > DOOR_AWAY { is_off = true }
+    is_off && far < DOOR_REACH
+}
+
+// true once, when the hero walks onto the open stairs down
+fn takes_stairs(mut a: Fighter) -> bool {
+    walks_into(a.hero, Walker { x: STAIRS_X, y: STAIRS_Y }, mut a.is_off_stairs)
+}
+
+// true once, when the hero intentionally walks up to the south exit door
+fn takes_exit(mut a: Fighter) -> bool {
+    walks_into(a.hero, Walker { x: EXIT_X, y: EXIT_Y }, mut a.is_off_exit)
+}

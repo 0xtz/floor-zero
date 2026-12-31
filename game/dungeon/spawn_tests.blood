@@ -1,0 +1,218 @@
+/// Tests: where and how fast monsters come, and how many for a party.
+namespace preview
+
+test "monsters come from far away, on floor, and only as many as needed" {
+    for floor in 1u32..=DEEP_CAVES_FLOORS {
+        let room = dungeon_room(floor)
+        let d = Dungeon { luck: floor.to_u64() * 777u64 }
+        for _ in 0u32..4000u32 {
+            let before = d.foes.len()
+            spawn_some(mut d, floor, 50u32)
+            if d.foes.len() > before {
+                let f = d.foes[before]
+                assert feet_fit(room, f.at.x, f.at.y) && distance(f.at, d.fighters[0].hero) > SPAWN_DISTANCE
+                assert f.hp == monster_of(floor, f.kind).max_hp
+            }
+            assert d.foes.len() <= 5u64
+            // kill one now and then so the next can come
+            if d.foes.len() > 2u64 {
+                let _ = d.foes.swap_remove(0u64)?
+                d.killed += 1u32
+            }
+        }
+        assert d.spawned == kills_needed(floor)
+    }
+}
+
+test "every monster on a regular floor comes out of a wall" {
+    let room = deep_caves_room()
+    for i in 0u64..CAVE_SPAWN_COUNT {
+        let p = CAVE_SPAWNS[i]
+        let side = if p.facing == FACE_RIGHT { -CRACK_AWAY } else if p.facing == FACE_LEFT { CRACK_AWAY } else { 0.0 }
+        assert is_wall(room, p.x + side, if side == 0.0 { p.y - CRACK_AWAY } else { p.y })
+        assert p.facing != FACE_UP
+    }
+}
+
+test "a monster in the wall cannot hit or be hit, counts, and then is a normal one" {
+    for floor in [1u32, 4u32, DEEP_CAVES_MINI_BOSS, DEEP_CAVES_FLOORS] {
+        let room = dungeon_room(floor)
+        let most = pace_of(floor).most
+        let d = Dungeon { spawn_ms: 0u32 }
+        spawn_some(mut d, floor, 1u32)
+        assert d.foes.len() == 1u64 && d.foes[0].state == FOE_EMERGE && alive_foes(d) == 1u32
+        // the hero stands on the landing spot and tries everything
+        let at = d.foes[0].at
+        let full = d.foes[0].hp
+        let crack = monster_of(floor, d.foes[0].kind).crack_ms
+        d.fighters[0].hero = at
+        for _ in 0u32..(crack + LEAP_MS) / 50u32 - 1u32 {
+            assert swing(mut d, 0u64, room, floor, 999u32, true).count == 0u32
+            d.props.push(Prop { kind: PROP_BOMB, at, ms: 1u32 })
+            d.props.push(Prop { kind: PROP_BOLT, at })
+            assert move_props(mut d, room, floor, [999u32; 4], 1u32)[0].count == 0u32
+            assert move_foes(mut d, room, floor, 50u32)[0] == 0u32
+            assert d.foes[0].state == FOE_EMERGE && d.foes[0].hp == full && distance(d.foes[0].at, at) == 0.0 && !is_chased(d)
+        }
+        assert move_foes(mut d, room, floor, 50u32)[0] == 0u32
+        assert d.foes[0].state == FOE_WANDER && d.foes[0].state_ms == 0u32
+        // nobody fights back: it fills up to the most allowed and stays there
+        d.fighters[0].hero = Walker {}
+        for _ in 0u32..2000u32 {
+            spawn_some(mut d, floor, 50u32)
+            let _ = move_foes(mut d, room, floor, 50u32)
+            assert alive_foes(d) <= most
+        }
+        assert alive_foes(d) == most
+        assert swing(mut d, 0u64, room, floor, 0u32, false).count == 0u32
+    }
+}
+
+test "crack time scales to 1000 ms for drawing, then leaps unchanged" {
+    let fast = Foe { kind: 1u32, state: FOE_EMERGE, state_ms: 300u32 }
+    // floor 4 kind 1 is cave_bat (crack_ms 600)
+    assert shown_state_ms(fast, 4u32) == 500.0
+    fast.state_ms = 600u32
+    assert shown_state_ms(fast, 4u32) == 1000.0
+    fast.state_ms = 750u32
+    assert shown_state_ms(fast, 4u32) == 1150.0
+    // floor 10 kind 0 is deep_wraith (crack_ms 1800)
+    let slow = Foe { kind: 0u32, state: FOE_EMERGE, state_ms: 900u32 }
+    assert shown_state_ms(slow, DEEP_CAVES_FLOORS) == 500.0
+    slow.state_ms = 1800u32
+    assert shown_state_ms(slow, DEEP_CAVES_FLOORS) == 1000.0
+    slow.state_ms = 1950u32
+    assert shown_state_ms(slow, DEEP_CAVES_FLOORS) == 1150.0
+}
+
+// how long until this many monsters are on the floor, when nobody dies
+fn time_to_spawn(floor: u32, count: u64) -> u32 {
+    let d = Dungeon { luck: 12345u64 }
+    let ms = 0u32
+    while d.foes.len() < count && ms < 60000u32 {
+        spawn_some(mut d, floor, 10u32)
+        ms += 10u32
+    }
+    ms
+}
+
+test "deeper floors spawn faster, and an empty floor never waits long" {
+    for floor in 2u32..DEEP_CAVES_FLOORS {
+        if is_boss_floor(floor) || floor == DEEP_CAVES_SAFE { continue }
+        let prev = fight_floor_above(floor)
+        assert pace_of(floor).spawn_ms < pace_of(prev).spawn_ms
+        assert time_to_spawn(floor, 3u64) <= time_to_spawn(prev, 3u64)
+        assert pace_of(floor).wave_ms < pace_of(prev).wave_ms
+        assert pace_of(floor).most >= pace_of(prev).most
+    }
+    // the only monster dies: the next one does not take the whole wait
+    let d = Dungeon { luck: 12345u64, wave_spawned: 1u32, spawn_ms: pace_of(1u32).spawn_ms }
+    for _ in 0u32..LONELY_SPAWN_MS / 10u32 + 1u32 { spawn_some(mut d, 1u32, 10u32) }
+    assert d.foes.len() == 1u64
+}
+
+test "regular floors respawn after a cooldown once cleared, bosses do not" {
+    let d = Dungeon { luck: 12345u64, wave_spawned: kills_needed(1u32), spawned: kills_needed(1u32), killed: kills_needed(1u32) }
+    // start cooldown
+    spawn_some(mut d, 1u32, 50u32)
+    assert d.foes.len() == 0u64 && d.respawn_ms == pace_of(1u32).wave_ms
+    // tick just under cooldown: still empty (floor 1 wave_ms = 6000)
+    for _ in 0u32..110u32 { spawn_some(mut d, 1u32, 50u32) }
+    assert d.foes.len() == 0u64
+    // finish cooldown + one spawn tick: fresh monster arrives
+    for _ in 0u32..20u32 { spawn_some(mut d, 1u32, 50u32) }
+    assert d.foes.len() >= 1u64
+    // boss floors never respawn after being cleared
+    for floor in [DEEP_CAVES_MINI_BOSS, DEEP_CAVES_FLOORS] {
+        let boss = Dungeon { luck: 12345u64, wave_spawned: 1u32, spawned: 1u32, killed: 1u32 }
+        for _ in 0u32..300u32 { spawn_some(mut boss, floor, 50u32) }
+        assert boss.foes.len() == 0u64
+    }
+}
+
+test "monsters come far away from every fighter" {
+    let d = Dungeon { fighters: [Fighter { hero: Walker { x: 800.0, y: 268.0 } }, Fighter { hero: Walker { x: 1216.0, y: 268.0 } }, Fighter { hero: Walker { x: 200.0, y: 775.0 } }, Fighter { hero: Walker { x: 1816.0, y: 775.0 } }] }
+    for i in 0u64..300u64 {
+        d.luck = i + 1u64
+        d.foes.clear()
+        spawn(mut d, 1u32)
+        // most places are taken here, so now and then it finds none and tries again later
+        if d.foes.len() == 0u64 { continue }
+        for a in d.fighters { assert distance(a.hero, d.foes[0].at) > SPAWN_DISTANCE }
+    }
+    assert d.spawned > 250u32
+}
+
+test "monsters spawn within reach and pack monsters chase immediately" {
+    for floor in [1u32, 3u32, 7u32, 9u32] {
+        let room = dungeon_room(floor)
+        let d = Dungeon { luck: floor.to_u64() * 313u64, fighters: [Fighter { hero: Walker { x: 1008.0, y: 1020.0 } }] }
+        spawn(mut d, floor)
+        assert d.foes.len() == 1u64
+        let f = d.foes[0]
+        assert feet_fit(room, f.at.x, f.at.y)
+        assert distance(f.at, d.fighters[0].hero) > SPAWN_DISTANCE
+        assert distance(f.at, d.fighters[0].hero) <= NEAR_SPAWN_MAX
+        assert distance(f.at, Walker { x: EXIT_X, y: EXIT_Y }) >= EXIT_SPAWN_CLEAR
+        assert f.is_pack
+        // emerge finishes -> wanders 1 tick -> immediately hunts the hero even across walls
+        let wait = monster_of(floor, f.kind).crack_ms + LEAP_MS + 50u32
+        for _ in 0u32..wait / 50u32 + 2u32 { let _ = move_foes(mut d, room, floor, 50u32) }
+        assert d.foes[0].state == FOE_CHASE
+    }
+}
+
+test "party scaling gives 1.8x for 2 players, 2.6x for 3 players, helpers add monsters only, and leaving scales down" {
+    let one = Dungeon { fighters: [Fighter {}] }
+    let two = Dungeon { fighters: [Fighter {}, Fighter {}] }
+    let three = Dungeon { fighters: [Fighter {}, Fighter {}, Fighter {}] }
+    let with_helper = Dungeon { fighters: [Fighter {}, Fighter { is_helper: true, role: SHIELD }] }
+    let with_idle = Dungeon { fighters: [Fighter {}, Fighter { is_helper: true, role: NO_ROLE }] }
+    let base_hp = monster_of(7u32, 0u32).max_hp
+    let base_kills = kills_needed(7u32)
+    // regular floor hard factor = (kills * hp) / solo
+    let h1 = scaled_kills_needed(one, 7u32) * scaled_max_hp(one, 7u32, 0u32)
+    let h2 = scaled_kills_needed(two, 7u32) * scaled_max_hp(two, 7u32, 0u32)
+    let h3 = scaled_kills_needed(three, 7u32) * scaled_max_hp(three, 7u32, 0u32)
+    assert h1 == base_kills * base_hp
+    assert h2 * 100u32 >= h1 * 170u32 && h2 * 100u32 <= h1 * 195u32
+    assert h3 * 100u32 >= h1 * 245u32 && h3 * 100u32 <= h1 * 280u32
+    // boss floors stay 1 monster and scale HP by 1.8x and 2.6x exactly
+    let b1 = scaled_max_hp(one, DEEP_CAVES_FLOORS, 0u32)
+    assert scaled_kills_needed(three, DEEP_CAVES_FLOORS) == 1u32
+    assert scaled_max_hp(two, DEEP_CAVES_FLOORS, 0u32) == part_of(b1, 180u32)
+    assert scaled_max_hp(three, DEEP_CAVES_FLOORS, 0u32) == part_of(b1, 260u32)
+    // helpers add monsters only, no extra HP or boss HP; a role-less helper adds nothing
+    assert scaled_kills_needed(with_helper, 7u32) > base_kills
+    assert scaled_max_hp(with_helper, 7u32, 0u32) == base_hp
+    assert scaled_max_hp(with_helper, DEEP_CAVES_FLOORS, 0u32) == b1
+    assert scaled_kills_needed(with_idle, 7u32) == base_kills
+    assert scaled_most(with_idle, 7u32) == scaled_most(one, 7u32)
+    // when a friend leaves, next spawns and kill goal count for who is left
+    two.fighters[1].is_gone = true
+    assert live_heroes(two) == 1u64
+    assert scaled_kills_needed(two, 7u32) == base_kills
+    assert scaled_max_hp(two, 7u32, 0u32) == base_hp
+    assert scaled_max_hp(two, DEEP_CAVES_FLOORS, 0u32) == b1
+}
+
+test "no monster spawns in or close to the south entrance on any floor" {
+    for floor in 1u32..=DEEP_CAVES_FLOORS {
+        if floor == DEEP_CAVES_SAFE { continue }
+        let room = dungeon_room(floor)
+        for seed in 1u64..=30u64 {
+            let d = Dungeon { luck: seed * 4999u64 + floor.to_u64() * 31u64, fighters: [Fighter { hero: Walker { x: EXIT_X, y: EXIT_Y, facing: FACE_UP } }] }
+            // normal wave spawn + rush spawn
+            spawn(mut d, floor, false)
+            if !is_boss_floor(floor) { spawn(mut d, floor, true) }
+            assert d.foes.len() >= 1u64
+            for f in d.foes {
+                assert feet_fit(room, f.at.x, f.at.y)
+                assert is_clear_of_entrance(f.at)
+            }
+        }
+    }
+    // every fixed wall crack and boss spawn is also clear of the south entrance
+    for i in 0u64..CAVE_SPAWN_COUNT { assert is_clear_of_entrance(CAVE_SPAWNS[i]) }
+    assert is_clear_of_entrance(BOSS_SPAWN)
+}

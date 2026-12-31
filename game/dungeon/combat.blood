@@ -1,0 +1,96 @@
+/// A hit on a monster, by hand or by anything else, and what the dead leave behind.
+namespace preview
+
+const HURT_MS: u32 = 200u32
+
+const KNOCKBACK: f32 = 12.0
+
+const HERO_REACH: f32 = 66.0
+const HERO_REACH_SIDE: f32 = 41.0
+const SWING_MS: u32 = 380u32
+const POWER_MS: u32 = 4000u32
+
+// out of the wall and not dead yet
+fn can_fight(f: Foe) -> bool { f.state != FOE_DYING && f.state != FOE_EMERGE }
+
+fn add_kills(mut won: Kills, more: Kills) {
+    if more.count == 0u32 { return }
+    won.count += more.count
+    won.xp += more.xp
+    won.name = more.name.clone()
+}
+
+// in front of the hero and close enough
+fn is_in_swing(hero: Walker, foe: Walker) -> bool {
+    let dx = foe.x - hero.x
+    let dy = foe.y - hero.y
+    let ahead = if hero.facing == FACE_RIGHT { dx } else if hero.facing == FACE_LEFT { -dx } else if hero.facing == FACE_DOWN { dy } else { -dy }
+    let aside = if hero.facing == FACE_RIGHT || hero.facing == FACE_LEFT { dy.abs() } else { dx.abs() }
+    ahead > -12.0 && ahead < HERO_REACH && aside < HERO_REACH_SIDE
+}
+
+// a hit of a hero landed, by hand, bolt, bomb or skill: his helpers attack now
+fn lead(mut a: Fighter) { if !a.is_helper { a.lead_ms = LEAD_MS } }
+
+// one foe takes damage by fighter `who`, that comes from `from`
+fn hurt(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, damage: u32, from: Walker, mut won: Kills) {
+    lead(mut d.fighters[who])
+    let f = d.foes[i]
+    d.fighters[who].dealt += if damage >= f.hp { f.hp } else { damage }
+    f.hurt_ms = HURT_MS
+    if damage >= f.hp {
+        let monster = monster_of(floor, f.kind)
+        f.hp = 0u32
+        set_state(mut f, FOE_DYING)
+        // monsters and the hero fit in the same places, so the hero can always stand here
+        drop_stone(mut d, Stone { kind: f.kind, at: f.at, is_rush: d.rush_state == RUSH_ACTIVE })
+        if roll(mut d, CRYSTAL_ODDS) == 0u64 {
+            drop_stone(mut d, Stone { at: Walker { x: f.at.x + CRYSTAL_ASIDE, y: f.at.y }, is_crystal: true })
+        }
+        if !is_boss_floor(floor) && roll(mut d, FANG_ODDS) == 0u64 {
+            drop_stone(mut d, Stone { kind: f.kind, at: Walker { x: f.at.x - CRYSTAL_ASIDE, y: f.at.y }, is_fang: true })
+        }
+        d.killed += 1u32
+        won.count += 1u32
+        won.xp += monster.xp
+        won.name = monster.name
+    } else {
+        f.hp -= damage
+        // being hit also wakes it up
+        if f.state == FOE_WANDER {
+            f.target = who
+            set_state(mut f, FOE_CHASE)
+        }
+        let far = distance(from, f.at)
+        if far > 1.0 {
+            slide(mut f.at, room, (f.at.x - from.x) / far * KNOCKBACK, (f.at.y - from.y) / far * KNOCKBACK)
+        }
+    }
+    d.foes[i] = f
+}
+
+// hits every foe in front, or all around with a power swing
+fn swing(mut d: Dungeon, who: u64, room: str, floor: u32, damage: u32, is_power: bool) -> Kills {
+    let won = Kills {}
+    let hero = d.fighters[who].hero
+    d.fighters[who].swing_ms = SWING_MS
+    d.fighters[who].is_power_swing = is_power
+    if is_power { d.fighters[who].power_ms = POWER_MS }
+    for i in 0u64..d.foes.len() {
+        let f = d.foes[i]
+        let is_hit = if is_power { distance(hero, f.at) < HERO_REACH + 12.0 } else { is_in_swing(hero, f.at) }
+        if !can_fight(f) || !is_hit || !sees(room, hero, f.at) { continue }
+        hurt(mut d, who, i, room, floor, damage, hero, mut won)
+    }
+    won
+}
+
+// hits everyone within `reach` of `at` who this `bit` did not hit yet
+fn hurt_once(mut d: Dungeon, who: u64, at: Walker, reach: f32, bit: u32, damage: u32, room: str, floor: u32, mut won: Kills) {
+    for i in 0u64..d.foes.len() {
+        let f = d.foes[i]
+        if !can_fight(f) || f.hit_by & bit != 0u32 || distance(at, f.at) >= reach || !sees(room, at, f.at) { continue }
+        d.foes[i].hit_by = f.hit_by | bit
+        hurt(mut d, who, i, room, floor, damage, at, mut won)
+    }
+}

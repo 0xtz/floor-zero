@@ -1,0 +1,99 @@
+/// The monster rush: when it comes, its warning, its end and its crystal.
+namespace preview
+
+// further than PICKUP_REACH
+const RUSH_CRYSTAL_ASIDE: f32 = 48.0
+
+// events returned by rush_step
+const RUSH_EVENT_NONE: u32 = 0u32
+const RUSH_EVENT_WARN: u32 = 1u32
+const RUSH_EVENT_SURVIVED: u32 = 2u32
+
+fn rush_most(d: Dungeon) -> u32 {
+    RUSH_MOST + (live_heroes(d) - 1u64).to_u32() * PARTY_EXTRA_MOST
+}
+
+fn can_rush_floor(floor: u32) -> bool {
+    floor >= RUSH_FIRST_FLOOR && !is_boss_floor(floor) && floor != DEEP_CAVES_SAFE && floor < DEEP_CAVES_FLOORS
+}
+
+// derives the 1-in-8 rush roll from dungeon luck without advancing d.luck, so non-rush floors stay identical
+fn rush_odds_hit(luck: u64, floor: u32) -> bool {
+    ((luck * 2654435761u64 + floor.to_u64() * 40503u64) % 2147483647u64) % RUSH_ODDS == 0u64
+}
+
+fn plan_rush(mut d: Dungeon, floor: u32) {
+    d.is_rush_floor = false
+    d.rush_state = RUSH_NONE
+    d.rush_ms = 0u32
+    d.rush_bonus_value = 0u32
+    if d.had_rush || !can_rush_floor(floor) { return }
+    if rush_odds_hit(d.luck, floor) { d.is_rush_floor = true }
+}
+
+fn rush_shown(d: Dungeon) -> f32 {
+    if d.rush_state == RUSH_WARN || d.rush_state == RUSH_ACTIVE { d.rush_state.to_f32() } else { 0.0 }
+}
+
+// the crystal for a survived rush lies one step beside a living hero. at his feet it would be picked up at once,
+// and its message would cover "You survived!"
+fn drop_rush_crystal(mut d: Dungeon, room: str) {
+    let hero = d.fighters[spawn_anchor(mut d)].hero
+    let at = hero
+    for side in [(1.0f32, 0.0f32), (-1.0f32, 0.0f32), (0.0f32, -1.0f32), (0.0f32, 1.0f32)] {
+        let x = hero.x + side.0 * RUSH_CRYSTAL_ASIDE
+        let y = hero.y + side.1 * RUSH_CRYSTAL_ASIDE
+        if !feet_fit(room, x, y) || !sees(room, hero, Walker { x, y }) { continue }
+        at = Walker { x, y }
+        break
+    }
+    // on a full floor it takes the place of the last stone
+    let count = d.stones.len()
+    if count >= MAX_FLOOR_STONES {
+        d.stones[count - 1u64] = Stone { at, is_crystal: true }
+    } else {
+        d.stones.push(Stone { at, is_crystal: true })
+    }
+}
+
+// advances the monster rush timer. returns RUSH_EVENT_WARN when it begins, RUSH_EVENT_SURVIVED when it ends
+fn rush_step(mut d: Dungeon, floor: u32, ms: u32) -> u32 {
+    if d.is_rush_floor && d.rush_state == RUSH_NONE {
+        let needed = scaled_kills_needed(d, floor)
+        let half = (needed + 1u32) / 2u32
+        if d.killed >= half && d.killed < needed {
+            d.rush_state = RUSH_WARN
+            d.rush_ms = RUSH_WARN_MS
+            d.pack_left = 0u32
+            d.spawn_ms = RUSH_WARN_MS
+            d.had_rush = true
+            return RUSH_EVENT_WARN
+        }
+        return RUSH_EVENT_NONE
+    }
+    if d.rush_state == RUSH_WARN {
+        d.rush_ms = less(d.rush_ms, ms)
+        if d.rush_ms == 0u32 {
+            d.rush_state = RUSH_ACTIVE
+            d.rush_ms = RUSH_ACTIVE_MS
+            d.spawn_ms = 0u32
+        }
+        return RUSH_EVENT_NONE
+    }
+    if d.rush_state == RUSH_ACTIVE {
+        d.rush_ms = less(d.rush_ms, ms)
+        if d.rush_ms == 0u32 {
+            d.rush_state = RUSH_DONE
+            let pace = pace_of(floor)
+            d.spawn_ms = pace.spawn_ms
+            if is_cleared(d, floor) {
+                let needed = scaled_kills_needed(d, floor)
+                if d.wave_spawned < needed { d.wave_spawned = needed }
+                d.respawn_ms = pace.wave_ms
+            }
+            drop_rush_crystal(mut d, dungeon_room(floor))
+            return RUSH_EVENT_SURVIVED
+        }
+    }
+    RUSH_EVENT_NONE
+}

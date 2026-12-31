@@ -1,0 +1,103 @@
+/// The hero skills at work: dash, ring, shot, guard, heal, rage and chill.
+namespace preview
+
+// hero skills, their numbers are SKILLS in content.blood. pixels a second
+const DASH_SPEED: f32 = 640.0
+// shorter than any wall is thick, so no wall is jumped over
+const DASH_STEP: f32 = 4.0
+const DASH_HIT_REACH: f32 = 42.0
+// on top of KNOCKBACK
+const RING_PUSH: f32 = 36.0
+
+// 15 degrees between two shots
+const SPREAD_COS: f32 = 0.9659
+const SPREAD_SIN: f32 = 0.2588
+
+// the first of the 4 bits a skill has in `hit_by`: 8 for each fighter, 4 for V and 4 for Z
+fn skill_place(who: u64, slot: u64) -> u32 { (who * 8u64 + slot * 4u64).to_u32() }
+
+// each shot and dash hits a monster once. a skill is long over before it is ready again
+fn skill_bit(who: u64, slot: u64, shot: u32) -> u32 { 1u32 << (skill_place(who, slot) + shot) }
+
+// starts skill `k`. way_x and way_y are where he aims, `attack` is his attack now. HEAL only shows here
+fn cast(mut d: Dungeon, who: u64, slot: u64, k: Skill, way_x: f32, way_y: f32, attack: u32, room: str, floor: u32) -> Kills {
+    let won = Kills {}
+    let hero = d.fighters[who].hero
+    let damage = part_of(attack, k.power)
+    for i in 0u64..d.foes.len() { d.foes[i].hit_by = d.foes[i].hit_by & ~(15u32 << skill_place(who, slot)) }
+    if d.fighters[who].swing_ms == 0u32 && (k.kind == DASH || k.kind == RING || k.kind == SHOT) {
+        // the pose of a normal hit. in the middle of one it goes on, so a skill never costs a hit
+        d.fighters[who].swing_ms = SWING_MS
+        d.fighters[who].is_power_swing = false
+    }
+    match k.kind {
+        DASH => {
+            d.fighters[who].dash = k.reach
+            d.fighters[who].dash_x = way_x
+            d.fighters[who].dash_y = way_y
+            d.fighters[who].dash_damage = damage
+            d.fighters[who].dash_bit = skill_bit(who, slot, 0u32)
+        }
+        RING => {
+            d.props.push(Prop { kind: PROP_RING, at: hero, owner: who, reach: k.reach })
+            for i in 0u64..d.foes.len() {
+                let f = d.foes[i]
+                let far = distance(hero, f.at)
+                if !can_fight(f) || far >= k.reach || !sees(room, hero, f.at) { continue }
+                hurt(mut d, who, i, room, floor, damage, hero, mut won)
+                if far <= 1.0 || !can_fight(d.foes[i]) { continue }
+                // in small steps, so he comes to stand right at a wall
+                for _ in 0u32..6u32 { slide(mut d.foes[i].at, room, (f.at.x - hero.x) / far * RING_PUSH / 6.0, (f.at.y - hero.y) / far * RING_PUSH / 6.0) }
+            }
+        }
+        SHOT => {
+            for shot in 0u32..k.shots {
+                // straight ahead, then one to each side
+                let side = if shot == 0u32 { 0.0 } else if shot == 1u32 { SPREAD_SIN } else { -SPREAD_SIN }
+                let ahead = if shot == 0u32 { 1.0 } else { SPREAD_COS }
+                d.props.push(Prop { kind: PROP_SHOT, at: hero, owner: who, way_x: way_x * ahead - way_y * side, way_y: way_y * ahead + way_x * side, damage, bit: skill_bit(who, slot, shot) })
+            }
+        }
+        GUARD => { d.fighters[who].guard_ms = k.ms }
+        HEAL => { d.props.push(Prop { kind: PROP_HEAL, at: hero, owner: who, target: who }) }
+        RAGE => {
+            d.fighters[who].rage_ms = k.ms
+            d.fighters[who].rage = k.power
+        }
+        _ => {
+            d.props.push(Prop { kind: PROP_CHILL, at: hero, owner: who, reach: k.reach })
+            let chill = if d.fighters[who].is_helper && is_boss_floor(floor) { k.ms / 2u32 } else { k.ms }
+            for i in 0u64..d.foes.len() {
+                let f = d.foes[i]
+                if can_fight(f) && distance(hero, f.at) < k.reach && sees(room, hero, f.at) {
+                    d.foes[i].chill_ms = chill
+                    lead(mut d.fighters[who])
+                }
+            }
+        }
+    }
+    won
+}
+
+// the hero rushes on for `ms`, until the way is over or a wall stops him
+fn rush(mut d: Dungeon, who: u64, room: str, floor: u32, ms: u32) -> Kills {
+    let won = Kills {}
+    let left = DASH_SPEED * ms.to_f32() / 1000.0
+    while left > 0.0 && d.fighters[who].dash > 0.0 {
+        let step = if left < DASH_STEP { left } else { DASH_STEP }
+        if d.fighters[who].dash < step { step = d.fighters[who].dash }
+        left -= step
+        let x = d.fighters[who].hero.x + d.fighters[who].dash_x * step
+        let y = d.fighters[who].hero.y + d.fighters[who].dash_y * step
+        if !feet_fit(room, x, y) {
+            d.fighters[who].dash = 0.0
+        } else {
+            d.fighters[who].hero.x = x
+            d.fighters[who].hero.y = y
+            d.fighters[who].dash -= step
+        }
+        let at = d.fighters[who].hero
+        hurt_once(mut d, who, at, DASH_HIT_REACH, d.fighters[who].dash_bit, d.fighters[who].dash_damage, room, floor, mut won)
+    }
+    won
+}

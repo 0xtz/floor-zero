@@ -1,0 +1,68 @@
+/// Tests: the monster rush.
+namespace preview
+
+test "monster rush triggers 1 in 8, never on floors 1, 5, 6 or 10, and never twice on a trip" {
+    let hits = 0u32
+    let total = 800u32
+    for seed in 1u64..=total.to_u64() {
+        let d = Dungeon { luck: seed * 1337u64 }
+        // excluded floors never get a rush
+        for bad in [1u32, 5u32, 6u32, 10u32] {
+            plan_rush(mut d, bad)
+            assert !d.is_rush_floor
+        }
+        plan_rush(mut d, 2u32)
+        if d.is_rush_floor { hits += 1u32 }
+        // after a rush happened, no later floor in the same trip can get one
+        d.had_rush = true
+        for f in 2u32..=9u32 {
+            plan_rush(mut d, f)
+            assert !d.is_rush_floor
+        }
+    }
+    // expect ~100/800 (12.5%); wide band so hash changes don't flake
+    assert hits >= 70u32 && hits <= 130u32
+}
+
+test "monster rush warns, spawns 70 percent HP without advancing wave, ends with crystal and double stones" {
+    let d = Dungeon { luck: 100u64, is_rush_floor: true, wave_spawned: 3u32, spawned: 3u32, killed: 3u32 }
+    // floor 2 needs 6 kills -> half is 3
+    assert rush_step(mut d, 2u32, 50u32) == RUSH_EVENT_WARN
+    assert d.rush_state == RUSH_WARN && d.had_rush && rush_shown(d) == 1.0
+    // no spawning during the 2 s warning
+    for _ in 0u32..39u32 {
+        assert rush_step(mut d, 2u32, 50u32) == RUSH_EVENT_NONE
+        spawn_some(mut d, 2u32, 50u32)
+    }
+    assert d.foes.len() == 0u64 && d.rush_state == RUSH_WARN
+    // 2 s finishes -> active rush begins
+    assert rush_step(mut d, 2u32, 50u32) == RUSH_EVENT_NONE
+    assert d.rush_state == RUSH_ACTIVE && rush_shown(d) == 2.0
+    spawn_some(mut d, 2u32, 50u32)
+    assert d.foes.len() == 1u64
+    let f = d.foes[0]
+    let expected_hp = part_of(scaled_max_hp(d, 2u32, f.kind), RUSH_HP_PCT)
+    assert f.is_rush && f.hp == expected_hp && d.wave_spawned == 3u32
+    // rush stone picked up during active rush banks bonus until survived
+    let worth = monster_of(2u32, f.kind).stone_value
+    d.stones.push(Stone { kind: f.kind, at: d.fighters[0].hero, is_rush: true })
+    let found = pick_up_stones(mut d, 0u64, 2u32)
+    assert found.count == 1u32 && found.value == worth && d.rush_bonus_value == worth
+    // another rush stone stays on floor until after survival
+    d.stones.push(Stone { kind: f.kind, at: d.fighters[0].hero, is_rush: true })
+    // finish remaining 20 s: kills clear the floor, wave_spawned must not leave a fresh wave waiting
+    d.killed = kills_needed(2u32)
+    for _ in 0u32..399u32 {
+        assert rush_step(mut d, 2u32, 50u32) == RUSH_EVENT_NONE
+    }
+    assert rush_step(mut d, 2u32, 50u32) == RUSH_EVENT_SURVIVED
+    assert d.rush_state == RUSH_DONE && rush_shown(d) == 0.0
+    assert d.wave_spawned >= kills_needed(2u32) && d.respawn_ms == pace_of(2u32).wave_ms
+    // the crystal lies beside him, and the rush stone he did not pick up yet pays double
+    assert d.stones.len() == 2u64 && distance(d.stones[1].at, d.fighters[0].hero) > PICKUP_REACH
+    d.stones[1].at = d.fighters[0].hero
+    let after = pick_up_stones(mut d, 0u64, 2u32)
+    assert after.crystals == 1u32 && after.value == worth * 2u32 + SHOP[CRYSTAL].amount
+    // surviving again never fires
+    assert rush_step(mut d, 2u32, 50u32) == RUSH_EVENT_NONE
+}
