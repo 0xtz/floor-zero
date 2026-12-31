@@ -699,8 +699,8 @@ priv fn fall(mut s: Model, ms: u32) {
     s.ui_rev += 1u32
 }
 
-// DanMachi-style steep curve: 50 -> 200 -> 450 -> 800 -> 1250 XP
-priv fn xp_needed(level: u32) -> u32 { 50u32 * (level + 1u32) * (level + 1u32) }
+// steeper curve after level 1: keeps level 0 -> 1 fast (50), always >= the old curve so existing saves load
+priv fn xp_needed(level: u32) -> u32 { 50u32 * (level + 1u32) * (level + 1u32) + 250u32 * level * level * level }
 
 priv const POINTS_PER_LEVEL: u32 = 2u32
 priv const STAT_HP: u32 = 0u32
@@ -1031,7 +1031,7 @@ priv fn arrive(mut s: Model) {
         s.dungeon.props.clear()
         if s.floor > s.best_floor { s.best_floor = s.floor }
     }
-    let needed = kills_needed(s.floor)
+    let needed = scaled_kills_needed(s.dungeon, s.floor)
     let hint = deep_caves_level(s.floor)
     let is_open = s.floor <= s.best_floor && s.floor < LAST_FLOOR
     s.message = if s.floor == LAST_FLOOR {
@@ -1226,7 +1226,7 @@ priv fn reward(mut s: Model, mine: Kills, helped: Kills = Kills {}) {
     add_kills(mut won, mine)
     if won.count == 0u32 { return }
     let had_skill = has_power_strike(s)
-    let was_cleared = s.dungeon.killed - won.count >= kills_needed(s.floor)
+    let was_cleared = s.dungeon.killed - won.count >= scaled_kills_needed(s.dungeon, s.floor)
     s.trip_xp += won.xp
     s.fights_won += mine.count
     s.message = "Defeated ${won.name} · +${won.xp} XP"
@@ -2107,8 +2107,8 @@ test "stones picked up are kept in town, lost on death, and left behind on the f
     assert s.magic_stones == 3u32 && s.trip_stones == 0u32
 }
 
-test "levels follow the DanMachi curve (50 then 200), restore full HP, and grant spendable stat points" {
-    let s = Model { in_town: false, hero_hp: 4u32, trip_xp: 260u32 }
+test "levels follow the steeper curve (50 then 450), restore full HP, and grant spendable stat points" {
+    let s = Model { in_town: false, hero_hp: 4u32, trip_xp: 510u32 }
     go_town(mut s)
     assert s.hero_level == 2u32
     assert s.hero_xp == 10u32
@@ -2226,14 +2226,14 @@ test "deeper floors are stronger" {
 test "the kill count opens the stairs, cleared floors stay open, and trips restart at floor 1" {
     let s = Model {}
     enter_middle(mut s)
-    assert s.message == "Floor 1 · defeat 4 · level 0+"
-    s.dungeon.killed = 3u32
+    assert s.message == "Floor 1 · defeat 5 · level 0+"
+    s.dungeon.killed = 4u32
     go_deeper(mut s)
     assert s.floor == 1u32
     // clearing floor 1 raises best_floor at once
     s.dungeon.foes.push(Foe { hp: 1u32 })
     swing_at_foes(mut s, true)
-    assert s.dungeon.killed == 4u32 && s.best_floor == 1u32
+    assert s.dungeon.killed == 5u32 && s.best_floor == 1u32
     // the hero has to walk onto the stairs from outside
     s.dungeon.fighters[ME].hero = Walker { x: STAIRS_X, y: STAIRS_Y }
     tick(mut s, 0, 0, 0u32, 16u32)
@@ -2241,7 +2241,7 @@ test "the kill count opens the stairs, cleared floors stay open, and trips resta
     s.dungeon.fighters[ME].hero = Walker { x: STAIRS_X, y: STAIRS_Y + 80.0 }
     for _ in 0u32..60u32 { if s.floor == 1u32 { tick(mut s, 0, -1, 0u32, 16u32) } }
     assert s.floor == 2u32 && s.dungeon.killed == 0u32
-    assert s.message == "Floor 2 · defeat 5 · level 1+"
+    assert s.message == "Floor 2 · defeat 6 · level 1+"
     // he stands in the south door of the next floor, and it does not send him to town
     assert s.dungeon.fighters[ME].hero.x == EXIT_X && s.dungeon.fighters[ME].hero.y == EXIT_Y
     for _ in 0u32..30u32 { tick(mut s, 0, 0, 0u32, 16u32) }
@@ -2502,7 +2502,7 @@ test "the fang blade helps with the boss but does not replace levels" {
     assert SHOP[FANG_BLADE].amount == 2u32 * SHOP[2].amount && SHOP[FANG_BLADE].amount > SHOP[3].amount
     assert boss_wins(LAST_FLOOR, 5u32, true, false, MID_FANG_GEAR) == 0u32
     assert boss_wins(LAST_FLOOR, 6u32, true, false, BEST_FANG_GEAR) == 0u32
-    assert boss_wins(LAST_FLOOR, 8u32, true, false, MID_FANG_GEAR) > boss_wins(LAST_FLOOR, 8u32, true, false, MID_GEAR)
+    assert boss_wins(LAST_FLOOR, 9u32, true, false, MID_FANG_GEAR) > boss_wins(LAST_FLOOR, 9u32, true, false, MID_GEAR)
 }
 
 // the first level this hero wins at
@@ -3736,7 +3736,7 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
     } else if s.floor == DEEP_CAVES_SAFE {
         "FLOOR ${s.floor} · SAFE"
     } else {
-        "FLOOR ${s.floor} · ${s.dungeon.killed}/${kills_needed(s.floor)} KILLS"
+        "FLOOR ${s.floor} · ${s.dungeon.killed}/${scaled_kills_needed(s.dungeon, s.floor)} KILLS"
     }
     let xp_cap = xp_needed(s.hero_level)
     let xp_label = if s.trip_xp > 0u32 {
@@ -4057,25 +4057,26 @@ test "the town name hides after 2 seconds and shows again on the next arrival" {
 }
 
 test "buying needs gold, wears the best at once and never sells a weaker one" {
-    let s = at_guild(29u32)
+    let s = at_guild(34u32)
     buy(mut s, 1u64)
-    assert s.gold == 29u32 && s.hero_attack == 5u32
-    s.gold = 1000u32
+    assert s.gold == 34u32 && s.hero_attack == 5u32
+    s.gold = 2000u32
     buy(mut s, 1u64)
-    assert s.gold == 970u32 && s.hero_attack == 8u32
+    assert s.gold == 1965u32 && s.hero_attack == 8u32
     buy(mut s, 1u64)
     buy(mut s, 3u64)
     buy(mut s, 2u64)
-    assert s.gold == 770u32 && s.hero_attack == 17u32
+    assert s.gold == 865u32 && s.hero_attack == 17u32
     buy(mut s, 6u64)
     buy(mut s, 8u64)
     assert s.hero_defense == 7u32 && s.hero_speed == 6u32
     // both rings work together
+    s.gold = 2000u32
     buy(mut s, 10u64)
     buy(mut s, 11u64)
     assert s.hero_max_hp == 40u32 && s.hero_hp == 40u32 && power_wait(s) == POWER_MS / 2u32
     for _ in 0u32..9u32 { buy(mut s, BIG_POTION) }
-    assert s.items[BIG_POTION] == 3u32 && s.gold == 770u32 - 70u32 - 40u32 - 250u32 - 45u32
+    assert s.items[BIG_POTION] == 3u32 && s.gold == 2000u32 - 550u32 - 800u32 - 45u32
 }
 
 test "potions heal in the dungeon only, not at full hp and not while falling" {
@@ -4097,7 +4098,7 @@ test "potions heal in the dungeon only, not at full hp and not while falling" {
 }
 
 test "death and a reload keep gold, gear, potions and best floor" {
-    let s = at_guild(300u32)
+    let s = at_guild(1000u32)
     s.best_floor = 4u32
     buy(mut s, 2u64)
     buy(mut s, 10u64)
@@ -4112,7 +4113,7 @@ test "death and a reload keep gold, gear, potions and best floor" {
     assert write_save(s, mut words[0u64..53u64]) == 53u32
     let loaded = Model {}
     assert read_save(mut loaded, words[0u64..53u64])
-    assert loaded.gold == 115u32 && loaded.hero_attack == 12u32 && loaded.hero_hp == 40u32 && loaded.items[POTION] == 1u32 && loaded.best_floor == 4u32
+    assert loaded.gold == 165u32 && loaded.hero_attack == 12u32 && loaded.hero_hp == 40u32 && loaded.items[POTION] == 1u32 && loaded.best_floor == 4u32
     // an edited save cannot carry more than allowed
     words[18] = 99u32
     assert read_save(mut loaded, words[0u64..53u64]) && loaded.items[POTION] == 5u32
@@ -4178,7 +4179,7 @@ test "the new items are saved, and what is not sold cannot be bought or owned" {
     for i in BOMB..ITEM_COUNT { for _ in 0u32..9u32 { buy(mut s, i) } }
     assert s.items[BOMB] == 5u32 && s.items[GOLDEN_KEY] == 3u32 && s.items[SPELL_BOOK] == 1u32
     assert s.items[BLUE_POTION] == 3u32 && s.items[LANTERN] == 1u32 && s.items[SCROLL] == 2u32
-    assert s.items[14] == 0u32 && s.items[CRYSTAL] == 0u32 && s.gold == 1000u32 - 50u32 - 60u32 - 150u32 - 30u32 - 60u32 - 30u32
+    assert s.items[14] == 0u32 && s.items[CRYSTAL] == 0u32 && s.gold == 1000u32 - 50u32 - 60u32 - 300u32 - 30u32 - 60u32 - 30u32
     s.stat_points = 0u32
     let words: [u32; 53] = [0u32; 53]
     assert write_save(s, mut words[0u64..53u64]) == 53u32
@@ -4331,7 +4332,7 @@ test "a chest needs a key, says so once, and gives gold and only new gear" {
             gear += 1u32
         }
     }
-    assert gear >= 5u32 && s.items[3] == 1u32 && s.items[7] == 1u32
+    assert gear >= 4u32 && s.items[2] == 1u32 && s.items[6] == 1u32
     // the fang blade is only forged
     s.floor = 9u32
     for _ in 0u32..100u32 { find_gear(mut s) }
@@ -4439,13 +4440,13 @@ test "the fang blade needs a fang and gold, takes one of each, and is forged onc
     assert s.gold == 1000u32 && s.items[FANG_BLADE] == 0u32 && s.hero_attack == 5u32
     s.fangs = 2u32
     s.fangs_value = 160u32
-    s.gold = 149u32
+    s.gold = 849u32
     assert offer(s, FANG_BLADE) == TOO_POOR
     buy(mut s, FANG_BLADE)
-    assert s.gold == 149u32 && s.fangs == 2u32 && s.items[FANG_BLADE] == 0u32
+    assert s.gold == 849u32 && s.fangs == 2u32 && s.items[FANG_BLADE] == 0u32
     // it is better than the Magic Sword
     s.items[3] = 1u32
-    s.gold = 151u32
+    s.gold = 851u32
     s.choice = FANG_BLADE
     tick(mut s, 0, 0, TAPS_USE, 16u32)
     assert s.message == "Forged Fang Blade" && s.gold == 1u32 && s.fangs == 1u32 && s.fangs_value == 80u32 && s.items[FANG_BLADE] == 1u32 && s.hero_attack == 19u32
@@ -4978,7 +4979,7 @@ test "the numbers for the map fit TICK_CAP in web/window.js on the fullest floor
     for floor in 1u32..=LAST_FLOOR { if kills_needed(floor) > most_foes { most_foes = kills_needed(floor) } }
     // no more monsters than one wave, 13 props for each fighter: see Dungeon
     let most = TICK_HEADER + most_foes.to_u64() * 7u64 + MAX_FLOOR_STONES * 3u64 + MOST_FIGHTERS * 13u64 * 5u64 + (MOST_FIGHTERS - 1u64) * HELPER_SIZE
-    assert most == 545u64 && most <= 1024u64
+    assert most == 573u64 && most <= 1024u64
 }
 
 test "a helper without a role comes along to the next floor, and changes nothing for the hero" {
@@ -5138,6 +5139,9 @@ test "a hit by hand, bolt, bomb or skill gives the lead for 6 seconds, a miss an
 
 test "a helper hits every 900 ms, the nearest monster within 350 pixels of me" {
     let s = with_helpers([IRON_DELVER], 0u32)
+    // keep the test room free of uninvited floor-crack spawns
+    s.dungeon.wave_spawned = 999u32
+    s.dungeon.respawn_ms = 999999u32
     // the monster is held in place
     let foe = Foe { hp: 9000u32, at: Walker { x: ROOM_SPAWN_X + 60.0 }, state: FOE_EMERGE }
     s.dungeon.foes.push(foe)
@@ -5336,18 +5340,19 @@ test "a scout says when a new floor has a chest" {
 test "helper kills give XP, stones and the stairs, but not Power Strike" {
     let s = with_helpers([IRON_DELVER, MOSS_SCOUT], 0u32)
     s.fights_won = POWER_STRIKE_AT - 1u32
-    for i in 0u32..kills_needed(1u32) {
+    let need = scaled_kills_needed(s.dungeon, 1u32)
+    for i in 0u32..need {
         assert !is_floor_open(s)
         s.dungeon.foes.push(Foe { hp: 1u32, at: Walker { x: ROOM_SPAWN_X + 100.0 }, state: FOE_REST })
         s.dungeon.fighters[ME].lead_ms = LEAD_MS
         for _ in 0u32..200u32 { if s.dungeon.killed == i { tick(mut s, 0, 0, 0u32, 16u32) } }
         assert s.dungeon.killed == i + 1u32
     }
-    assert s.fights_won == POWER_STRIKE_AT - 1u32 && !has_power_strike(s) && s.trip_xp == 4u32 * cave_slime().xp
-    assert is_floor_open(s) && s.best_floor == 1u32 && s.dungeon.stones.len() + s.trip_stones.to_u64() >= 4u64
+    assert s.fights_won == POWER_STRIKE_AT - 1u32 && !has_power_strike(s) && s.trip_xp == need * cave_slime().xp
+    assert is_floor_open(s) && s.best_floor == 1u32 && s.dungeon.stones.len() + s.trip_stones.to_u64() >= need.to_u64()
     // the last one that is needed is mine, and a helper gets one in the same moment
     let both = with_helpers([IRON_DELVER], 0u32)
-    both.dungeon.killed = kills_needed(1u32) + 1u32
+    both.dungeon.killed = scaled_kills_needed(both.dungeon, 1u32) + 1u32
     reward(mut both, Kills { count: 1u32, xp: 5u32, name: "A" }, Kills { count: 1u32, xp: 5u32, name: "B" })
     assert both.best_floor == 1u32 && both.fights_won == 1u32 && both.trip_xp == 10u32 && both.message == "Floor 1 cleared!"
     // the boss too
@@ -5576,6 +5581,9 @@ test "a mage follows the 6 second lead and green_archmage uses CHILL" {
 test "the healer takes the weakest, me first on a tie, never fallen, never over full HP, waits 8 seconds, also out of combat" {
     // out of combat (no monsters, no lead): heals the weakest below 70%
     let s = with_helpers([DAWN_PATRON, IRON_DELVER, LANTERN_SAGE], 0u32)
+    // keep the test room free of uninvited floor-crack spawns
+    s.dungeon.wave_spawned = 999u32
+    s.dungeon.respawn_ms = 999999u32
     // me: 10/20 (50%), iron_delver: 12/40 (30%), lantern_sage: 0/14 (fallen!), dawn_patron: 16/16 (100%)
     s.hero_hp = 10u32
     s.dungeon.fighters[2].hp = 12u32
@@ -5624,14 +5632,15 @@ test "the healer takes the weakest, me first on a tie, never fallen, never over 
 test "mage kills count for XP, stones and stairs, but not Power Strike" {
     let s = with_helpers([LANTERN_SAGE], 0u32)
     s.fights_won = POWER_STRIKE_AT - 1u32
-    for i in 0u32..kills_needed(1u32) {
+    let need = scaled_kills_needed(s.dungeon, 1u32)
+    for i in 0u32..need {
         s.dungeon.foes.push(Foe { hp: 1u32, at: Walker { x: ROOM_SPAWN_X + 160.0 }, state: FOE_REST })
         s.dungeon.fighters[ME].lead_ms = LEAD_MS
         for _ in 0u32..200u32 { if s.dungeon.killed == i { tick(mut s, 0, 0, 0u32, 16u32) } }
         assert s.dungeon.killed == i + 1u32
     }
-    assert s.fights_won == POWER_STRIKE_AT - 1u32 && !has_power_strike(s) && s.trip_xp == 4u32 * cave_slime().xp
-    assert is_floor_open(s) && s.best_floor == 1u32 && s.dungeon.stones.len() >= 4u64
+    assert s.fights_won == POWER_STRIKE_AT - 1u32 && !has_power_strike(s) && s.trip_xp == need * cave_slime().xp
+    assert is_floor_open(s) && s.best_floor == 1u32 && s.dungeon.stones.len() >= need.to_u64()
 }
 
 // all the bombs one can carry, and the spell book
@@ -5639,7 +5648,7 @@ priv const TOOL_SET: [u32; 21] = [0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32
 
 test "bombs and the fire bolt help with the boss but do not replace levels" {
     assert boss_wins(LAST_FLOOR, 3u32, false, false, TOOL_SET) == 0u32
-    assert boss_wins(DEEP_CAVES_MINI_BOSS, 4u32, false, false, TOOL_SET) > boss_wins(DEEP_CAVES_MINI_BOSS, 4u32, false, false)
+    assert boss_wins(DEEP_CAVES_MINI_BOSS, 5u32, false, false, TOOL_SET) > boss_wins(DEEP_CAVES_MINI_BOSS, 5u32, false, false)
 }
 
 /// Applies `change` to `s` and returns the command sink.

@@ -501,7 +501,7 @@ test "one dies or goes home: he keeps what is his, the others go on, and nobody 
     assert p.players[1].in_town && p.players[1].hero_xp == 40u32 && p.players[1].times_run == 0u32
     assert p.dungeon.fighters.len() == 3u64 && p.dungeon.fighters[1].is_gone && !p.dungeon.fighters[2].is_gone
     // with one on the floor the stairs wait
-    p.dungeon.killed = kills_needed(1u32)
+    p.dungeon.killed = scaled_kills_needed(p.dungeon, 1u32)
     p.dungeon.fighters[2].hero = Walker { x: STAIRS_X, y: STAIRS_Y }
     p.dungeon.fighters[2].is_off_stairs = true
     assert party_step(mut p, 16u32) && p.floor == 1u32
@@ -523,7 +523,7 @@ test "one dies or goes home: he keeps what is his, the others go on, and nobody 
 
 test "two kills in one moment clear the floor for all, each gets only his own xp" {
     let p = party_in_middle(3u64, 4u32)
-    let need = kills_needed(1u32)
+    let need = scaled_kills_needed(p.dungeon, 1u32)
     p.dungeon.killed = need - 1u32
     for i in 0u64..2u64 {
         p.dungeon.fighters[i].hero.x += i.to_f32() * 300.0

@@ -11,9 +11,17 @@ const SIGHT: f32 = 420.0
 // with a lantern
 const LANTERN_SIGHT: f32 = 240.0
 const LOSE_SIGHT: f32 = 700.0
-const SPAWN_DISTANCE: f32 = 240.0
-// how far apart two monsters come out of the walls
-const SPAWN_APART: f32 = 150.0
+const SPAWN_DISTANCE: f32 = 200.0
+// how far apart two monsters come out of the walls or floor
+const SPAWN_APART: f32 = 110.0
+// prefer wall cracks within this reach of a hero, else open a visible floor crack nearby
+const NEAR_SPAWN_MAX: f32 = 460.0
+const FLOOR_SPAWN_MIN: f32 = 220.0
+const FLOOR_SPAWN_MAX: f32 = 360.0
+// keep floor-crack ambushes clear of the south exit so fights do not accidentally push players out
+const EXIT_SPAWN_CLEAR: f32 = 220.0
+// stagger between cracks in the same pack
+const PACK_GAP_MS: u32 = 240u32
 const FOE_REACH: f32 = 39.0
 // stepping back this far during the windup dodges the hit
 const FOE_HIT_REACH: f32 = 53.0
@@ -45,7 +53,7 @@ const HERO_REACH_SIDE: f32 = 41.0
 const SWING_MS: u32 = 380u32
 const POWER_MS: u32 = 4000u32
 const JUMP_MS: u32 = 450u32
-const JUMP_WAIT_MS: u32 = 950u32
+const JUMP_WAIT_MS: u32 = 1350u32
 const JUMP_HEIGHT: f32 = 46.0
 // how close the feet must come to a magic stone to pick it up
 const PICKUP_REACH: f32 = 22.0
@@ -147,7 +155,7 @@ const CHEST_AWAY: f32 = 60.0
 const OPEN_CHEST_MS: u32 = 1500u32
 // one opened chest in this many also has gear, never pricier than this for each floor
 const CHEST_GEAR_ODDS: u64 = 4u64
-const CHEST_GEAR_PRICE: u32 = 50u32
+const CHEST_GEAR_PRICE: u32 = 70u32
 const CHEST_GOLD: u32 = 20u32
 const CHEST_FLOOR_GOLD: u32 = 10u32
 
@@ -225,6 +233,8 @@ pub struct Foe {
     target: u64 = 0u64
     // on a boss floor: true after finishing an attack at a shield, so the next attack skips shields
     skip_shield: bool = false
+    // spawned as part of a dungeon pack: chases the nearest living hero instead of wandering behind walls
+    is_pack: bool = false
 }
 
 // a magic stone on the floor. `kind` is the Foe.kind of the monster that dropped it
@@ -331,8 +341,10 @@ pub struct Dungeon {
     spawned: u32 = 0u32
     wave_spawned: u32 = 0u32
     killed: u32 = 0u32
-    spawn_ms: u32 = 500u32
+    spawn_ms: u32 = 300u32
     respawn_ms: u32 = 0u32
+    pack_left: u32 = 0u32
+    spawn_turn: u64 = 0u64
     luck: u64 = 1u64
 }
 
@@ -357,7 +369,52 @@ fn monster_of(floor: u32, kind: u32) -> Monster {
 }
 fn kills_needed(floor: u32) -> u32 { deep_caves_kills(floor) }
 fn pace_of(floor: u32) -> Pace { deep_caves_pace(floor) }
-fn is_cleared(d: Dungeon, floor: u32) -> bool { d.killed >= kills_needed(floor) }
+
+// real non-helper heroes still in the dungeon (at least 1 so scaling never drops to 0)
+fn live_heroes(d: Dungeon) -> u64 {
+    let n = 0u64
+    for a in d.fighters { if !a.is_helper && !a.is_gone { n += 1u64 } }
+    if n == 0u64 { 1u64 } else { n }
+}
+
+// active helpers with a fighting role still on the floor (a helper without a role changes nothing)
+fn active_helpers(d: Dungeon) -> u64 {
+    let n = 0u64
+    for a in d.fighters { if a.is_helper && a.role != NO_ROLE && !a.is_gone { n += 1u64 } }
+    n
+}
+
+fn scaled_kills_needed(d: Dungeon, floor: u32) -> u32 {
+    let base = kills_needed(floor)
+    if base <= 1u32 || is_boss_floor(floor) { return base }
+    let heroes = live_heroes(d)
+    let idx = if heroes > 4u64 { 3u64 } else { heroes - 1u64 }
+    let pct = PARTY_KILLS_PCT[idx] + active_helpers(d).to_u32() * HELPER_KILLS_PCT
+    part_of(base, pct)
+}
+
+fn scaled_most(d: Dungeon, floor: u32) -> u32 {
+    let pace = pace_of(floor)
+    if is_boss_floor(floor) || pace.most == 0u32 { return pace.most }
+    pace.most + (live_heroes(d) - 1u64).to_u32() * PARTY_EXTRA_MOST + active_helpers(d).to_u32()
+}
+
+fn scaled_pack(d: Dungeon, floor: u32) -> u32 {
+    let pace = pace_of(floor)
+    if is_boss_floor(floor) || pace.pack == 0u32 { return pace.pack }
+    pace.pack + (live_heroes(d) - 1u64).to_u32() * PARTY_EXTRA_PACK
+}
+
+// helpers add no monster HP and no boss HP; real players scale both
+fn scaled_max_hp(d: Dungeon, floor: u32, kind: u32) -> u32 {
+    let base = monster_of(floor, kind).max_hp
+    let heroes = live_heroes(d)
+    let idx = if heroes > 4u64 { 3u64 } else { heroes - 1u64 }
+    let pct = if is_boss_floor(floor) { PARTY_BOSS_HP_PCT[idx] } else { PARTY_HP_PCT[idx] }
+    part_of(base, pct)
+}
+
+fn is_cleared(d: Dungeon, floor: u32) -> bool { d.killed >= scaled_kills_needed(d, floor) }
 fn dungeon_room(floor: u32) -> str { cave_room(floor) }
 // web/map.js draws FOE_EMERGE with 1000 ms for the crack and LEAP_MS for the leap
 fn shown_state_ms(f: Foe, floor: u32) -> f32 {
@@ -431,8 +488,10 @@ fn enter_floor(mut d: Dungeon) {
     d.spawned = 0u32
     d.wave_spawned = 0u32
     d.killed = 0u32
-    d.spawn_ms = 500u32
+    d.spawn_ms = 300u32
     d.respawn_ms = 0u32
+    d.pack_left = 0u32
+    d.spawn_turn = 0u64
     let helpers = 0u64
     for i in 0u64..d.fighters.len() {
         // they come in through the south door, helpers beside the heroes
@@ -477,24 +536,86 @@ fn sees(room: str, a: Walker, b: Walker) -> bool {
     true
 }
 
+fn is_spawn_free(d: Dungeon, at: Walker) -> bool {
+    for i in 0u64..d.fighters.len() {
+        // only heroes count: a helper near the stone circle must not keep the boss away
+        if !d.fighters[i].is_helper && !d.fighters[i].is_gone && distance(at, d.fighters[i].hero) <= SPAWN_DISTANCE { return false }
+    }
+    for i in 0u64..d.foes.len() {
+        if distance(at, d.foes[i].at) < SPAWN_APART { return false }
+    }
+    true
+}
+
+// picks a living non-helper hero to spawn near, rotating across party members
+fn spawn_anchor(mut d: Dungeon) -> u64 {
+    let heroes: Vec<u64> = []
+    for i in 0u64..d.fighters.len() {
+        if !d.fighters[i].is_helper && !d.fighters[i].is_gone { heroes.push(i) }
+    }
+    if heroes.len() == 0u64 { return 0u64 }
+    let pick = heroes[d.spawn_turn % heroes.len()]
+    d.spawn_turn += 1u64
+    pick
+}
+
+fn spawn_pack_alert(d: Dungeon, anchor: u64) -> bool {
+    // keep Lantern stealth meaningful: a hero carrying one is not auto-hunted from out of sight
+    d.fighters[anchor].sight >= SIGHT
+}
+
+fn add_foe(mut d: Dungeon, floor: u32, kind: u32, at: Walker, is_pack: bool) {
+    d.foes.push(Foe { kind, at, hp: scaled_max_hp(d, floor, kind), state: FOE_EMERGE, is_pack })
+    d.spawned += 1u32
+    d.wave_spawned += 1u32
+}
+
+// direction table for visible floor-crack spawns around the anchor (8 compass + 8 half steps)
+const FLOOR_DIRS: [(f32, f32); 16] = [
+    (1.0, 0.0), (0.9239, 0.3827), (0.7071, 0.7071), (0.3827, 0.9239),
+    (0.0, 1.0), (-0.3827, 0.9239), (-0.7071, 0.7071), (-0.9239, 0.3827),
+    (-1.0, 0.0), (-0.9239, -0.3827), (-0.7071, -0.7071), (-0.3827, -0.9239),
+    (0.0, -1.0), (0.3827, -0.9239), (0.7071, -0.7071), (0.9239, -0.3827),
+]
+
 fn spawn(mut d: Dungeon, floor: u32) {
     // regular floors mix the main monster (2 of 3) with the floor's other monster (1 of 3)
     let is_mixed = !is_boss_floor(floor)
     let kind = if is_mixed && roll(mut d, 3u64) == 0u64 { 1u32 } else { 0u32 }
+    if is_boss_floor(floor) {
+        if is_spawn_free(d, BOSS_SPAWN) { add_foe(mut d, floor, kind, BOSS_SPAWN, false) }
+        return
+    }
+    let anchor = spawn_anchor(mut d)
+    let hero = d.fighters[anchor].hero
+    let room = dungeon_room(floor)
+    let alert = spawn_pack_alert(d, anchor)
+    // 1. prefer free wall cracks close to the hero and in sight
+    let near_walls: Vec<Walker> = []
+    for i in 0u64..CAVE_SPAWN_COUNT {
+        let at = CAVE_SPAWNS[i]
+        if distance(at, hero) <= NEAR_SPAWN_MAX && is_spawn_free(d, at) && sees(room, hero, at) { near_walls.push(at) }
+    }
+    if near_walls.len() > 0u64 {
+        add_foe(mut d, floor, kind, near_walls[roll(mut d, near_walls.len())], alert)
+        return
+    }
+    // 2. open a visible floor crack within reach so nobody searches across the room
+    for _ in 0u32..24u32 {
+        let dir = FLOOR_DIRS[roll(mut d, 16u64)]
+        let range = FLOOR_SPAWN_MIN + roll(mut d, (FLOOR_SPAWN_MAX - FLOOR_SPAWN_MIN + 1.0).to_u64()).to_f32()
+        let at = Walker { x: hero.x + dir.0 * range, y: hero.y + dir.1 * range, facing: FACE_UP }
+        if distance(at, Walker { x: EXIT_X, y: EXIT_Y }) < EXIT_SPAWN_CLEAR { continue }
+        if feet_fit(room, at.x, at.y) && sees(room, hero, at) && is_spawn_free(d, at) {
+            add_foe(mut d, floor, kind, at, alert)
+            return
+        }
+    }
+    // 3. fallback to any free wall crack (cramped corners or blocked sight)
     for _ in 0u32..20u32 {
-        let at = if is_boss_floor(floor) { BOSS_SPAWN } else { CAVE_SPAWNS[roll(mut d, CAVE_SPAWN_COUNT)] }
-        let is_free = true
-        for i in 0u64..d.fighters.len() {
-            // only heroes count: a helper near the stone circle must not keep the boss away
-            if !d.fighters[i].is_helper && !d.fighters[i].is_gone && distance(at, d.fighters[i].hero) <= SPAWN_DISTANCE { is_free = false }
-        }
-        for i in 0u64..d.foes.len() {
-            if distance(at, d.foes[i].at) < SPAWN_APART { is_free = false }
-        }
-        if is_free {
-            d.foes.push(Foe { kind, at, hp: monster_of(floor, kind).max_hp, state: FOE_EMERGE })
-            d.spawned += 1u32
-            d.wave_spawned += 1u32
+        let at = CAVE_SPAWNS[roll(mut d, CAVE_SPAWN_COUNT)]
+        if is_spawn_free(d, at) {
+            add_foe(mut d, floor, kind, at, alert)
             return
         }
     }
@@ -511,11 +632,14 @@ fn alive_foes(d: Dungeon) -> u32 {
     n
 }
 
-// fills the floor up to a few at once. once a regular floor is emptied, waits a cooldown and spawns a fresh wave
+// fills the floor in small packs with a short breath between them.
+// once a regular floor is emptied, waits a cooldown and spawns a fresh wave
 fn spawn_some(mut d: Dungeon, floor: u32, ms: u32) {
     d.spawn_ms = less(d.spawn_ms, ms)
     let pace = pace_of(floor)
-    if d.wave_spawned >= kills_needed(floor) {
+    let needed = scaled_kills_needed(d, floor)
+    if d.wave_spawned >= needed {
+        d.pack_left = 0u32
         if is_boss_floor(floor) || d.foes.len() > 0u64 { return }
         if d.respawn_ms == 0u32 {
             d.respawn_ms = pace.wave_ms
@@ -529,10 +653,23 @@ fn spawn_some(mut d: Dungeon, floor: u32, ms: u32) {
         return
     }
     let alive = alive_foes(d)
-    if alive == 0u32 && d.spawn_ms > LONELY_SPAWN_MS { d.spawn_ms = LONELY_SPAWN_MS }
-    if d.spawn_ms > 0u32 || alive >= pace.most { return }
+    let most = scaled_most(d, floor)
+    if alive >= most {
+        d.pack_left = 0u32
+        return
+    }
+    if alive == 0u32 && d.pack_left == 0u32 && d.spawn_ms > LONELY_SPAWN_MS { d.spawn_ms = LONELY_SPAWN_MS }
+    if d.spawn_ms > 0u32 { return }
+    if d.pack_left == 0u32 {
+        let left_in_wave = needed - d.wave_spawned
+        let room_for = most - alive
+        let pack = scaled_pack(d, floor)
+        let n = if pack < room_for { pack } else { room_for }
+        d.pack_left = if n < left_in_wave { n } else { left_in_wave }
+    }
     spawn(mut d, floor)
-    d.spawn_ms = pace.spawn_ms
+    if d.pack_left > 0u32 { d.pack_left -= 1u32 }
+    d.spawn_ms = if d.pack_left > 0u32 { PACK_GAP_MS } else { pace.spawn_ms }
 }
 
 fn set_state(mut f: Foe, state: u32) {
@@ -668,7 +805,8 @@ fn helper_acts(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, ms: u32,
         return true
     }
     let a = d.fighters[i]
-    if distance(a.hero, hero) > FOLLOW_LOST { return false }
+    // catch up smoothly before FOLLOW_LOST when the hero dashes away from a fight
+    if distance(a.hero, hero) > LEAD_REACH + 20.0 { return false }
     let step = walk_speed(a.speed) * role.walk * ms.to_f32() / 1000.0
     let prey = if is_led { find_prey(d, hero, a.hero, room, a.role == MAGE) } else { d.foes.len() }
     if prey < d.foes.len() {
@@ -973,6 +1111,19 @@ fn find_target(d: Dungeon, mut f: Foe, room: str) {
     f.path.detour_ms = 0u32
 }
 
+// nearest standing non-ignored fighter regardless of sight (used by spawned pack monsters)
+fn nearest_fighter(d: Dungeon, at: Walker) -> u64 {
+    let found = d.fighters.len()
+    let nearest = 99999.0
+    for i in 0u64..d.fighters.len() {
+        let a = d.fighters[i]
+        if is_ignored(a) { continue }
+        let far = distance(at, a.hero)
+        if far < nearest { found = i; nearest = far }
+    }
+    found
+}
+
 // one foe for `ms`. returns true at the moment its attack lands on its target
 fn think(mut d: Dungeon, mut f: Foe, room: str, floor: u32, ms: u32) -> bool {
     f.state_ms += ms
@@ -989,6 +1140,14 @@ fn think(mut d: Dungeon, mut f: Foe, room: str, floor: u32, ms: u32) -> bool {
                 set_state(mut f, FOE_CHASE)
                 return false
             }
+            if f.is_pack {
+                let hunted = nearest_fighter(d, f.at)
+                if hunted < d.fighters.len() {
+                    f.target = hunted
+                    set_state(mut f, FOE_CHASE)
+                    return false
+                }
+            }
             if f.state_ms > 1200u32 {
                 f.state_ms = 0u32
                 f.path.way_x = roll(mut d, 3u64).to_f32() - 1.0
@@ -997,7 +1156,7 @@ fn think(mut d: Dungeon, mut f: Foe, room: str, floor: u32, ms: u32) -> bool {
             step_to(mut f.at, room, f.at.x + f.path.way_x * 100.0, f.at.y + f.path.way_y * 100.0, step * 0.4)
         }
         FOE_CHASE => {
-            if far > LOSE_SIGHT {
+            if far > LOSE_SIGHT && !f.is_pack {
                 set_state(mut f, FOE_WANDER)
             } else if far < FOE_REACH && sees(room, f.at, hero) {
                 f.at.facing = if hero.x > f.at.x { FACE_RIGHT } else { FACE_LEFT }
@@ -1505,7 +1664,8 @@ test "deeper floors spawn faster, and an empty floor never waits long" {
     for floor in 2u32..DEEP_CAVES_FLOORS {
         if is_boss_floor(floor) || floor == DEEP_CAVES_SAFE { continue }
         let prev = fight_floor_above(floor)
-        assert time_to_spawn(floor, 3u64) < time_to_spawn(prev, 3u64)
+        assert pace_of(floor).spawn_ms < pace_of(prev).spawn_ms
+        assert time_to_spawn(floor, 3u64) <= time_to_spawn(prev, 3u64)
         assert pace_of(floor).wave_ms < pace_of(prev).wave_ms
         assert pace_of(floor).most >= pace_of(prev).most
     }
@@ -1520,8 +1680,8 @@ test "regular floors respawn after a cooldown once cleared, bosses do not" {
     // start cooldown
     spawn_some(mut d, 1u32, 50u32)
     assert d.foes.len() == 0u64 && d.respawn_ms == pace_of(1u32).wave_ms
-    // tick just under cooldown: still empty
-    for _ in 0u32..150u32 { spawn_some(mut d, 1u32, 50u32) }
+    // tick just under cooldown: still empty (floor 1 wave_ms = 6000)
+    for _ in 0u32..110u32 { spawn_some(mut d, 1u32, 50u32) }
     assert d.foes.len() == 0u64
     // finish cooldown + one spawn tick: fresh monster arrives
     for _ in 0u32..20u32 { spawn_some(mut d, 1u32, 50u32) }
@@ -1831,6 +1991,59 @@ test "a helper starts and stops without shaking, and appears beside a hero who i
         let at = helper_place(back, n, room)
         assert feet_fit(room, at.x, at.y) && distance(at, back) >= HELPER_SIDE
     }
+}
+
+test "monsters spawn within reach and pack monsters chase immediately" {
+    for floor in [1u32, 3u32, 7u32, 9u32] {
+        let room = dungeon_room(floor)
+        let d = Dungeon { luck: floor.to_u64() * 313u64, fighters: [Fighter { hero: Walker { x: 1008.0, y: 1020.0 } }] }
+        spawn(mut d, floor)
+        assert d.foes.len() == 1u64
+        let f = d.foes[0]
+        assert feet_fit(room, f.at.x, f.at.y)
+        assert distance(f.at, d.fighters[0].hero) > SPAWN_DISTANCE
+        assert distance(f.at, d.fighters[0].hero) <= NEAR_SPAWN_MAX
+        assert distance(f.at, Walker { x: EXIT_X, y: EXIT_Y }) >= EXIT_SPAWN_CLEAR
+        assert f.is_pack
+        // emerge finishes -> wanders 1 tick -> immediately hunts the hero even across walls
+        let wait = monster_of(floor, f.kind).crack_ms + LEAP_MS + 50u32
+        for _ in 0u32..wait / 50u32 + 2u32 { let _ = move_foes(mut d, room, floor, 50u32) }
+        assert d.foes[0].state == FOE_CHASE
+    }
+}
+
+test "party scaling gives 1.8x for 2 players, 2.6x for 3 players, helpers add monsters only, and leaving scales down" {
+    let one = Dungeon { fighters: [Fighter {}] }
+    let two = Dungeon { fighters: [Fighter {}, Fighter {}] }
+    let three = Dungeon { fighters: [Fighter {}, Fighter {}, Fighter {}] }
+    let with_helper = Dungeon { fighters: [Fighter {}, Fighter { is_helper: true, role: SHIELD }] }
+    let with_idle = Dungeon { fighters: [Fighter {}, Fighter { is_helper: true, role: NO_ROLE }] }
+    let base_hp = monster_of(7u32, 0u32).max_hp
+    let base_kills = kills_needed(7u32)
+    // regular floor hard factor = (kills * hp) / solo
+    let h1 = scaled_kills_needed(one, 7u32) * scaled_max_hp(one, 7u32, 0u32)
+    let h2 = scaled_kills_needed(two, 7u32) * scaled_max_hp(two, 7u32, 0u32)
+    let h3 = scaled_kills_needed(three, 7u32) * scaled_max_hp(three, 7u32, 0u32)
+    assert h1 == base_kills * base_hp
+    assert h2 * 100u32 >= h1 * 170u32 && h2 * 100u32 <= h1 * 195u32
+    assert h3 * 100u32 >= h1 * 245u32 && h3 * 100u32 <= h1 * 280u32
+    // boss floors stay 1 monster and scale HP by 1.8x and 2.6x exactly
+    let b1 = scaled_max_hp(one, DEEP_CAVES_FLOORS, 0u32)
+    assert scaled_kills_needed(three, DEEP_CAVES_FLOORS) == 1u32
+    assert scaled_max_hp(two, DEEP_CAVES_FLOORS, 0u32) == part_of(b1, 180u32)
+    assert scaled_max_hp(three, DEEP_CAVES_FLOORS, 0u32) == part_of(b1, 260u32)
+    // helpers add monsters only, no extra HP or boss HP; a role-less helper adds nothing
+    assert scaled_kills_needed(with_helper, 7u32) > base_kills
+    assert scaled_max_hp(with_helper, 7u32, 0u32) == base_hp
+    assert scaled_max_hp(with_helper, DEEP_CAVES_FLOORS, 0u32) == b1
+    assert scaled_kills_needed(with_idle, 7u32) == base_kills
+    assert scaled_most(with_idle, 7u32) == scaled_most(one, 7u32)
+    // when a friend leaves, next spawns and kill goal count for who is left
+    two.fighters[1].is_gone = true
+    assert live_heroes(two) == 1u64
+    assert scaled_kills_needed(two, 7u32) == base_kills
+    assert scaled_max_hp(two, 7u32, 0u32) == base_hp
+    assert scaled_max_hp(two, DEEP_CAVES_FLOORS, 0u32) == b1
 }
 
 test "monsters ignore a helper without a role" {
