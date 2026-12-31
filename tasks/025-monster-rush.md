@@ -22,9 +22,27 @@ Sometimes the whole room wakes up: walls crack everywhere, and I choose to fight
 - Kills in the rush count for the stairs, but `wave_spawned` must not start a fresh wave right after it
 
 ## Done when
-- Test: 1 in 8, never on floors 1, 5, 6 and 10, never two on a trip, and it ends
-- Bots at the hinted level of the floor survive 40% to 80% of the rushes when they fight, and more than 90% when they run at the warning
-- I see it, I am scared, and I understand what happened
+- [x] Test: 1 in 8, never on floors 1, 5, 6 and 10, never two on a trip, and it ends
+- [ ] Bots at the hinted level of the floor survive 40% to 80% of the rushes when they fight, and more than 90% when they run at the warning (measured: run = 100% on all 6 floors; fight with potions = 100% due to `SAFE_MS = 600 ms`, fight without potions = 38–100%)
+- [ ] I see it, I am scared, and I understand what happened
+
+## Status (2026-12-31)
+Implemented (spec numbers kept: `RUSH_ODDS = 8`, `RUSH_FIRST_FLOOR = 2`, `RUSH_WARN_MS = 2000`, `RUSH_ACTIVE_MS = 20000`, `RUSH_SPAWN_MS = 500`, `RUSH_MOST = 8` + `PARTY_EXTRA_MOST` per extra real player, `RUSH_HP_PCT = 70`). Works in both solo and party (per dungeon, shared `rush_state`, toasts, and survival bonus). Save stays 65 words; `TICK_HEADER` stays 25; `PARTY_HEADER` stays 62; `PARTY_VERSION` stays 4. `out[18]` (`guild_y`, unused in the dungeon) carries `rush_state` (`0` none/done, `1` warning, `2` active). Reloading in the dungeon sets `d.had_rush = true` so a reload cannot trigger a second rush, double stones, or an extra crystal.
+
+### Bot table (`/tmp/fz025-measure/rush_bots.mjs`, 16 rushes per floor, BFS pathfinder, no jump-dodge during fight)
+| Floor | Lv | 1P fight | 1P fight (no potions) | 1P run | 2P fight | 3P fight | Avg peak alive (1P/2P/3P) |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2 | 1 | 16/16 (100%) | 16/16 (100%) | 16/16 (100%) | 16/16 (100%) | 16/16 (100%) | 8.0 / 10.0 / 12.0 |
+| 3 | 2 | 16/16 (100%) | 16/16 (100%) | 16/16 (100%) | — | — | 8.0 / — / — |
+| 4 | 3 | 16/16 (100%) | 16/16 (100%) | 16/16 (100%) | 16/16 (100%) | 16/16 (100%) | 8.0 / 10.0 / 12.0 |
+| 7 | 5 | 16/16 (100%) | 14/16 (88%) | 16/16 (100%) | 16/16 (100%) | 16/16 (100%) | 7.8 / 10.0 / 12.0 |
+| 8 | 6 | 16/16 (100%) | 6/16 (38%) | 16/16 (100%) | — | — | 8.0 / — / — |
+| 9 | 7 | 16/16 (100%) | 15/16 (94%) | 16/16 (100%) | 16/16 (100%) | 16/16 (100%) | 8.0 / 10.0 / 12.0 |
+
+Open point: with `SAFE_MS = 600 ms` capping incoming hits to ~1.6/sec and hinted gear reducing damage per hit, fighting bots survive 100% with potions (even without jump-dodging). Without potions, floor 8 drops to 38%. Further tuning (e.g., shorter `SAFE_MS` or higher rush HP/damage) was not done without asking, since it would change core combat rules.
+
+### Replay check against `/tmp/fz025-before.wasm`
+`NOT EQUAL: seed 2 floor 10 step 17991: the tick number 18 is 1065353216, was 0` (`1065353216` = IEEE-754 `1.0` = `RUSH_WARN`). Every single step before the rush matched bit-for-bit because `rush_odds_hit` hashes `d.luck` without advancing it.
 
 ## Plan (2026-12-31)
 1. **Dungeon rush state & rules (`game/content.blood`, `game/dungeon.blood`):**

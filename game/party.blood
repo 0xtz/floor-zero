@@ -2093,3 +2093,32 @@ test "party home save keeps titles, chosen title and best times" {
     assert saved[TIMES_AT] == 120u32
     assert saved[TIMES_AT + 9u64] == 2400u32
 }
+
+test "party shares one monster rush warning and survival bonus across standing players" {
+    let s = as_hero(4u32, 2u32)
+    let words = [0u32; 65]
+    assert write_save(s, mut words[0u64..65u64]) == 65u32
+    let p = Party {}
+    assert party_join(mut p, words[0u64..65u64], 0u32) == 0
+    assert party_join(mut p, words[0u64..65u64], 1u32) == 1
+    assert party_step(mut p, 50u32)
+    p.floor = 2u32
+    p.dungeon.is_rush_floor = true
+    p.dungeon.killed = (scaled_kills_needed(p.dungeon, 2u32) + 1u32) / 2u32
+    assert party_step(mut p, 50u32)
+    assert p.dungeon.rush_state == RUSH_WARN
+    assert p.players[0].message == "Monster rush!" && p.players[1].message == "Monster rush!"
+    let out = [0.0f32; 1024]
+    let text = [0u8; 400]
+    assert write_party(mut p, 0u64, mut out[0u64..1024u64], mut text[0u64..400u64]) > 0u32
+    assert out[PARTY_HEADER + 18u64] == 1.0
+    assert write_party(mut p, 1u64, mut out[0u64..1024u64], mut text[0u64..400u64]) > 0u32
+    assert out[PARTY_HEADER + 18u64] == 1.0
+    p.dungeon.rush_state = RUSH_ACTIVE
+    p.dungeon.rush_ms = 50u32
+    p.dungeon.rush_bonus_value = 9u32
+    assert party_step(mut p, 50u32)
+    assert p.dungeon.rush_state == RUSH_DONE && p.dungeon.rush_bonus_value == 0u32
+    assert p.players[0].message == "You survived!" && p.players[1].message == "You survived!"
+    assert p.players[0].trip_stones_value == 9u32 && p.players[1].trip_stones_value == 9u32
+}

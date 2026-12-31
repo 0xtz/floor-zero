@@ -7327,3 +7327,15 @@ test "best floor times keep faster runs and clean invalid saves" {
     assert read_save(mut old53, words[0u64..53u64])
     assert old53.title_bits == 0u32 && old53.chosen_title == 0u32 && old53.best_times[0] == 0u32
 }
+
+test "reloading in the dungeon disables monster rush for the trip" {
+    let s = as_hero(2u32, 2u32)
+    s.in_town = false
+    s.floor = 2u32
+    let words = [0u32; 65]
+    assert write_save(s, mut words[0u64..65u64]) == 65u32
+    assert words[5] == 0u32
+    let loaded = Model {}
+    assert read_save(mut loaded, words[0u64..65u64])
+    assert !loaded.in_town && loaded.dungeon.had_rush && !loaded.dungeon.is_rush_floor
+}

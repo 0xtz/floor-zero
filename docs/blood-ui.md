@@ -206,7 +206,7 @@ Who saves the hero around a trip:
 - A chilled monster gets half of the time in `move_foes`. `attack_now` is the attack with RAGE, use it for everything the hero does.
 - `end_skills` stops what is at work: on death, in town and on each new floor. A window or a pause only holds it.
 - In the hotbar the slots of V and Z fill up while they wait (`ready_part`, drawn again in `FILL_STEPS` steps). On a touch screen, or when the row would be too wide, they are two buttons at the right edge instead (`needs_skill_buttons`, `skill_buttons`).
-- `read_surface_tick` writes `TICK_HEADER` (25) numbers first, the last three are the time left of guard and rage and the pixels left of a dash. A chilled monster has 20 added to its state. A prop has 5 numbers.
+- `read_surface_tick` writes `TICK_HEADER` (25) numbers first, the last three are the time left of guard and rage and the pixels left of a dash. In the dungeon, number 18 (`guild_y`, unused there) carries `rush_state` (`0` = none/done, `1` = 2 s warning, `2` = 20 s active rush). A chilled monster has 20 added to its state. A prop has 5 numbers.
 - The looks are in `style.css` (`.is_shot`, `.is_ring`, `.is_chill`, `.is_heal`, `.map_guard`, `.map_rage`, `.map_trail`) in the hero's two `HERO_COLORS`. With reduced motion they do not grow, rise, blink or flicker.
 - The simulated player uses them when `boss_wins` gets a `look`: a test checks that all heroes beat floor 10 within 2 levels of each other.
 
