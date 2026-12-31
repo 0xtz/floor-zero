@@ -191,6 +191,8 @@ const STONE_RISE = 13 // how far a stone stands above its tile: .map_block in st
 const box = make(null, 'map')
 const world = make(box, 'map_world')
 const stairs = make(world, 'map_stairs')
+const stairs_wait = make(world, 'map_stairs_wait')
+stairs_wait.hidden = true
 const heal_spot = make(world, 'map_heal')
 const guild_spot = make(world, 'map_guild')
 const prompt = make(world, 'map_prompt')
@@ -310,7 +312,7 @@ function dress(person, name) {
 }
 
 function build(name) {
-  world.append(stairs, heal_spot, guild_spot, prompt, mumble, me.shadow, me.trail, me.rage, me.el, slash, me.guard)
+  world.append(stairs, stairs_wait, heal_spot, guild_spot, prompt, mumble, me.shadow, me.trail, me.rage, me.el, slash, me.guard)
   dress(me, name)
 }
 
@@ -387,7 +389,7 @@ function paint_face(el, name, { file, cell, feet }) {
   })
 }
 
-function draw_helper(i, now, [x, y, facing, look, swing_ms, hp, does, time], friend_name = '') {
+function draw_helper(i, now, [x, y, facing, look, swing_ms, hp, does, time], friend_name = '', overlay = null) {
   helpers[i] ??= (() => {
     const root = make(null, 'map_helper')
     // before me: where we stand on one line, I am on top
@@ -395,8 +397,12 @@ function draw_helper(i, now, [x, y, facing, look, swing_ms, hp, does, time], fri
     const bar = make(root, 'map_hp is_friend')
     const name_el = make(root, 'map_name')
     name_el.hidden = true
+    const down_badge = make(root, 'map_down_badge')
+    down_badge.hidden = true
+    const revive_ring = make(root, 'map_revive_ring')
+    revive_ring.hidden = true
     const face = make(faces, 'map_face')
-    return { ...make_person(root), x, y, bar, fill: make(bar, 'map_hp_fill'), name_el, face, picture: make(face, 'map_face_picture'), face_fill: make(make(face, 'map_face_hp'), 'map_hp_fill') }
+    return { ...make_person(root), x, y, bar, fill: make(bar, 'map_hp_fill'), name_el, down_badge, revive_ring, face, picture: make(face, 'map_face_picture'), face_fill: make(make(face, 'map_face_hp'), 'map_hp_fill') }
   })()
   const helper = helpers[i]
   const name = game.look(look)
@@ -416,9 +422,27 @@ function draw_helper(i, now, [x, y, facing, look, swing_ms, hp, does, time], fri
     helper.name_el.hidden = !friend_name
     if (friend_name) {
       if (helper.name_el.textContent !== friend_name) helper.name_el.textContent = friend_name
-      helper.name_el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y) - HERO_PX - 18}px) translate(-50%, -100%)`
+      helper.name_el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y) - HERO_PX - (is_down && overlay?.fall_left_ms > 0 ? 36 : 18)}px) translate(-50%, -100%)`
       helper.name_el.style.zIndex = Math.round(y) + 2
     }
+  }
+  const show_down = is_down && overlay?.fall_left_ms > 0
+  helper.down_badge.hidden = !show_down
+  if (show_down) {
+    const secs = Math.ceil(overlay.fall_left_ms / 1000)
+    const text = overlay.revive_part > 0 ? `Helping · ${secs}s` : `${secs}s`
+    if (helper.down_badge.textContent !== text) helper.down_badge.textContent = text
+    helper.down_badge.classList.toggle('is_helping', overlay.revive_part > 0)
+    helper.down_badge.classList.toggle('is_urgent', overlay.fall_left_ms <= 5000)
+    helper.down_badge.style.transform = `translate(${Math.round(x)}px, ${Math.round(y) - HERO_PX - 10}px) translate(-50%, -100%)`
+    helper.down_badge.style.zIndex = Math.round(y) + 3
+  }
+  const show_ring = show_down && overlay.revive_part > 0
+  helper.revive_ring.hidden = !show_ring
+  if (show_ring) {
+    helper.revive_ring.style.setProperty('--part', `${Math.min(1, overlay.revive_part)}`)
+    helper.revive_ring.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -50%)`
+    helper.revive_ring.style.zIndex = Math.max(0, Math.round(y) - 2)
   }
   helper.fill.style.width = helper.face_fill.style.width = `${hp * 100}%`
   helper.face.classList.toggle('is_down', is_down)
@@ -687,8 +711,14 @@ function draw(now, state, wants_to_walk) {
   const helpers_at = props_at + prop_count * PROP_SIZE
   const helper_count = is_in_guild ? 0 : (state.length - helpers_at) / HELPER_SIZE
   const friend_names = game.friend_names?.() ?? []
+  const overlays = game.party_overlays?.()
+  stairs_wait.hidden = !overlays?.stairs_wait_text || is_in_guild || floor <= 0
+  if (!stairs_wait.hidden) {
+    if (stairs_wait.textContent !== overlays.stairs_wait_text) stairs_wait.textContent = overlays.stairs_wait_text
+    stairs_wait.style.transform = `translate(${stairs_x}px, ${stairs_y - 160}px) translate(-50%, -100%)`
+  }
   // before props so draw_prop has each helper's colors and position
-  for (let i = 0; i < helper_count; i++) draw_helper(i, now, state.slice(helpers_at + i * HELPER_SIZE, helpers_at + (i + 1) * HELPER_SIZE), friend_names[i] ?? '')
+  for (let i = 0; i < helper_count; i++) draw_helper(i, now, state.slice(helpers_at + i * HELPER_SIZE, helpers_at + (i + 1) * HELPER_SIZE), friend_names[i] ?? '', overlays?.helpers[i] ?? null)
   for (const { root, face } of helpers.splice(helper_count)) { root.remove(); face.remove() }
 
   for (let i = 0; i < prop_count; i++) draw_prop(i, state.slice(props_at + i * PROP_SIZE, props_at + (i + 1) * PROP_SIZE))
@@ -724,8 +754,9 @@ function tick(now) {
   if (box.hidden || error_dialog.open) return
   // asked for first: draw can call update_map, which would start a second loop, and that one stops the legs
   frame = requestAnimationFrame(tick)
-  // nobody should die while the player is in another window
-  const is_away = !document.hasFocus() || is_menu_open()
+  // nobody should die while the player is in another window (parties never pause)
+  const is_party = game.is_party?.() === true
+  const is_away = !is_party && (!document.hasFocus() || is_menu_open())
   // the account may answer after the first frames
   if (game.hero() !== me.name) build(game.hero())
   const ms = is_away ? 0 : Math.max(0, Math.round(now - last_ms))
@@ -744,7 +775,7 @@ function tick(now) {
   dx = Math.sign(dx)
   dy = Math.sign(dy)
   const state = game.tick(dx, dy, actions, ms)
-  const is_paused = is_away || state[21] === SCENE_PAUSED
+  const is_paused = is_away || (!is_party && state[21] === SCENE_PAUSED)
   box.classList.toggle('is_paused', is_paused)
   box.classList.toggle('is_away', is_away)
   if (!is_paused) clock += ms

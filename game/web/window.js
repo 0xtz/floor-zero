@@ -317,7 +317,7 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
       e.blood_free(ptr, cap)
       return { cols: rows[0].length, tiles: rows.join('') }
     },
-    hero: () => cloudSync.getAvatarId(),
+    hero: () => party.watch_hero() ?? cloudSync.getAvatarId(),
     look: i => LOOK_IDS[i],
     look_name(i) {
       const n = e.read_surface_look_name(i, savePtr, SAVE_CAP * 4) >>> 0
@@ -326,6 +326,8 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
     monsters: () => readArt().slice(2, 4),
     map: () => readArt()[4],
     friend_names: () => party.friend_names(),
+    is_party: () => party.is_playing(),
+    party_overlays: () => party.overlays(),
     tick(dx, dy, actions, ms) {
       if (party.is_playing()) {
         const state = party.tick(dx, dy, actions, ms)

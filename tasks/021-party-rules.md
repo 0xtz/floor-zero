@@ -59,3 +59,51 @@ Playing together is fair, and nobody has to fight over anything.
    - Update `PARTY_HEADER` in `docs/blood-ui.md` and document the new rules.
    - Run Blood tests, web tests, replay vs `/tmp/fz021-before.wasm`, `site/` build/typecheck/tests, bot measurements (floors 5 & 10, XP/min for 1/2/3 equal heroes), and two-Chrome E2E with screenshots.
 
+## What was built (2026-12-31)
+- `game/dungeon.blood`: added `Fighter.is_fallen` (never set solo) so `is_down` ignores fallen party friends for monster targeting/cleave/spawns while keeping them visible for revives; reset in `enter_floor`; skipped in `spawn_anchor`.
+- `game/floor_zero_ui.blood`: extracted `lose_trip`, added default `keep_trip: bool = false` on `take_hit` and `allow_pause: bool = true` on `use_windows`. Solo `tick` untouched.
+- `game/party.blood`:
+  - Full XP of every kill (`take_turn` and `move_props`) copied to every standing player; `fights_won` (Power Strike) only for the killer.
+  - Stones, crystals, fangs and chest gold copied to every standing player; chest gear and key consumption stay with the key user.
+  - Fallen friend timer `20 s / 15 s / 10 s` across a trip (`Party.falls`), revive in `3 s` within `50 px` at `30% HP` and `2 s` guard (multiple helpers don't double speed, hits don't reset, walking away resets, revive checked before timeout). `trip_*` kept while fallen and wiped on timeout, all-down, `write_home_save`, or `read_surface_party_leave`. All-down kills everyone immediately (including when the last standing hero leaves by scroll, exit, or disconnect while others lie fallen). Calls `tell_cleared` after `tick_fallen` so a timeout lowering `scaled_kills_needed` clears the floor once for remaining standing players.
+  - Esc closes open windows; with none open, never pauses and shows `"No pause in a party · rest on floor 6"` once per player.
+  - Party stairs open only when the floor is cleared or `floor <= min(best_floor)` across non-home heroes. Timer resets and stairs stay blocked while anyone lies fallen. Moves all down when all standing are within `150 px` or `10 s` after the first arrives. South door and scroll remain individual and keep trip.
+  - `PARTY_HEADER` bumped `50 -> 61`: added `PARTY_FALL_AT = 50` (4 × `[fall_left_ms, revive_part]`), `PARTY_STAIRS_WAIT_AT = 58`, `PARTY_STAIRS_MISS_AT = 59`, `PARTY_WATCH_AT = 60`. `write_party` overrides `state[9]` with the party stairs rule and streams the first non-home hero's camera view to dead watchers.
+- `site/src/rooms/party_game.ts` & `party_game.test.ts`: bumped `PARTY_HEADER = 61`. Dead players whose friends are still active are saved once, unlocked after saving, receive `{ t: 'done', why: 'dead', watching: true }`, keep receiving live dungeon state (valid key presses ignored without disconnecting), and receive final `{ t: 'done', why: 'dead' }` when the last friend finishes or leaves.
+- `game/web/party.js`, `map.js`, `window.js`, `party.css`, `style.css`, `party.test.mjs`: bumped `PARTY_HEADER = 61` (and fixed `party.test.mjs` handle check `party > 0n` -> `party !== 0n` for signed Wasm `i64` BigInt). Added fallen countdown badge and green conic-gradient revive ring on map, self fallen banner at `top: 56px` with time left & filling revive bar, stairs wait pill naming missing friend(s) and seconds left (or fallen friend to help up), watching banner + `Watching · Room CODE` bar + `watch_hero` camera sprite fix, and disabled browser focus pause (`is_away`/`is_paused`) in parties. `map.js` changes kept away from `draw_person` scale, `draw_mumble`, `draw_offer`, and `prompt`.
+- `docs/blood-ui.md`: updated `PARTY_HEADER = 61`, exports table, rules, and `done` message format.
+
+## Measured (2026-12-31)
+- Solo replay vs `/tmp/fz021-before.wasm` (`node game/web/replay.test.mjs /tmp/fz021-before.wasm`): **equal**, 40 runs of 20,000 steps (800,000 ticks) in 4 s.
+- Blood tests (`blood --db db test preview` in `/tmp/fz021/blood-src/.blood/ui-preview`): **176/176 passed** in 23 s (including tests for every 021 rule and edge case).
+- Web tests: `account.test.mjs`, `helper.test.mjs` (2,000 walks of 60 s), `sound.test.mjs`, `party.test.mjs` (**4.4 us mean**, 3.7 us median, 99.9% under 20.4 us, 36,000 steps) all passed.
+- `site/`: `bun install --frozen-lockfile`, `bun run build`, `bun run typecheck`, `bun run test` (**64/64 passed** across 5 files; 30 m fake-clock party heap delta `+5.66 MB`).
+- Bot balance (`node /tmp/fz021-measure/party_balance.mjs` and `/tmp/fz021-measure/f7_check.mjs`, 028 monster numbers unchanged):
+  - **Floor 5 (Horn Brute, MID_GEAR + tools + jump, 20 seeds):**
+    - 1P: Lv2 `0/20`, **Lv3 `20/20` (`14.8 s`)**, Lv4 `20/20` (`12.7 s`)
+    - 2P: Lv2 `0/20`, **Lv3 `20/20` (`13.7 s`)**, Lv4 `20/20` (`11.4 s`) — same level as 1P
+    - 3P: Lv1 `0/20`, **Lv2 `18/20` (`20.8 s`)**, Lv3 `20/20` (`15.0 s`) — within 1 level of 1P
+  - **Floor 10 (Deep Wraith, BEST_GEAR + tools + jump, 20 seeds):**
+    - 1P: Lv7 `0/20`, **Lv8 `9/20` (`27.1 s`)**, Lv9 `20/20` (`25.9 s`)
+    - 2P: Lv6 `0/20`, **Lv7 `20/20` (`33.2 s`)**, Lv8 `20/20` (`27.3 s`) — within 1 level of 1P
+    - 3P: **Lv6 `20/20` (`29.7 s`)**, Lv7 `3/20` (`27.1 s`), Lv8 `20/20` (`26.2 s`), Lv9 `20/20` (`25.2 s`) — see "Not reached" below
+  - **XP/min per player (equal heroes, 12 seeds):**
+    - F1 (Lv0, no jump/bombs): 1P `158`, 2P `200` (**1.26×**), 3P `237` (**1.50×**)
+    - F3 (Lv2, no jump/bombs): 1P `384`, 2P `523` (**1.36×**), 3P `570` (**1.49×**)
+    - F4 (Lv3, no jump/bombs): 1P `507`, 2P `620` (**1.22×**), 3P `715` (**1.41×**)
+    - F7 (Lv5, MID_GEAR + tools + jump): 1P `1432`, 2P `1754` (**1.22×**), 3P `2207` (**1.54×**)
+    - F7 (Lv6, BEST_GEAR + tools + jump): 1P `1482`, 2P `1931` (**1.30×**), 3P `2361` (**1.59×**)
+    - F9 (Lv7, no jump/bombs): 1P `1825`, 2P `2243` (**1.23×**), 3P `2689` (**1.47×**)
+- Real two-Chrome E2E (`/tmp/fz021-measure/e2e.mjs`, 1280×800, throwaway Postgres `fz021-pg`): all 5 scenarios passed (Esc no-pause, Alice falls -> Bob sees `20s` -> Bob revives with green ring & filling bar -> Alice revived, unhelped fall -> timeout -> `You died · Watching Bob` with Bob's sprite & DB `word5=1, trip_xp=0` & key press doesn't disconnect -> Bob scrolls home ending Alice's watching, stairs wait `Waiting for Alice · 10s`). Screenshots kept in `/tmp/fz021-measure/` (`01-alice-down.png` .. `06-bob-stairs-wait.png`).
+
+## Not reached / open
+- **3P Floor 10 boss win level:** with 028 monster numbers unchanged and passive revive while fighting together, 3P won `20/20` at Lv6 (`2` levels below 1P's Lv8 `9/20`) and `3/20` at Lv7 (razor-edge jump/potion/guard timing relative to boss cleave). Not tuned here because 028 numbers are locked.
+- **3P Floor 7 XP/min ratio:** `1.54×` (Lv5) and `1.59×` (Lv6), slightly above the `1.50×` target (F1/F3/F4/F9 are all within `1.22×–1.50×`).
+- **Pre-existing UI quirks observed in screenshots:**
+  - The local HUD `GO DEEPER` button still appears on the top-right when `local.floor <= local.best_floor` in a party (`06-bob-stairs-wait.png`), though it has no effect on the server.
+  - Blood's dark toast box peeks slightly behind the left/right edges of `.party_down_banner` (`01-alice-down.png`).
+  - `STATS +10` clips slightly on the right in Blood's button when 10+ unspent points exist (`02-bob-sees-down.png`).
+- **Console 404s during E2E:** 3–5 404 console logs appeared on `/game/index.html` (pre-existing asset/favicon requests); none broke gameplay.
+- **Human playtest:** two real people have not yet played floors 1 to 5 together.
+
+

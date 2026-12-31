@@ -15,8 +15,12 @@ export const MAX_PARTY_CLIENT_BYTES = 16
 export const PARTY_STATE_HEADER_BYTES = 16
 
 export const PARTY_SAVE_WORDS = 53
-export const PARTY_HEADER = 50
+export const PARTY_HEADER = 61
 export const PARTY_PLACES_AT = 39
+export const PARTY_FALL_AT = 50
+export const PARTY_STAIRS_WAIT_AT = 58
+export const PARTY_STAIRS_MISS_AT = 59
+export const PARTY_WATCH_AT = 60
 export const PARTY_FLOOR_OFFSET = PARTY_HEADER + 10
 export const PARTY_HP_OFFSET = 3
 
@@ -172,6 +176,7 @@ interface PartyPlayerState {
   rate_window_ms: number
   rate_count: number
   was_down: boolean
+  is_watching: boolean
   is_done: boolean
   is_connected: boolean
   unlocked: boolean
@@ -268,6 +273,7 @@ export class PartyGame {
           rate_window_ms: this.last_time_ms,
           rate_count: 0,
           was_down: false,
+          is_watching: false,
           is_done: false,
           is_connected: true,
           unlocked: false,
@@ -325,7 +331,10 @@ export class PartyGame {
   // returns false when the message is invalid or too frequent and the sender was closed
   handle_message(socket: RoomSocket, raw: Uint8Array | ArrayBuffer | string): boolean {
     const player = this.players_by_socket.get(socket)
-    if (!player || player.is_done || this.is_closed) {
+    if (!player || this.is_closed) {
+      return false
+    }
+    if (player.is_done && !player.is_watching) {
       return false
     }
     const now = this.now_fn()
@@ -357,6 +366,10 @@ export class PartyGame {
       return false
     }
 
+    if (player.is_watching) {
+      return true
+    }
+
     // blood remembers every press until the next step, so a short one is never lost and a tap counts once
     this.exports.read_surface_party_keys(this.handle, player.who, decoded.dx, decoded.dy, decoded.held)
     player.last_seq = decoded.seq
@@ -370,11 +383,13 @@ export class PartyGame {
       return false
     }
     player.is_connected = false
+    player.is_watching = false
     this.players_by_socket.delete(socket)
     if (!player.is_done && !this.is_closed) {
       this.send_home(player)
     }
     if (this.active_count === 0 && !this.is_finished) {
+      this.finish_watchers()
       this.is_finished = true
       this.on_empty?.()
     }
@@ -433,6 +448,7 @@ export class PartyGame {
   // called on SIGTERM or room stop: save everybody and close sockets
   async stop_and_save(): Promise<void> {
     if (!this.is_finished && !this.is_closed) {
+      this.finish_watchers()
       this.is_finished = true
       for (const p of this.players) {
         if (!p.is_done) this.send_home(p)
@@ -523,12 +539,24 @@ export class PartyGame {
     player.unlock_account()
   }
 
+  private finish_watchers(): void {
+    for (const p of this.players) {
+      if (!p.is_watching) continue
+      p.is_watching = false
+      if (p.is_connected) {
+        send_json(p.socket, { t: 'done', why: 'dead' })
+      }
+    }
+  }
+
   private broadcast_and_check_saves(): void {
     const e = this.exports
     let current_floor = this.last_floor
+    const newly_dead: PartyPlayerState[] = []
+    const states = new Map<PartyPlayerState, { floats: Float32Array; text: Uint8Array }>()
 
     for (const p of this.players) {
-      if (p.is_done) {
+      if (p.is_done && !p.is_watching) {
         continue
       }
       const num_floats = e.read_surface_party_state(
@@ -543,13 +571,18 @@ export class PartyGame {
         continue
       }
       // recreate typed views after every wasm call in case memory grew
-      const floats = new Float32Array(e.memory.buffer, this.state_ptr, num_floats)
+      const floats = new Float32Array(e.memory.buffer, this.state_ptr, num_floats).slice()
       const text_len = Math.min(TEXT_CAP, Math.round(floats[0] ?? 0))
-      const text = new Uint8Array(e.memory.buffer, this.text_ptr, text_len)
+      const text = new Uint8Array(e.memory.buffer, this.text_ptr, text_len).slice()
 
       const floor = Math.round(floats[PARTY_FLOOR_OFFSET] ?? 0)
       if (floor > current_floor) {
         current_floor = floor
+      }
+
+      if (p.is_watching) {
+        states.set(p, { floats, text })
+        continue
       }
 
       const place = Math.round(floats[PARTY_PLACES_AT + p.who * 2] ?? 0)
@@ -558,19 +591,42 @@ export class PartyGame {
       }
 
       if (place === PLACE_HOME) {
+        const is_dead = p.was_down || new TextDecoder().decode(text).startsWith('You died.')
         p.is_done = true
         this.queue_save(p)
-        if (p.is_connected) {
-          send_json(p.socket, { t: 'done', why: p.was_down ? 'dead' : 'home' })
+        if (is_dead) {
+          newly_dead.push(p)
+          states.set(p, { floats, text })
+        } else if (p.is_connected) {
+          send_json(p.socket, { t: 'done', why: 'home' })
         }
         continue
       }
 
-      if (p.is_connected) {
-        try {
-          p.socket.send(encode_party_state(p.who, this.tick_count, p.last_seq, floats, text))
-        } catch {
-          this.remove_player(p.socket)
+      states.set(p, { floats, text })
+    }
+
+    const active = this.active_count
+    // dead players watch from the room while at least one friend is still down there
+    for (const p of newly_dead) {
+      if (active > 0 && p.is_connected) {
+        p.is_watching = true
+        send_json(p.socket, { t: 'done', why: 'dead', watching: true })
+      } else if (p.is_connected) {
+        send_json(p.socket, { t: 'done', why: 'dead' })
+      }
+    }
+
+    if (active === 0) {
+      this.finish_watchers()
+    } else {
+      for (const [p, { floats, text }] of states) {
+        if ((!p.is_done || p.is_watching) && p.is_connected) {
+          try {
+            p.socket.send(encode_party_state(p.who, this.tick_count, p.last_seq, floats, text))
+          } catch {
+            this.remove_player(p.socket)
+          }
         }
       }
     }
@@ -589,6 +645,7 @@ export class PartyGame {
     }
 
     if (this.active_count === 0 && !this.is_finished) {
+      this.finish_watchers()
       this.is_finished = true
       this.on_empty?.()
     }

@@ -27,8 +27,12 @@ const MSG_PARTY_KEYS = 3
 const MSG_PARTY_STATE = 4
 const PARTY_CLIENT_MSG_BYTES = 12
 const PARTY_STATE_HEADER_BYTES = 16
-const PARTY_HEADER = 50
+const PARTY_HEADER = 61
 const PARTY_PLACES_AT = 39
+const PARTY_FALL_AT = 50
+const PARTY_STAIRS_WAIT_AT = 58
+const PARTY_STAIRS_MISS_AT = 59
+const PARTY_WATCH_AT = 60
 const TICK_HEADER = 25
 const PROP_SIZE = 5
 const HELPER_SIZE = 8
@@ -182,12 +186,64 @@ document.body.append(dialog)
 const playing_bar = document.createElement('div')
 playing_bar.className = 'party_playing_bar'
 playing_bar.hidden = true
-playing_bar.innerHTML = '<span>Room <span class="party_code"></span></span><button class="party_button" type="button">Leave</button>'
+playing_bar.innerHTML = '<span class="party_bar_label">Room <span class="party_code"></span></span><button class="party_button" type="button">Leave</button>'
 document.body.append(playing_bar)
-const playing_code_el = playing_bar.querySelector('.party_code')
+const playing_label_el = playing_bar.querySelector('.party_bar_label')
 playing_bar.querySelector('button').addEventListener('click', () => {
   leave_party()
 })
+
+// banner shown to a player who lies fallen and can be helped up by a friend
+const down_banner = document.createElement('div')
+down_banner.className = 'party_down_banner'
+down_banner.hidden = true
+down_banner.setAttribute('role', 'status')
+down_banner.innerHTML = '<p class="party_down_title">A friend can help you up</p><p class="party_down_time"></p><div class="party_revive_bar" hidden><div class="party_revive_fill"></div></div>'
+document.body.append(down_banner)
+const down_title_el = down_banner.querySelector('.party_down_title')
+const down_time_el = down_banner.querySelector('.party_down_time')
+const down_bar_el = down_banner.querySelector('.party_revive_bar')
+const down_fill_el = down_banner.querySelector('.party_revive_fill')
+
+// banner shown to a dead player watching friends until they return
+const watch_banner = document.createElement('div')
+watch_banner.className = 'party_watch_banner'
+watch_banner.hidden = true
+watch_banner.setAttribute('role', 'status')
+document.body.append(watch_banner)
+
+function update_playing_bar() {
+  if (!playing_label_el || !room) return
+  playing_label_el.textContent = is_watching ? `Watching · Room ${room.code}` : `Room ${room.code}`
+}
+
+function update_party_banners() {
+  if (!is_playing) {
+    down_banner.hidden = true
+    watch_banner.hidden = true
+    return
+  }
+  if (is_watching) {
+    down_banner.hidden = true
+    watch_banner.hidden = false
+    const who_name = names[watch_who]
+    watch_banner.textContent = who_name ? `You died · Watching ${who_name}` : 'You died · Watching your friends'
+    return
+  }
+  watch_banner.hidden = true
+  const is_down = last_places[my_who * 2] === DOWN
+  const left_ms = last_falls[my_who * 2] ?? 0
+  const revive_part = last_falls[my_who * 2 + 1] ?? 0
+  down_banner.hidden = !is_down || left_ms <= 0
+  if (down_banner.hidden) return
+  const secs = Math.ceil(left_ms / 1000)
+  down_title_el.textContent = revive_part > 0 ? 'A friend is helping you up' : 'A friend can help you up'
+  down_time_el.textContent = `${secs}s left`
+  down_banner.classList.toggle('is_urgent', left_ms <= 5000)
+  down_banner.classList.toggle('is_helping', revive_part > 0)
+  down_bar_el.hidden = revive_part <= 0
+  if (revive_part > 0) down_fill_el.style.width = `${Math.min(100, revive_part * 100)}%`
+}
 
 const find = selector => dialog.querySelector(selector)
 const views = [...dialog.querySelectorAll('[data-view]')]
@@ -210,7 +266,9 @@ let room = null
 let heroes = []
 // true while fighting together inside the real dungeon (dialog is closed)
 let is_playing = false
+let is_watching = false
 let my_who = 0
+let watch_who = 0
 let version_mismatch = false
 // grows with each try to join, so an old one that answers late does nothing
 let attempt = 0
@@ -231,8 +289,12 @@ let pred_facing = 0
 let has_pos = false
 let state_history = []
 let last_places = []
+let last_falls = []
+let last_stairs_wait_ms = 0
+let last_stairs_miss_bits = 0
 // by place, from the start of the trip: seats get empty when somebody leaves
 let names = []
+let seat_heroes = []
 // where my hero walked here in the last moments, to compare with where the server says he is
 let walked = []
 let is_still = false
@@ -335,7 +397,11 @@ function disconnect() {
 function forget_room() {
   room = null
   is_playing = false
+  is_watching = false
+  watch_who = 0
   playing_bar.hidden = true
+  down_banner.hidden = true
+  watch_banner.hidden = true
   sent_dx = 0
   sent_dy = 0
   sent_held = 0
@@ -344,6 +410,9 @@ function forget_room() {
   has_pos = false
   state_history = []
   last_places = []
+  last_falls = []
+  last_stairs_wait_ms = 0
+  last_stairs_miss_bits = 0
   set_room_in_address('')
 }
 
@@ -415,6 +484,13 @@ function receive(data) {
   }
   if (message.t === 'room') show_room(message)
   if (message.t === 'done') {
+    if (message.watching) {
+      is_watching = true
+      is_still = true
+      update_playing_bar()
+      update_party_banners()
+      return
+    }
     leave_party()
   }
 }
@@ -445,6 +521,10 @@ function receive_binary(bytes) {
   server_y = tick_state[1] ?? 0
   server_facing = tick_state[2] ?? 0
   last_places = Array.from(floats.subarray(PARTY_PLACES_AT, PARTY_PLACES_AT + MOST_FIGHTERS * 2))
+  last_falls = Array.from(floats.subarray(PARTY_FALL_AT, PARTY_FALL_AT + MOST_FIGHTERS * 2))
+  last_stairs_wait_ms = floats[PARTY_STAIRS_WAIT_AT] ?? 0
+  last_stairs_miss_bits = Math.round(floats[PARTY_STAIRS_MISS_AT] ?? 0)
+  watch_who = Math.round(floats[PARTY_WATCH_AT] ?? my_who)
 
   if (!has_pos || is_new_floor) {
     pred_x = server_x
@@ -459,8 +539,10 @@ function receive_binary(bytes) {
   state_history.push({ t: performance.now(), state: tick_state })
   if (state_history.length > HISTORY_LIMIT) state_history.shift()
 
-  // a window is open or he lies there: he does not walk
-  is_still = floats[16] !== 0 || last_places[my_who * 2] === DOWN
+  // a window is open, he lies there, or he is dead watching: he does not walk
+  is_still = is_watching || floats[16] !== 0 || last_places[my_who * 2] === DOWN
+  update_playing_bar()
+  update_party_banners()
   window_keys |= apply_party_state(floats, text)
 }
 
@@ -472,7 +554,7 @@ function show_room(next) {
   }
   room = next
   for (const el of dialog.querySelectorAll('.party_code')) el.textContent = room.code
-  if (playing_code_el) playing_code_el.textContent = room.code
+  update_playing_bar()
   if (room.is_playing) return start_playing()
 
   const me = room.seats.find(({ seat }) => seat === room.me)
@@ -533,13 +615,18 @@ function build_heroes() {
 function start_playing() {
   if (is_playing) return
   is_playing = true
-  names = [...room.seats].sort((a, b) => a.seat - b.seat).map(({ name }) => name)
+  is_watching = false
+  const sorted = [...room.seats].sort((a, b) => a.seat - b.seat)
+  names = sorted.map(({ name }) => name)
+  seat_heroes = sorted.map(({ hero }) => hero)
+  update_playing_bar()
   playing_bar.hidden = false
   if (dialog.open) dialog.close()
   on_party_start()
 }
 
 function send_party_keys(dx, dy, actions) {
+  if (is_watching) return
   const held = actions & ALLOWED_PARTY_KEYS_MASK
   const taps = held & ALL_TAPS
   const steady = held & ~ALL_TAPS
@@ -556,9 +643,11 @@ function send_party_keys(dx, dy, actions) {
 function build_draw_state(now) {
   if (!last_tick_state) return null
   const out = last_tick_state.slice()
-  out[0] = pred_x
-  out[1] = pred_y
-  out[2] = pred_facing
+  if (!is_watching) {
+    out[0] = pred_x
+    out[1] = pred_y
+    out[2] = pred_facing
+  }
 
   const pair = pick_interp_pair(state_history, now)
   if (!pair) return out
@@ -600,10 +689,35 @@ function build_draw_state(now) {
   return out
 }
 
-// friend names in the exact order write_party writes them (by place, without me and without who is home)
+// friend names in the exact order write_party writes them (by place, without the viewed hero and without who is home)
 function get_friend_names() {
   if (!room || !is_playing) return []
-  return names.filter((_, i) => i !== my_who && [1, DOWN].includes(last_places[i * 2]))
+  return names.filter((_, i) => i !== watch_who && [1, DOWN].includes(last_places[i * 2]))
+}
+
+function get_party_overlays() {
+  if (!room || !is_playing || !last_tick_state) return null
+  const helpers = []
+  for (let i = 0; i < names.length; i += 1) {
+    if (i === watch_who || ![1, DOWN].includes(last_places[i * 2])) continue
+    helpers.push({
+      is_down: last_places[i * 2] === DOWN,
+      fall_left_ms: last_falls[i * 2] ?? 0,
+      revive_part: last_falls[i * 2 + 1] ?? 0,
+    })
+  }
+  let stairs_wait_text = ''
+  if (last_tick_state[9] === 2) {
+    const down_names = names.filter((_, i) => last_places[i * 2] === DOWN)
+    if (down_names.length > 0) {
+      stairs_wait_text = `Help up ${down_names.join(', ')} first`
+    } else if (last_stairs_wait_ms > 0) {
+      const missing = names.filter((_, i) => (last_stairs_miss_bits & (1 << i)) !== 0)
+      const secs = Math.ceil(last_stairs_wait_ms / 1000)
+      stairs_wait_text = missing.length > 0 ? `Waiting for ${missing.join(', ')} · ${secs}s` : `Stairs in ${secs}s`
+    }
+  }
+  return { helpers, stairs_wait_text }
 }
 
 // called every frame by window.js while in a party dungeon
@@ -756,6 +870,8 @@ export function create_party(options) {
     is_playing: () => is_playing,
     tick: tick_party,
     friend_names: get_friend_names,
+    overlays: get_party_overlays,
+    watch_hero: () => is_watching ? (seat_heroes[watch_who] ?? null) : null,
     // after each tick. the numbers are those of read_surface_tick
     see(state) {
       if (is_playing) return
