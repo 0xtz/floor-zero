@@ -49,8 +49,6 @@ const TOC = [
 ] as const
 
 const sec = (ms: number) => ms / 1000
-// "35" as "35% more" and 100 as "the same"
-const more = (pct: number) => (pct === 100 ? 'the same' : `${pct - 100}% more`)
 
 function Band({ id, title, alt = false, children }: Readonly<{ id: string; title: string; alt?: boolean; children: ReactNode }>) {
   return (
@@ -149,7 +147,7 @@ function AboutPage() {
           </nav>
           <h1 className="section_heading about_title">About the game</h1>
           <p className="section_intro">
-            This page tells you how Floor Zero works. Read it in two minutes. Come back when you want to look up a number.
+            This page tells you how Floor Zero works. Read the first parts, then play. Come back when you want to look up a number.
           </p>
           <nav aria-label="On this page">
             <ol className="about_toc">
@@ -411,7 +409,7 @@ function AboutPage() {
               Every monster drops a magic stone. Walk over it to take it. 1 in {RULES.CRYSTAL_ODDS} drops a Purple Crystal too. 1 in {RULES.FANG_ODDS} monsters, but never a boss, also drops a rare fang. A fang sells for {RULES.FANG_WORTH} times the stone.
             </li>
             <li>
-              1 floor in {RULES.CHEST_ODDS} has a chest. You open it with a Golden Key. It has {RULES.CHEST_GOLD} gold and {RULES.CHEST_FLOOR_GOLD} more for each floor. 1 chest in {RULES.CHEST_GEAR_ODDS} also has a piece of gear that is better than yours.
+              1 floor in {RULES.CHEST_ODDS} has a chest. You open it with a Golden Key. It has {RULES.CHEST_GOLD} gold and {RULES.CHEST_FLOOR_GOLD} more for each floor. 1 chest in {RULES.CHEST_GEAR_ODDS} can also have a piece of gear that is better than yours.
             </li>
           </ul>
 
@@ -432,7 +430,7 @@ function AboutPage() {
         </Band>
 
         <Band id="death" title="Death and going home" alt>
-          <p>You can go home any time. You can also fall in a fight. Both have a price.</p>
+          <p>You can go home any time. You can also fall in a fight.</p>
           <div className="about_cols">
             <div>
               <h3 className="about_sub">You go home alive</h3>
@@ -578,6 +576,9 @@ function AboutPage() {
         <Band id="friends" title="Playing with friends" alt>
           <p>
             2 or 3 friends can go down together. Everybody needs an account. There are at most {RULES.MAX_PARTY_FIGHTERS} fighters, helpers included.
+          </p>
+          <p>
+            <strong>Rooms are not open everywhere yet.</strong> If the game does not ask you at the dungeon gate, you play alone for now.
           </p>
 
           <h3 className="about_sub">Start a room</h3>

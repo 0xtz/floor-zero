@@ -1219,6 +1219,10 @@ body {
   text-wrap: balance;
 }
 
+.footer_tech a {
+  color: inherit;
+}
+
 /* auth page (/login) */
 .auth_screen {
   display: grid;
