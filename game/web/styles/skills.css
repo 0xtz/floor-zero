@@ -100,7 +100,7 @@
     var(--plus) 29px 0 / 6px 18px, var(--plus) 23px 6px / 18px 6px,
     var(--plus) 51px 24px / 6px 18px, var(--plus) 45px 30px / 18px 6px;
   background-repeat: no-repeat;
-  filter: drop-shadow(0 0 0 #10191c) drop-shadow(0 2px 0 #10191c) drop-shadow(0 0 5px var(--hero));
+  filter: drop-shadow(0 0 0 var(--color_bg)) drop-shadow(0 2px 0 var(--color_bg)) drop-shadow(0 0 5px var(--hero));
 }
 
 /* GUARD: a bubble around him */
@@ -153,7 +153,7 @@
   width: 156px;
   height: 156px;
   margin: -78px 0 0 -78px;
-  border-color: #f3c45d;
+  border-color: var(--color_gold);
 }
 
 .map_power {
@@ -165,8 +165,8 @@
   height: 8px;
   z-index: 2;
   box-sizing: border-box;
-  border: 2px solid #7f6343;
-  background: #121c1d;
+  border: 2px solid var(--color_copper);
+  background: var(--color_inset);
 }
 
 /* same width as PHONE_WIDTH in blood: the buttons are there, and the K key already dims */
@@ -178,9 +178,9 @@
 
 .map_power_fill {
   height: 100%;
-  background: #7f6343;
+  background: var(--color_copper);
 }
 
 .map_power_fill.is_ready {
-  background: #f3c45d;
+  background: var(--color_gold);
 }

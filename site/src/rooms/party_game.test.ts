@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { is_in_party, is_older_than_party, mark_in_party, unmark_in_party } from '../lib/party-lock'
-import { IS_TOUCH, PARTY_HEADER, PARTY_LOST_AT, PARTY_PLACES_AT } from '../shared/blood_numbers'
+import { IS_TOUCH, PARTY_HEADER, PARTY_LOST_AT, PARTY_PLACES_AT, TAPS_SHEET } from '../shared/blood_numbers'
 import { CLOSE_LOST, LOST_AFTER_MS, LOST_HOME_MS, MSG_PARTY_STATE, PARTY_STATE_HEADER_BYTES, STEP_MS, encode_party_keys } from '../shared/party_protocol'
 import { PartyGame } from './party_game'
 import { PARTY_SAVE_WORDS, decode_party_keys } from './party_wire'
@@ -106,8 +106,7 @@ describe('party_game', () => {
       ],
       { now: () => now, seed: 11 },
     )
-    // send TAPS_SHEET (8192) twice between two steps -> toggles open once, not open-then-closed
-    const TAPS_SHEET = 8192
+    // send TAPS_SHEET twice between two steps -> toggles open once, not open-then-closed
     assert.equal(game.handle_message(s1, encode_party_keys(0, 0, TAPS_SHEET, 1)), true)
     assert.equal(game.handle_message(s1, encode_party_keys(0, 0, TAPS_SHEET, 2)), true)
     now += STEP_MS

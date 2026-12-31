@@ -5,7 +5,7 @@ const GUILD_COLS: u64 = 84u64
 const GUILD_ROWS: u64 = 56u64
 
 // inside the Guild, traced over assets/maps/guild_hall.jpg in tiles of TOWN_TILE.
-// behind both counters is wall too: nobody gets there, Mumble stands behind the upper one (web/map.js).
+// behind both counters is wall too: nobody gets there, Mumble stands behind the upper one (web/src/map/mumble.ts).
 // the three short walls in the open are the helpers for hire on their plates, see PLATE_X
 fn guild_room() -> str {
     r#"####################################################################################
@@ -110,7 +110,7 @@ struct Place {
     y: f32
 }
 
-// same numbers as PLACES in web/map.js
+// same numbers as PLACES in web/src/map/rules.ts
 const PLACES: [Place; 6] = [
     Place { kind: RECEPTION, near: Area { left: 720.0, top: 504.0, right: 1296.0, bottom: 590.0 }, picture: Area { left: 735.0, top: 100.0, right: 1280.0, bottom: 505.0 }, x: 1008.0, y: 530.0 },
     Place { kind: SHOP_CORNER, near: Area { left: 216.0, top: 400.0, right: 650.0, bottom: 750.0 }, picture: Area { left: 135.0, top: 150.0, right: 565.0, bottom: 672.0 }, x: 470.0, y: 700.0 },

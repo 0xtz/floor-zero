@@ -1,7 +1,7 @@
 /// What monsters do: pick a target, chase, strike and rest.
 namespace preview
 
-// the reaches fit the size everyone is drawn at (BODIES in web/map.js)
+// the reaches fit the size everyone is drawn at (BODIES in web/src/map/monsters.ts)
 const SIGHT: f32 = 420.0
 // with a lantern
 const LANTERN_SIGHT: f32 = 240.0

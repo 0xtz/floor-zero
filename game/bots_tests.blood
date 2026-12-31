@@ -117,11 +117,8 @@ priv fn skills_to_use(s: Model, nearest: f32, aside: f32) -> u32 {
     held
 }
 
-// a simple player: spends stat points (attack, defense, hp in turn), starts on `floor`,
-// walks at the nearest monster and swings, jumps when `can_jump` and an attack is coming.
-// after bumping into a wall it goes some other way for a moment
-// with a `look` he also uses V and Z of that hero, see `skills_to_use`
-priv fn beats_boss(floor: u32, level: u32, has_skills: bool, can_jump: bool, gear: [u32; 21], seed: u64, look: u32) -> bool {
+// a hero who spent his stat points on attack, defense and hp in turn
+priv fn make_bot(level: u32, has_skills: bool, gear: [u32; 21], seed: u64, look: u32) -> Model {
     let s = Model { hero_level: level, items: gear, look: if look < LOOK_COUNT { look } else { 0u32 } }
     set_stats(mut s)
     s.stat_points = level * POINTS_PER_LEVEL
@@ -135,6 +132,32 @@ priv fn beats_boss(floor: u32, level: u32, has_skills: bool, can_jump: bool, gea
         s.fights_won = POWER_STRIKE_AT
     }
     s.dungeon.luck = seed
+    s
+}
+
+// one step. after bumping into a wall he goes some other way for a moment
+priv fn walk_around(mut s: Model, mut detour: u32, mut detour_way: u64, way_x: i32, way_y: i32, held: u32) {
+    let old = s.dungeon.fighters[ME].hero
+    if detour > 0u32 {
+        detour -= 1u32
+        let go_x: i32 = if detour_way == 0u64 { 1 } else if detour_way == 1u64 { -1 } else { 0 }
+        let go_y: i32 = if detour_way == 2u64 { 1 } else if detour_way == 3u64 { -1 } else { 0 }
+        tick(mut s, go_x, go_y, held, 33u32)
+    } else {
+        tick(mut s, way_x, way_y, held, 33u32)
+        if (way_x != 0 || way_y != 0) && distance(old, s.dungeon.fighters[ME].hero) < 1.0 {
+            detour = 40u32
+            detour_way = roll(mut s.dungeon, 4u64)
+        }
+    }
+}
+
+// a simple player: spends stat points (attack, defense, hp in turn), starts on `floor`,
+// walks at the nearest monster and swings, jumps when `can_jump` and an attack is coming.
+// after bumping into a wall it goes some other way for a moment
+// with a `look` he also uses V and Z of that hero, see `skills_to_use`
+priv fn beats_boss(floor: u32, level: u32, has_skills: bool, can_jump: bool, gear: [u32; 21], seed: u64, look: u32) -> bool {
+    let s = make_bot(level, has_skills, gear, seed, look)
     s.before = status_of(s)
     s.floor = floor
     enter_floor_now(mut s)
@@ -175,19 +198,7 @@ priv fn beats_boss(floor: u32, level: u32, has_skills: bool, can_jump: bool, gea
             held = held | skills_to_use(s, nearest, if is_wide { dy.abs() } else { dx.abs() })
             if is_boss_floor(s.floor) && nearest < 80.0 { held = held | HOLDS_SECOND_SKILL }
         }
-        let old = s.dungeon.fighters[ME].hero
-        if detour > 0u32 {
-            detour -= 1u32
-            let go_x: i32 = if detour_way == 0u64 { 1 } else if detour_way == 1u64 { -1 } else { 0 }
-            let go_y: i32 = if detour_way == 2u64 { 1 } else if detour_way == 3u64 { -1 } else { 0 }
-            tick(mut s, go_x, go_y, held, 33u32)
-        } else {
-            tick(mut s, if is_there { 0 } else { way_x }, if is_there { 0 } else { way_y }, held, 33u32)
-            if !is_there && distance(old, s.dungeon.fighters[ME].hero) < 1.0 {
-                detour = 40u32
-                detour_way = roll(mut s.dungeon, 4u64)
-            }
-        }
+        walk_around(mut s, mut detour, mut detour_way, if is_there { 0 } else { way_x }, if is_there { 0 } else { way_y }, held)
     }
     false
 }
@@ -346,19 +357,7 @@ priv fn add_bot_helpers(mut s: Model, helpers: [u32], rank: u32) {
 }
 
 priv fn bot_fight(floor: u32, level: u32, has_skills: bool, gear: [u32; 21], seed: u64, mode: u32, helpers: [u32], rank: u32) -> BotFight {
-    let s = Model { hero_level: level, items: gear, look: 0u32 }
-    set_stats(mut s)
-    s.stat_points = level * POINTS_PER_LEVEL
-    let order: [u32; 3] = [STAT_ATTACK, STAT_DEFENSE, STAT_HP]
-    for i in 0u32..level * POINTS_PER_LEVEL {
-        spend_stat(mut s, order[(i % 3u32).to_u64()])
-    }
-    s.hero_hp = s.hero_max_hp
-    if has_skills {
-        s.damage_taken = TOUGH_SKIN_AT
-        s.fights_won = POWER_STRIKE_AT
-    }
-    s.dungeon.luck = seed
+    let s = make_bot(level, has_skills, gear, seed, 0u32)
     s.before = status_of(s)
     s.floor = floor
     add_bot_helpers(mut s, helpers, rank)
@@ -428,19 +427,7 @@ priv fn bot_fight(floor: u32, level: u32, has_skills: bool, gear: [u32; 21], see
             if is_boss_floor(s.floor) && nearest < 80.0 { held = held | HOLDS_SECOND_SKILL }
         }
         let is_there = nearest < 34.0 && is_facing || nearest > 9000.0
-        let old = s.dungeon.fighters[ME].hero
-        if detour > 0u32 {
-            detour -= 1u32
-            let go_x: i32 = if detour_way == 0u64 { 1 } else if detour_way == 1u64 { -1 } else { 0 }
-            let go_y: i32 = if detour_way == 2u64 { 1 } else if detour_way == 3u64 { -1 } else { 0 }
-            tick(mut s, go_x, go_y, held, 33u32)
-        } else {
-            tick(mut s, if is_there { 0 } else { way_x }, if is_there { 0 } else { way_y }, held, 33u32)
-            if !is_there && distance(old, s.dungeon.fighters[ME].hero) < 1.0 {
-                detour = 40u32
-                detour_way = roll(mut s.dungeon, 4u64)
-            }
-        }
+        walk_around(mut s, mut detour, mut detour_way, if is_there { 0 } else { way_x }, if is_there { 0 } else { way_y }, held)
     }
     let helper_dmg = 0u32
     for i in 1u64..s.dungeon.fighters.len() { helper_dmg += s.dungeon.fighters[i].dealt }

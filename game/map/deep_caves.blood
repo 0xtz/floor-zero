@@ -1,7 +1,7 @@
 /// The walls of every floor of the Deep Caves, traced over its painting.
 namespace preview
 
-// '#' is a painted wall, '.' is floor. 'o' (stone) and 'f' (camp fire) block too, web/map.js draws them. every row has the same width and ends in a newline,
+// '#' is a painted wall, '.' is floor. 'o' (stone) and 'f' (camp fire) block too, web/src/map/room.ts draws them. every row has the same width and ends in a newline,
 // which is the + 1 in tile_at
 const ROOM_COLS: u64 = 42u64
 const ROOM_ROWS: u64 = 28u64

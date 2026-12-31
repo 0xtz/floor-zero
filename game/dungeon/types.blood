@@ -10,7 +10,7 @@ const FOE_DYING: u32 = 4u32
 // nobody can hit it and it hits nobody
 const FOE_EMERGE: u32 = 5u32
 
-// what else is on the floor, drawn by web/map.js
+// what else is on the floor, drawn by web/src/map/props.ts
 const PROP_BOMB: u32 = 0u32
 const PROP_BLAST: u32 = 1u32
 const PROP_BOLT: u32 = 2u32

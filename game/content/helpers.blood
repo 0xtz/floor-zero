@@ -57,7 +57,7 @@ const RANKS: [Rank; 7] = [
     Rank { name: "S", chance: 1u32, level: 10u32, price: 600u32, has_second: true },
 ]
 const HELPER_AHEAD: u32 = 2u32
-// for one hunt. with me that is a party of 3, the same as MAX_PLAYERS in site/src/rooms/room.ts
+// for one hunt. with me that is a party of 3, MAX_PARTY_FIGHTERS
 const MOST_HELPERS: u32 = 2u32
 // percent of the trip's XP each of them takes
 const HELPER_SHARE: u32 = 10u32

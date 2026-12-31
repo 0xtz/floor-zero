@@ -35,7 +35,7 @@ test "the hotbar shows only owned items and fits a phone" {
     assert needs_skill_buttons(s, 1280.0)
 }
 
-test "the numbers for the map fit TICK_CAP in web/window.js on the fullest floor" {
+test "the numbers for the map fit TICK_CAP in web/src/window/map_game.ts on the fullest floor" {
     let most_foes = 0u32
     for floor in 1u32..=LAST_FLOOR { if kills_needed(floor) > most_foes { most_foes = kills_needed(floor) } }
     let rush_cap = RUSH_MOST + (MOST_FIGHTERS - 1u64).to_u32() * PARTY_EXTRA_MOST

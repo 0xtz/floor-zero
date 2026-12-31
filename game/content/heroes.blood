@@ -16,7 +16,7 @@ fn explorer() -> Hero {
 }
 
 // what the hero can look like, all play the same.
-// same ids and order as AVATARS in web/account.js and site/src/lib/avatars.ts, web/account.test.mjs checks it
+// same ids and order as AVATAR_OPTIONS in site/src/shared/avatars.ts, web/src/same_numbers.test.ts checks it
 struct Look {
     art: str
     name: str
