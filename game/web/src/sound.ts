@@ -366,7 +366,7 @@ export function make_music({ step_ms, chords, arp, bass, melody, drums }: Song, 
 // what happened between two frames, as names of SOUNDS. a frame is
 // { floor, height, swing_ms, is_power, safe_ms, fall_ms, power_part, stones, explosions, bolts, glows, chests, foes: [{ state, state_ms, hp }] }
 // optional fields for distinct sounds: dash, stairs_state, heals, chills, shots, rings, is_guard, is_rage
-// the states of a foe are FOE_ in dungeon.blood
+// the states of a foe are FOE_ in dungeon/types.blood
 const WINDUP = 2
 const REST = 3
 const DYING = 4

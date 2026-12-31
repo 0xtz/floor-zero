@@ -20,7 +20,7 @@ pub struct Model {
     magic_stones: u32 = 0u32
     // same rule as trip_xp
     trip_stones: u32 = 0u32
-    // what those stones sell for, see stone_value in content.blood
+    // what those stones sell for, see stone_value in content/monsters.blood
     stones_value: u32 = 0u32
     trip_stones_value: u32 = 0u32
     // rare fangs, apart from the stones: the Guild buys them one by one or makes one into the Fang Blade

@@ -1,7 +1,7 @@
 /// The two skills of each hero, with all their numbers.
 namespace preview
 
-// two skills for each hero: V from the start, Z from level 4. what each kind does is in dungeon.blood
+// two skills for each hero: V from the start, Z from level 4. what each kind does is in dungeon/skills.blood
 const DASH: u32 = 0u32
 const RING: u32 = 1u32
 const SHOT: u32 = 2u32

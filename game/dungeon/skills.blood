@@ -1,7 +1,7 @@
 /// The hero skills at work: dash, ring, shot, guard, heal, rage and chill.
 namespace preview
 
-// hero skills, their numbers are SKILLS in content.blood. pixels a second
+// hero skills, their numbers are SKILLS in content/skills.blood. pixels a second
 const DASH_SPEED: f32 = 640.0
 // shorter than any wall is thick, so no wall is jumped over
 const DASH_STEP: f32 = 4.0

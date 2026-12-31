@@ -1,4 +1,4 @@
-// fixed title list, same order as TITLES in game/content.blood (web/src/account.test.ts checks it)
+// fixed title list, same order as TITLES in game/content/titles.blood (web/src/account.test.ts checks it)
 export const TITLE_NAMES = [
   'Slime Sweeper',
   'Untouched',

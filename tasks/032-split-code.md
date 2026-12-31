@@ -1,11 +1,11 @@
 # 032 Split the big Blood files
 
-Only moves code. The game must play exactly the same. Status: waiting for the ok on this list.
+Only moves code. The game must play exactly the same. Status: done on the branch `refactor/split-blood`, waiting for the test by hand.
 
 ## Decided from the code
 - The old files are cut by a script (every function, struct, constant and test with its comments), nothing is typed again.
-- Tried in a scratch copy: all 91 files together give the same `surface.wasm`, byte for byte, and all 196 Blood tests pass.
-- `map.blood` (922 lines) is split too: grids, places and walking are three jobs. The rest follows the wished structure.
+- One file for each place: `content/deep_caves`, `map/deep_caves`, `map/first_town`, so the next dungeon or town is a new file. What else a second one needs: end of docs/blood-ui.md.
+- `map.blood` (922 lines) is split too: grids, places and walking are different jobs. The rest follows the wished structure.
 - `dungeon/doors` is in `dungeon/floor`, 25 lines were too few for a file. New: `chase` (used by monsters and helpers),
   `props` (bombs, bolts), `follow` (how a helper keeps up), `fighter` (waits, up or down).
 - `hero/loop` is called `hero/tick`, like its function. New: `health`, `fight`, `items`, `trip`, `helpers`.
@@ -14,7 +14,8 @@ Only moves code. The game must play exactly the same. Status: waiting for the ok
 - Many files are under 150 lines: joining them would give them two jobs.
 
 ## Build
-`run.sh` empties `pkg/preview` in the Blood folder and copies all folders of `game/` with `.blood` files into it. `build.sh` wants one
+`run.sh` empties `pkg/preview` in the Blood folder and copies every `.blood` file of `game/` into it. The old `run.sh` does not empty it:
+who builds an older commit after this one must delete `pkg/preview` there first, or every function exists twice. `build.sh` wants one
 "view" file and stages it as `view.blood`: that is `screens/draw.blood`, so it is left out of the copy.
 
 ## Files
@@ -30,18 +31,20 @@ Lines, then what is in it. Constants stand with the code that uses them.
   - `Role`, `Rank`. 13 constants
 - **monsters.blood** (77): Every monster, written once. Any dungeon may use any of them.
   - `Monster`, `cave_slime`, ... to deep_wraith
-- **floors.blood** (134): What waits on each floor: monsters, pace, kill goals, the rush, and how much more there is for more fighters.
-  - `Pace`, `is_boss_floor`, `deep_caves`, `deep_caves_other`, `deep_caves_map`, `deep_caves_kills`, `deep_caves_level`, `deep_caves_pace`, `first_town_background`. 17 constants
+- **deep_caves.blood** (98): The Deep Caves: which monsters wait on each floor, how many, how fast, and its picture.
+  - `is_boss_floor`, `deep_caves`, `deep_caves_other`, `deep_caves_map`, `deep_caves_kills`, `deep_caves_level`, `deep_caves_pace`. constants `DEEP_CAVES_FLOORS`, `DEEP_CAVES_MINI_BOSS`, `DEEP_CAVES_SAFE`
+- **difficulty.blood** (34): The same for every dungeon: how fast monsters come, the numbers of the rush, and how much more there is for more fighters.
+  - `Pace`. 14 constants
 - **items.blood** (64): Everything the Guild sells or a chest and a monster can give.
   - `Item`. 20 constants
 - **titles.blood** (36): The titles, and what each one asks for.
   - constants `TITLE_COUNT`, `TITLE_SLIME_SWEEPER`, `TITLE_UNTOUCHED`, `TITLE_FAST_FEET`, `TITLE_EMPTY_POCKETS`, `TITLE_FANG_COLLECTOR`, `TITLE_DEEP_WALKER`, `ALL_TITLE_BITS`, `SLIME_SWEEPER_AT`, `FAST_FEET_MS`, `FANG_COLLECTOR_AT`, `MIN_RECORD_TENTHS`, `MOST_RECORD_MS`, `TITLES`, `TITLE_HINTS`
 
 ### map/
-- **cave_rooms.blood** (320): The walls of every cave floor, traced over its painting.
+- **deep_caves.blood** (320): The walls of every floor of the Deep Caves, traced over its painting.
   - `deep_caves_room`, `deep_caves_boss_room`, `deep_caves_room_2`, `deep_caves_room_3`, `deep_caves_room_4`, `deep_caves_room_6`, `deep_caves_room_7`, `deep_caves_room_8`, `deep_caves_room_9`, `cave_room`. 6 constants
-- **town.blood** (88): The walls of the town, and the spots in it.
-  - `town_room`. 20 constants
+- **first_town.blood** (92): The first town: its walls, its spots and its picture.
+  - `first_town_background`, `town_room`. 20 constants
 - **guild.blood** (129): The walls of the Guild, and the places in it he can use.
   - `Area`, `Place`, `guild_room`, `is_plate`, `is_out_of_guild`, `is_inside`, `place_near`. 19 constants
 - **walk.blood** (154): How anyone walks: tiles, walls, and sliding around corners.
@@ -228,5 +231,22 @@ Lines, then what is in it. Constants stand with the code that uses them.
 - `hero/` uses `town/`: `model` (`CHOOSE_CLOSE`), `trip`, `save` and `settings` (hired helpers), `tick` (`tick_town`).
 - `party/state` uses `screens/map_numbers`.
 
+- `exports/party`: `read_surface_party_leave` decides rules itself (going home or dying, telling that a floor is cleared).
+- The floors of the Deep Caves (`LAST_FLOOR`, `DEEP_CAVES_SAFE`, `is_boss_floor`) are asked all over `dungeon/`, `hero/` and `party/`.
+
+## Seen, for later
+- Nothing uses `place_box`, `col_panel` and `STAT_SPEED`.
+- `give_found` (party) and `pick_up` (alone) build the same message twice.
+- Very long functions: `draw` (246 lines), `party_step` (161), `helper_acts` (139), `read_save` (138), `hero_sheet` (137), `write_tick` (133).
+- About 25 comments still say `web/map.js`, `web/window.js` and so on. Since task 030 these are `.ts` files in `game/web/src`.
+- `bun run typecheck` and `bun run test` in `site/` fail in a fresh copy until `bun run build` ran once.
+
+## Removed
+`game/main.blood`, `game/package.blood`, `game/floor_zero.wasm` (the first hello version) and `game/web/view.txt`. Nothing used them.
+
 ## Proof
-Same wasm as `/tmp/fz032-before.wasm`, replay, 196 Blood tests, web and site tests, every item once and unchanged, played in Chrome.
+- `surface.wasm` is byte for byte the one from before, after every folder and at the end. Replay: equal, 40 runs of 20,000 steps.
+- Blood tests: 196 of 196, before and after.
+- All 1087 functions, structs, constants and tests exist exactly once with the same text. Five differ in a comment that named an old file.
+- Web tests, typecheck, site build, 90 of 90 site tests.
+- Chrome: town, hero sheet, Guild, a fight alone, a room with two browsers and a fight in it. No errors.

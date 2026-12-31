@@ -106,7 +106,7 @@ export const HERO_SHEET: SpriteSheetMeta = {
 
 // numbers the page prints. each key is a constant of the same name in the Blood code (or site/src/rooms), web/src/account.test.ts checks every one
 export const RULES = {
-  // content.blood
+  // game/content
   MOST_HELPERS: 2,
   HELPER_SHARE: 10,
   HELPER_AHEAD: 2,
@@ -129,7 +129,7 @@ export const RULES = {
   RUSH_SPAWN_MS: 500,
   RUSH_MOST: 8,
   RUSH_HP_PCT: 70,
-  // dungeon.blood
+  // game/dungeon
   POTION_WAIT_MS: 8000,
   POWER_MS: 4000,
   JUMP_MS: 450,
@@ -155,14 +155,14 @@ export const RULES = {
   CHEST_GEAR_PRICE: 70,
   CHEST_GOLD: 20,
   CHEST_FLOOR_GOLD: 10,
-  // floor_zero_ui.blood
+  // game/hero and game/town
   TOUGH_SKIN_AT: 30,
   POWER_STRIKE_AT: 10,
   QUICK_FEET_AT: 3,
   POINTS_PER_LEVEL: 2,
   NEW_OFFERS_AFTER: 4,
   MOST_GOLD: 1000000,
-  // party.blood
+  // game/party/types.blood
   MAX_PARTY_FIGHTERS: 3,
   REVIVE_FALL_MS: [20000, 15000, 10000],
   REVIVE_REACH: 50,
@@ -178,10 +178,10 @@ export const RULES = {
   LOST_HOME_MS: 60000,
 } as const
 
-// explorer() in content.blood: every hero starts with these, +5 max HP and +1 of the rest for each level
+// explorer() in content/heroes.blood: every hero starts with these, +5 max HP and +1 of the rest for each level
 export const HERO_START = { hp: 20, attack: 5, defense: 2, speed: 3 } as const
 
-// xp_needed in floor_zero_ui.blood: what the hero needs to get from this level to the next
+// xp_needed in hero/stats.blood: what the hero needs to get from this level to the next
 export function xp_needed(level: number): number {
   return 50 * (level + 1) ** 2 + 100 * level ** 3
 }
@@ -218,7 +218,7 @@ function make_icon(
   return { ...sheet, col, row }
 }
 
-// SHOP in content.blood: the place in that list is the picture, shop.webp then shop_1.webp then shop_2.webp (game/web/src/icons.ts)
+// SHOP in content/items.blood: the place in that list is the picture, shop.webp then shop_1.webp then shop_2.webp (game/web/src/icons.ts)
 const SHOP_SHEETS = [SHOP_0, SHOP_1, SHOP_2] as const
 
 function shop_icon(place: number): ItemSpriteRef {
@@ -243,7 +243,7 @@ function gear(place: number, name: string, price: number, amount: number, most: 
 // a Purple Crystal found in the caves sells for this, its amount in SHOP
 export const CRYSTAL_GOLD = 25
 
-// sold things only, same numbers as SHOP in /game/content.blood (web/src/account.test.ts checks them)
+// sold things only, same numbers as SHOP in /game/content/items.blood (web/src/account.test.ts checks them)
 export const GEAR_ITEMS: readonly GearItem[] = [
   gear(0, 'Potion', 5, 50, 5, 'H: heals 50% of max HP.'),
   gear(4, 'Big Potion', 15, 100, 3, 'G: heals all HP.'),
@@ -305,7 +305,7 @@ export const LOOP_STEPS: readonly LoopStep[] = [
   },
 ] as const
 
-// positions are the place in /game/map.blood (TOWN_HEAL, TOWN_GATE, TOWN_GUILD) over the 1920 x 1344 map (TOWN_COLS=80, TOWN_ROWS=56, TOWN_TILE=24)
+// positions are the place in /game/map/first_town.blood (TOWN_HEAL, TOWN_GATE, TOWN_GUILD) over the 1920 x 1344 map (TOWN_COLS=80, TOWN_ROWS=56, TOWN_TILE=24)
 export const TOWN_LANDMARKS: readonly TownLandmark[] = [
   {
     id: 'campfire',
@@ -342,7 +342,7 @@ function monster(name: string, hp: number, attack: number, speed: number, xp: nu
   }
 }
 
-// numbers from content.blood (web/src/account.test.ts checks them), sheet cell and feet from /game/web/art/catalog.js
+// numbers from content/monsters.blood (web/src/account.test.ts checks them), sheet cell and feet from /game/web/art/catalog.js
 export const MONSTERS: Readonly<Record<MonsterArtName, MonsterEntry>> = {
   cave_slime: monster('Cave Slime', 13, 5, 3, 5, 1, 50, 44, 'cave_slime'),
   bone_rat: monster('Bone Rat', 20, 8, 5, 8, 2, 50, 44, 'bone_rat'),
@@ -361,7 +361,7 @@ export const MONSTERS: Readonly<Record<MonsterArtName, MonsterEntry>> = {
   deep_wraith: monster('Deep Wraith', 2800, 57, 12, 250, 200, 64, 60, 'deep_wraith'),
 }
 
-// deep_caves, deep_caves_other, deep_caves_kills and deep_caves_level in content.blood.
+// deep_caves, deep_caves_other, deep_caves_kills and deep_caves_level in content/deep_caves.blood.
 // floor 6 is the safe floor: no monsters, see SAFE_FLOOR
 export const CAVE_FLOORS: readonly FloorEntry[] = [
   { floor: 1, monster: 'cave_slime', other: 'bone_rat', kills_to_open: 5, level_hint: 0, is_boss: false },
@@ -377,7 +377,7 @@ export const CAVE_FLOORS: readonly FloorEntry[] = [
 
 export const SAFE_FLOOR = { floor: 6, level_hint: 4 } as const
 
-// thresholds are TOUGH_SKIN_AT, POWER_STRIKE_AT and QUICK_FEET_AT, the effects are in floor_zero_ui.blood
+// thresholds are TOUGH_SKIN_AT, POWER_STRIKE_AT and QUICK_FEET_AT in hero/stats.blood, the effects are in game/hero
 export const SKILLS: readonly SkillEntry[] = [
   {
     id: 'tough_skin',
@@ -402,7 +402,7 @@ export const SKILLS: readonly SkillEntry[] = [
   },
 ] as const
 
-// the helpers the Guild sells. RANKS in content.blood
+// the helpers the Guild sells. RANKS in content/helpers.blood
 export const HELPER_RANKS = [
   { name: 'F', chance: 35, level: 0, price: 10, has_second: false },
   { name: 'E', chance: 25, level: 1, price: 20, has_second: false },
@@ -413,7 +413,7 @@ export const HELPER_RANKS = [
   { name: 'S', chance: 1, level: 10, price: 600, has_second: true },
 ] as const
 
-// ROLES and ROLE_WORDS in content.blood. hp and attack are percent of a hero of his level without gear
+// ROLES and ROLE_WORDS in content/helpers.blood. hp and attack are percent of a hero of his level without gear
 export const HELPER_ROLES = [
   { name: 'Shield', words: 'Keeps the monsters busy', hp: 200, attack: 50, defense: 4 },
   { name: 'Scout', words: 'Fast, fetches stones', hp: 90, attack: 70, defense: 0 },
@@ -421,7 +421,7 @@ export const HELPER_ROLES = [
   { name: 'Healer', words: 'Heals who is weakest', hp: 80, attack: 40, defense: 0 },
 ] as const
 
-// the role of each hero when he is hired, from LOOKS in content.blood. heroes not here are never for hire
+// the role of each hero when he is hired, from LOOKS in content/heroes.blood. heroes not here are never for hire
 export const HELPER_ROLE_OF: Readonly<Record<string, string>> = {
   explorer: 'Healer',
   moss_scout: 'Scout',
@@ -437,7 +437,7 @@ export const HELPER_ROLE_OF: Readonly<Record<string, string>> = {
   axe_bulwark: 'Shield',
 }
 
-// same order and names as TITLES in content.blood
+// same order and names as TITLES in content/titles.blood
 export const TITLE_RULES = [
   { name: 'Slime Sweeper', rule: `Defeat ${RULES.SLIME_SWEEPER_AT} monsters yourself.` },
   { name: 'Untouched', rule: 'Beat the mini boss on floor 5 or the boss on floor 10 without one hit on that floor.' },

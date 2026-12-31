@@ -223,7 +223,7 @@ const SKILL_TEXT = {
   CHILL: 'slows the monsters around',
 } as const
 
-// name and kind of the V and the Z skill, the same as SKILLS in game/content.blood
+// name and kind of the V and the Z skill, the same as SKILLS in game/content/skills.blood
 const HERO_SKILLS: Record<string, readonly (readonly [string, keyof typeof SKILL_TEXT])[]> = {
   explorer: [['Lantern Flash', 'CHILL'], ['Second Wind', 'HEAL']],
   moss_scout: [['Shadow Step', 'DASH'], ['Thorn Shot', 'SHOT']],

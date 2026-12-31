@@ -34,7 +34,7 @@ const SAVE_CAP = 128
 const STATE_CAP = 1100
 const TEXT_CAP = 1000
 
-// same bitmasks as game/floor_zero_ui.blood
+// same bitmasks as game/hero/tick.blood
 export const ALLOWED_PARTY_KEYS_MASK =
   1 | 2 | 4 | 8 | 16 | 64 | 128 | 256 | 512 | 2048 | 4096 | 8192 | 16384 | 32768 | 65536
 
@@ -50,7 +50,7 @@ const STOP_TRIES = 10
 const STOP_RETRY_MS = 500
 const STOP_MAX_MS = 7_500
 
-// place status values from write_party in game/party.blood
+// place status values from write_party in game/party/state.blood
 const PLACE_DOWN = 2
 const PLACE_HOME = 3
 

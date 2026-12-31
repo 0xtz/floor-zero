@@ -62,7 +62,7 @@ const CODE = /^[A-HJKMNP-Z2-9]{5}$/
 const PLACES = 3
 // what login.tsx sends back when there was no code yet
 const NO_CODE = 'new'
-// same numbers as DOOR_REACH and DOOR_AWAY in dungeon.blood
+// same numbers as DOOR_REACH and DOOR_AWAY in dungeon/floor.blood
 const GATE_REACH = 44
 const GATE_AWAY = 60
 // the "X With friends" hint shows this close to the gate

@@ -45,12 +45,12 @@ fn deep_caves_other(floor: u32) -> Monster {
     }
 }
 
-// the painting of each floor: assets/maps/NAME.jpg. its walls are in map.blood
+// the painting of each floor: assets/maps/NAME.jpg. its walls are in map/deep_caves.blood
 fn deep_caves_map(floor: u32) -> str {
     if is_boss_floor(floor) { "deep_caves_boss" } else { "deep_caves" }
 }
 
-// how many kills open the stairs (alone; party and helpers scale this in dungeon.blood)
+// how many kills open the stairs (alone; party and helpers scale this in dungeon/floor.blood)
 fn deep_caves_kills(floor: u32) -> u32 {
     match floor {
         1u32 => 5u32

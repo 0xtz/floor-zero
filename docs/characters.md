@@ -8,7 +8,7 @@ How to make one: paste the outfit line into the **hero, walking** prompt in
 `docs/art_style.md`, attach `assets/heroes_map/explorer.jpg`, save as `assets/heroes_map/<id>.jpg`.
 Then attach that picture and make `<id>_1.jpg` with the **attack, hurt and fall** prompt.
 Add both to the game (`assets/build_art.py`, code).
-In code the hero goes, in the same order, into `LOOKS` and `LOOK_COUNT` (`game/content.blood`, then `./run.sh build`),
+In code the hero goes, in the same order, into `LOOKS` and `LOOK_COUNT` (`game/content/heroes.blood`, then `./run.sh build`),
 `AVATARS` (`game/web/src/account.ts`) and `site/src/lib/avatars.ts`. `bun game/web/src/account.test.ts` fails when they differ.
 
 Box ticked = both sheets exist and are in `game/web/art/catalog.js`.

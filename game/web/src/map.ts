@@ -1,5 +1,5 @@
 // draws the town, the Guild or the dungeon inside the slot blood reserves, and sends it the held keys.
-// blood runs everything (map.blood, dungeon.blood), this file only shows it.
+// blood runs everything (game/map, game/dungeon), this file only shows it.
 import catalog, { type Sheet } from '../art/catalog.js'
 import { connect_mute_key, play, play_music } from './audio.ts'
 import { find_sounds, type Heard } from './sound.ts'
@@ -61,7 +61,7 @@ export interface MapGame {
   sync?: () => unknown
 }
 
-// tile sizes in map.blood
+// tile sizes in map/walk.blood
 const TILE = 48
 const TOWN_TILE = 24
 const SCALE = 2
@@ -114,7 +114,7 @@ const MOVES: Record<string, Point | undefined> = {
   ArrowUp: [0, -1], KeyW: [0, -1],
   ArrowDown: [0, 1], KeyS: [0, 1],
 }
-// same bits as HOLDS_ in floor_zero_ui.blood
+// same bits as HOLDS_ in hero/tick.blood
 const SWING = 1
 // J and K for a right hand free of WASD, X and C for a left hand free of the arrows
 const ACTIONS: Record<string, number | undefined> = { KeyJ: SWING, KeyX: SWING, KeyK: 2, KeyC: 2, Space: 4, KeyF: 128, KeyV: 32768, KeyZ: 65536 }
@@ -126,21 +126,21 @@ const SETTINGS = 16384
 const TAPS: Record<string, number | undefined> = { KeyH: 8, KeyG: 16, KeyB: 64, KeyE: 256, KeyR: 512, KeyX: USE, Enter: USE, Escape: ESCAPE, KeyI: SHEET, KeyO: SETTINGS }
 // the player went to a button with Tab, so its focus ring is shown instead of the gold frame
 const IS_TABBED = 1024
-// what scene_state in floor_zero_ui.blood returns
+// what scene_state in screens/map_numbers.blood returns
 const SCENE_PAUSED = 1
 const SCENE_AT_DOOR = 2
 const SCENE_SHOP = 3
 // touch cannot walk, so blood then keeps the town buttons. any key press turns it off
 const IS_TOUCH = 32
 let is_touch = matchMedia('(hover: none) and (pointer: coarse)').matches
-// FOE_ states in dungeon.blood
+// FOE_ states in dungeon/types.blood
 const WINDUP = 2
 const REST = 3
 const DYING = 4
 const EMERGE = 5
 const WINDUP_MS = 450
 const DYING_MS = 600
-// a wall cracks, then the monster leaps out of it. same numbers as in dungeon.blood
+// a wall cracks, then the monster leaps out of it. same numbers as in dungeon/spawn.blood
 const CRACK_MS = 1000
 const LEAP_MS = 300
 const CRACK_AWAY = 85
@@ -148,7 +148,7 @@ const LEAP_HEIGHT = 34
 const STONE_FALL_MS = 500
 // from the landing spot to the crack, by the way the monster comes out: down, up (the boss, out of the floor), right, left
 const CRACK_AT = [[0, -CRACK_AWAY], [0, 0], [-CRACK_AWAY, 0], [CRACK_AWAY, 0]]
-// what number 9 of read_surface_tick says inside the Guild. number 7 is then what he stands at, see PLACES in map.blood
+// what number 9 of read_surface_tick says inside the Guild. number 7 is then what he stands at, see PLACES in map/guild.blood
 const IN_GUILD = 4
 const RECEPTION = 1
 // what X does at each of them
