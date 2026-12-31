@@ -169,7 +169,7 @@ Who saves the hero around a trip:
 - Each save of a browser says which hero it began with (`based_on`, the `updated_at` it loaded). Older than the last party save: 409, and that tab loads the account again. The server remembers this in memory, so only until it restarts.
 
 #### Party WebSocket wire format (step 020)
-- `hello` (server -> browser, JSON): `{ t: 'hello', version: 1, heroes: [...] }`. A browser with another `PARTY_VERSION` shows "Please reload" and disconnects.
+- `hello` (server -> browser, JSON): `{ t: 'hello', version: 2, heroes: [...] }`. A browser with another `PARTY_VERSION` shows "Please reload" and disconnects.
 - `room` (server -> browser, JSON): `{ t: 'room', code, me, is_playing, is_walking: false, count, seats }`.
 - `done` (server -> browser, JSON): `{ t: 'done', why: 'home' | 'dead' | 'left' | 'error', watching?: true }` after the server saves the hero (`watching: true` keeps the socket open for a dead player to watch live `MSG_PARTY_STATE` updates until the last friend finishes or they leave; valid key frames are ignored without closing the socket).
 - `MSG_PARTY_KEYS = 3` (browser -> server, 12 bytes, max 16, little-endian): `[type=3 (u8), dx+1 (u8), dy+1 (u8), 0 (u8), held (u32), seq (u32)]`. Taps are accumulated and cleared once per step so every tap counts exactly once. Bad shape, oversized payload, or >60 messages/s closes only that socket.

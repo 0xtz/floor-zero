@@ -5,7 +5,7 @@ import crypto from 'node:crypto'
 import { AVATAR_OPTIONS } from '../lib/avatars'
 import { MAX_CATCHUP_STEPS, STEP_MS, type RoomSocket } from './room'
 
-export const PARTY_VERSION = 1
+export const PARTY_VERSION = 2
 
 export const MSG_PARTY_KEYS = 3
 export const MSG_PARTY_STATE = 4

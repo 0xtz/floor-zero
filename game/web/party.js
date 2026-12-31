@@ -4,7 +4,7 @@
 import catalog from './art/catalog.js'
 import { KEY_BITS } from './room_view.js'
 
-export const PARTY_VERSION = 1
+export const PARTY_VERSION = 2
 
 const CODE = /^[A-HJKMNP-Z2-9]{5}$/
 const PLACES = 3
@@ -318,8 +318,9 @@ function show_friends(text = '') {
   show_view('friends')
 }
 
-function show_busy(text) {
+function show_busy(text, can_close = true) {
   find('[data-view="busy"] .party_text').textContent = text
+  find('[data-view="busy"] button').hidden = !can_close
   show_view('busy')
 }
 
@@ -426,7 +427,8 @@ function leave_party() {
 // the server saves him first, then he is loaded here. `text` is why it ended, when nobody expects it
 async function come_home(text = '') {
   const mine = ++attempt
-  show_busy('Saving your hero...')
+  // no button: nothing moves in town before he is here, and who still hits with Space would press it
+  show_busy('Saving your hero... You can move again in a moment.', false)
   dialog.closedBy = 'none'
   await on_party_end()
   if (mine !== attempt) return
