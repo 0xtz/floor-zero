@@ -131,6 +131,12 @@ special items, X and C keys).
   - Also fixed: after the party died the hero could stand still without a word (closing "Saving your hero" too early)
   - Blocker: before party rooms go online the owner adds the column `in_party_since` by hand (`docs/online.md`). Without it the game still runs
 
+- [~] `023-helpers-in-party` - Fill an empty place in the room with a hired helper
+  - Task file: `tasks/023-helpers-in-party.md`
+  - Depends on: `015`, `021`, `022`
+  - Update: Built, checked and merged 2026-12-31. Waits for the user's test with two browsers
+  - Validation: 185 Blood tests, 75 server tests, 4 web tests, playing alone equal in 800,000 steps. Bots: 2 heroes and a helper beat both bosses at the same level as 3 heroes, standing heroes never win
+
 - [x] `009-go-online` - The game has a real address, on Vercel, for one player
   - Owner: `parent`
   - Depends on: `007`, `008`
