@@ -60,7 +60,7 @@ special items, X and C keys).
   - Owner: `Antigravity / Gemini Neon, medium`
   - Depends on: `008`
   - Update: Merged. Ticked by the parent on the user's word, the party room (018) walks the same way. Fixed: the server took 9 seconds to stop with players connected
-  - Validation: 19 server tests, two pages in Chrome, checked again by the parent with the rules of 011. Phone and real server are open
+  - Validation: 19 server tests, two pages in Chrome, checked again by the parent with the rules of 011. The real server is open
 - [~] `013-shield-and-scout` - Two roles fight beside me, fall and get up
   - Owner: `Claude Opus 5.6, medium`
   - Depends on: `012`
@@ -70,13 +70,15 @@ special items, X and C keys).
   - Owner: `Claude Opus 5.6, medium`
   - Depends on: `013` merged
   - Update: Built and merged, not online yet, waits for the user's test
-  - Validation: Dungeon equal in 800,000 steps, 127 Blood tests, keys and touch in Chrome, checked again by the parent. A real phone is open
+  - Validation: Dungeon equal in 800,000 steps, 127 Blood tests, keys and touch in Chrome, checked again by the parent
 - [~] `014-mage-and-healer` - The other two roles
   - Owner: `Antigravity / Gemini Neon, medium`
   - Depends on: `013`, `026` merged
 - [~] `027-zoom-setting` - Zoom in closer from the settings window, asked by the user 2026-12-31
   - Owner: `Antigravity / Gemini Helium, medium`
   - Depends on: nothing, runs beside `014`
+  - Update: Built and merged, not online yet, waits for the user's test. Kept in the browser (`floor_zero_zoom`), not in the save
+  - Validation: Fights equal in 800,000 steps, 127 Blood tests, town, Guild and dungeon in Chrome, checked again by the parent. The party room has the same line but was not opened
 - [~] `018-party-room` - Friends join with a code, choose heroes, press Ready
   - Owner: `Claude Opus 5.6, medium`
   - Depends on: `017`

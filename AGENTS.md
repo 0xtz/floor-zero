@@ -35,6 +35,7 @@ Town -> dungeon -> fight -> XP and magic stones -> sell at the Guild
 - Blood compiled to WebAssembly, minimal JS/HTML
 - Read https://github.com/anomalyco/blood before coding, don't guess syntax
 - Text and buttons, plus pixel art sprites
+- Laptop only (keyboard, big screen). No phone testing, no phone features
 - Sounds and music are made in code (game/web/sound.js), no audio files
 - Home page in site/ (TanStack Start), Play opens the game from game/web
 - `./run.sh build` builds the game, `./run.sh serve` starts home page and game on http://localhost:8080
