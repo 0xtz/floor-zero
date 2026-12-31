@@ -190,7 +190,7 @@ priv fn party_step(mut p: Party, real_ms: u32) -> bool {
     for i in 0u64..count {
         if !is_standing(p.players[i]) || p.is_lost[i] { continue }
         lend(mut p, i)
-        if takes_exit(mut p.players[i].dungeon.fighters[i]) { go_town(mut p.players[i]) }
+        if takes_exit(mut p.players[i].dungeon.fighters[i], p.floor) { go_town(mut p.players[i]) }
         give_back(mut p, i)
     }
     if !is_boss_floor(p.floor) { tell_cleared(mut p, was_cleared_doors, count) }

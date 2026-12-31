@@ -205,3 +205,5 @@ Free hero switching. Skills not decided, so not changed.
 - [~] `036-meet-in-town` - friends stand together in the town first, and go down together with X at the gate (user, 2026-12-31)
   - Task file: `tasks/036-meet-in-town.md`
   - Validation: 85 site tests, web tests, types, builds and two browser tests with 2 players pass. The user has not played it yet
+- [x] `037-bigger-floors` - floors 2, 3, 4, 7, 8 and 9 are 4, 8 or 16 pictures as one open cave, more chests, and no monsters close to the entrance (user, 2026-12-31)
+  - Task file: `tasks/037-bigger-floors.md`

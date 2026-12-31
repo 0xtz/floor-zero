@@ -7,7 +7,7 @@ import { availableParallelism } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
 import { HELPER_SIZE, PROP_HEAL, PROP_OWNER_STEP, PROP_SHOT, TICK_HEADER, TILE } from '../../../site/src/shared/blood_numbers.ts'
-import { FOE_SIZE, PROP_SIZE, STONE_SIZE } from '../../../site/src/shared/game_exports.ts'
+import { ROOM_CAP, FOE_SIZE, PROP_SIZE, STONE_SIZE } from '../../../site/src/shared/game_exports.ts'
 import { DASHES, GUARDS, IS_DOWN, WALKS } from './map/rules.ts'
 import { KEY, OUT_WORDS, type Random, make_random, open_window } from './test_help.ts'
 
@@ -60,7 +60,7 @@ function open_game(module: WebAssembly.Module, helpers: number[], level = 0) {
     load,
     tick: (dx: number, dy: number, held: number, ms: number) => new Float32Array(e.memory.buffer, ptr, e.read_surface_tick(handle, dx, dy, held, ms, ptr, OUT_WORDS) >>> 0).slice(),
     save: () => new Uint32Array(e.memory.buffer, ptr, e.read_surface_save(handle, ptr, OUT_WORDS) >>> 0).slice(),
-    room: () => new TextDecoder().decode(new Uint8Array(e.memory.buffer, ptr, e.read_surface_room(handle, ptr, 8192) >>> 0)).split('\n'),
+    room: () => new TextDecoder().decode(new Uint8Array(e.memory.buffer, ptr, e.read_surface_room(handle, ptr, ROOM_CAP) >>> 0)).split('\n'),
   }
 }
 

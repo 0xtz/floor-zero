@@ -119,6 +119,39 @@ No characters, no monsters, no items, no chests, no text, no letters, no labels,
 [OBSTACLES] in `deep_caves`: Four L-shaped low broken stone walls, one near each corner,
 about a quarter of the way in from the sides. One square block of rock in the center.
 
+## Prompt: more pictures of the Deep Caves (big floors)
+A big floor is several pictures joined to one map, see tasks/037. The user wants one theme: the same floor and walls
+everywhere, only other stones. `assets/build_floors.py` takes the walls away where two pictures meet, so a floor is one open
+cave and any picture fits beside any other. The slabs must stay 56 px of 2016. The first picture and the one with the stairs stay `deep_caves`.
+Attach `assets/maps/deep_caves.jpg`. Save as `assets/maps/deep_caves_1.jpg` to `deep_caves_6.jpg`.
+```text
+Make 6 separate images, one after another, never a collage. Each one is the attached cave room again, with the stones in other places. Same place, same theme, same art: someone walking from one room to the next must feel he is still in the same cave.
+
+Keep EXACTLY as in the attached image, in all 6:
+- the floor: same square stone slabs, same size, same grid, same colors, same cracks, dirt patches and small tufts of grass
+- the outer rock walls: same shape, place, thickness and colors on all 4 sides
+- the copper torches and small cyan crystals on the walls near the corners, the same light, the same dark teal colors
+- the pixel-art style, pixel size, outlines, camera angle, 3:2 wide landscape, biggest size, one closed room filling the whole image
+
+Change only this:
+- REMOVE both archways: no stairs in the north wall, no door in the south wall. The same rock wall simply goes on there. No openings anywhere.
+- The middle third of each of the 4 walls is plain rock, no torches or crystals there.
+- REMOVE the four broken brick walls and the center rock. Put the obstacles listed below instead, made of the same grey stone and the same bricks as in the attached image.
+- Keep a wide empty cross of floor: from the middle of each wall straight to the room center, nothing stands on it.
+
+Obstacles of the 6 rooms:
+1. One big rock with a flat top in each quarter of the room, like the center rock of the attached image, each a different shape.
+2. Short straight pieces of low broken brick wall, two in each quarter, some lying across and some upright.
+3. Groups of three or four round boulders, one group in each quarter, different sizes.
+4. Two broken round stone pillars in each quarter, some tall, some only a stump.
+5. One heap of fallen rocks and rubble in each quarter, as if a bit of the ceiling came down.
+6. One corner of low broken brick wall in each quarter, turned a different way each time, with one rock beside it.
+
+No new colors, no new materials, no plants other than the small grass tufts, no water, no wood, no bones, no big crystals.
+Crisp pixel art, clean readable edges between floor, walls and obstacles.
+No characters, no monsters, no items, no chests, no text, no letters, no labels, no UI, no border frame, no perspective tilt, no blur.
+```
+
 ## Prompt: boss room
 The dungeon room prompt, attach that dungeon's own room, and change:
 - [OBSTACLES]: Four thick round broken stone pillars, one near each corner of the room,

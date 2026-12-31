@@ -4,10 +4,10 @@ namespace preview
 // feet that stand beside each other in a doorway
 const DOOR_SIDE: f32 = 30.0
 
-// one floor in this many has a chest
+// one picture in this many has a chest
 const CHEST_ODDS: u64 = 4u64
 
-// the painted arches: stairs down (north), open when the floor is cleared, and the way to town (south), always open
+// the painted arches of one picture, see stairs_of and exit_of: stairs down (north), open when the floor is cleared, and the way to town (south), always open
 const STAIRS_X: f32 = 1008.0
 const STAIRS_Y: f32 = 300.0
 const EXIT_X: f32 = 1008.0
@@ -88,16 +88,28 @@ fn roll(mut d: Dungeon, below: u64) -> u64 {
     d.luck % below
 }
 
+fn add_chest(mut d: Dungeon, picture: u64, across: u64) {
+    let corner = Walker { x: (picture % across).to_f32() * PICTURE_WIDTH, y: (picture / across).to_f32() * PICTURE_HEIGHT }
+    d.props.push(Prop { kind: PROP_CHEST, at: in_picture(corner, CHEST_SPOTS[roll(mut d, 8u64)]) })
+}
+
+// the hero looks around first: nothing comes out of the walls this long
+const ARRIVE_MS: u32 = 1500u32
+
 // keeps the cooldowns and the luck, everything else starts over
-fn enter_floor(mut d: Dungeon) {
+fn enter_floor(mut d: Dungeon, floor: u32) {
     d.foes.clear()
     d.stones.clear()
     d.props.clear()
-    if roll(mut d, CHEST_ODDS) == 0u64 { d.props.push(Prop { kind: PROP_CHEST, at: CHEST_SPOTS[roll(mut d, 8u64)] }) }
+    let (across, down) = deep_caves_size(floor)
+    let pictures = across * down
+    for picture in 0u64..pictures { if roll(mut d, CHEST_ODDS) == 0u64 { add_chest(mut d, picture, across) } }
+    // who explores a big floor always finds one
+    if pictures > 1u64 && d.props.len() == 0u64 { add_chest(mut d, roll(mut d, pictures), across) }
     d.spawned = 0u32
     d.wave_spawned = 0u32
     d.killed = 0u32
-    d.spawn_ms = 300u32
+    d.spawn_ms = ARRIVE_MS
     d.respawn_ms = 0u32
     d.pack_left = 0u32
     d.spawn_turn = 0u64
@@ -105,12 +117,13 @@ fn enter_floor(mut d: Dungeon) {
     d.rush_state = RUSH_NONE
     d.rush_ms = 0u32
     d.rush_bonus_value = 0u32
+    let exit = exit_of(floor)
     let helpers = 0u64
     for i in 0u64..d.fighters.len() {
         // they come in through the south door, helpers beside the heroes
         let side = if !d.fighters[i].is_helper { 0.0 } else if helpers == 0u64 { -DOOR_SIDE } else if helpers == 1u64 { DOOR_SIDE } else { 0.0 }
         if d.fighters[i].is_helper { helpers += 1u64 }
-        d.fighters[i].hero = Walker { x: EXIT_X + side, y: EXIT_Y, facing: FACE_UP }
+        d.fighters[i].hero = Walker { x: exit.x + side, y: exit.y, facing: FACE_UP }
         stop_following(mut d.fighters[i])
         d.fighters[i].is_at_chest = false
         d.fighters[i].is_off_stairs = false
@@ -149,11 +162,11 @@ fn walks_into(hero: Walker, door: Walker, mut is_off: bool) -> bool {
 }
 
 // true once, when the hero walks onto the open stairs down
-fn takes_stairs(mut a: Fighter) -> bool {
-    walks_into(a.hero, Walker { x: STAIRS_X, y: STAIRS_Y }, mut a.is_off_stairs)
+fn takes_stairs(mut a: Fighter, floor: u32) -> bool {
+    walks_into(a.hero, stairs_of(floor), mut a.is_off_stairs)
 }
 
 // true once, when the hero intentionally walks up to the south exit door
-fn takes_exit(mut a: Fighter) -> bool {
-    walks_into(a.hero, Walker { x: EXIT_X, y: EXIT_Y }, mut a.is_off_exit)
+fn takes_exit(mut a: Fighter, floor: u32) -> bool {
+    walks_into(a.hero, exit_of(floor), mut a.is_off_exit)
 }

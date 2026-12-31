@@ -4,6 +4,8 @@ namespace preview
 const WALL: u8 = 0x23u8 // '#'
 const STONE: u8 = 0x6fu8 // 'o'
 const FIRE: u8 = 0x66u8 // 'f'
+// the first letter of the town and the Guild: a wall, and it says that the tiles are TOWN_TILE wide
+const FINE_WALL: u8 = 0x25u8 // '%'
 const NEWLINE: u8 = 0x0au8
 
 // all sizes are screen pixels
@@ -31,8 +33,10 @@ pub struct Walker {
 }
 
 fn room_cols(room: str) -> u64 {
-    let i = 0u64
-    while i < room.len() && room.byte(i) != NEWLINE { i += 1u64 }
+    // asked for every step of everybody. a dungeon floor is some pictures wide, so only their ends are looked at
+    let step = if room.byte(0u64) == FINE_WALL { 1u64 } else { ROOM_COLS }
+    let i = step
+    while i < room.len() && room.byte(i) != NEWLINE { i += step }
     i
 }
 
@@ -40,8 +44,7 @@ fn room_rows(room: str, cols: u64) -> u64 {
     (room.len() + 1u64) / (cols + 1u64)
 }
 
-// the town and the Guild are told apart by their width
-fn tile_size(cols: u64) -> f32 { if cols == TOWN_COLS || cols == GUILD_COLS { TOWN_TILE } else { TILE } }
+fn tile_size(room: str) -> f32 { if room.byte(0u64) == FINE_WALL { TOWN_TILE } else { TILE } }
 
 fn tile_at(room: str, col: u64, row: u64) -> u8 {
     let cols = room_cols(room)
@@ -53,11 +56,11 @@ fn is_wall(room: str, x: f32, y: f32) -> bool {
     if x < 0.0 || y < 0.0 { return true }
     let cols = room_cols(room)
     let rows = room_rows(room, cols)
-    let col = (x / tile_size(cols)).to_u64()
-    let row = (y / tile_size(cols)).to_u64()
+    let col = (x / tile_size(room)).to_u64()
+    let row = (y / tile_size(room)).to_u64()
     if col >= cols || row >= rows { return true }
     let tile = room.byte(row * (cols + 1u64) + col)
-    tile == WALL || tile == STONE || tile == FIRE
+    tile == WALL || tile == FINE_WALL || tile == STONE || tile == FIRE
 }
 
 fn feet_fit(room: str, x: f32, y: f32) -> bool {

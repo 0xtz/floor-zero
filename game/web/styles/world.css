@@ -46,6 +46,7 @@
 .map_block,
 .map_fire,
 .map_fire_glow,
+.map_picture,
 .map_shadow,
 .map_stairs,
 .map_heal,
@@ -69,7 +70,7 @@
 /* the painting of the town or of this floor, set by map/room.ts */
 .map_world,
 .map_front {
-  background: center / 100% 100% no-repeat;
+  background: 0 0 / 100% 100%;
   image-rendering: pixelated;
 }
 
@@ -87,8 +88,17 @@
 
 .map_world,
 .map_front,
+.map_picture,
 .map_block {
   background-blend-mode: color, normal;
+}
+
+/* one painting of a big floor, see map/room.ts */
+.map_picture {
+  width: 2016px;
+  height: 1344px;
+  background-size: 100% 100%;
+  image-rendering: pixelated;
 }
 
 /* a stone that stands in the way: the rock in the middle of the painting, half as big. map/room.ts sets the painting */

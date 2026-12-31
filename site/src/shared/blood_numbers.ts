@@ -14,7 +14,7 @@ export const PARTY_EXTRA_MOST = 2
 export const PARTY_EXTRA_PACK = 1
 export const SECOND_SKILL_LEVEL = 4
 export const SLIME_SWEEPER_AT = 100
-export const FAST_FEET_MS = 360000
+export const FAST_FEET_MS = 480000
 export const FANG_COLLECTOR_AT = 3
 export const MIN_RECORD_TENTHS = 50
 export const RUSH_ODDS = 8
@@ -124,6 +124,9 @@ export const DOOR_AWAY = 60
 // tiles, the safe floor, and the helpers for hire in the Guild
 export const TILE = 48
 export const TOWN_TILE = 24
+// the tiles of one painting. a big floor is several of them side by side
+export const ROOM_COLS = 42
+export const ROOM_ROWS = 28
 export const TOWN_COLS = 80
 export const TOWN_ROWS = 56
 export const DEEP_CAVES_SAFE = 6

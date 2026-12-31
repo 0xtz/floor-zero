@@ -1,0 +1,31 @@
+/// How the pictures of a big floor lie beside each other, and where its doors are.
+namespace preview
+
+// one picture in pixels: ROOM_COLS x ROOM_ROWS tiles
+const PICTURE_WIDTH: f32 = 2016.0
+const PICTURE_HEIGHT: f32 = 1344.0
+
+// the top left corner of the picture somebody stands in
+fn picture_corner(at: Walker) -> Walker {
+    Walker { x: (at.x / PICTURE_WIDTH).to_u64().to_f32() * PICTURE_WIDTH, y: (at.y / PICTURE_HEIGHT).to_u64().to_f32() * PICTURE_HEIGHT }
+}
+
+// a place of one picture, in the picture with this corner
+fn in_picture(corner: Walker, place: Walker) -> Walker {
+    Walker { x: corner.x + place.x, y: corner.y + place.y, facing: place.facing }
+}
+
+// he comes in at the bottom left, the stairs down are at the top right: as far apart as they can be
+fn stairs_of(floor: u32) -> Walker {
+    let (across, _) = deep_caves_size(floor)
+    Walker { x: STAIRS_X + (across - 1u64).to_f32() * PICTURE_WIDTH, y: STAIRS_Y }
+}
+
+fn exit_of(floor: u32) -> Walker {
+    let (_, down) = deep_caves_size(floor)
+    Walker { x: EXIT_X, y: EXIT_Y + (down - 1u64).to_f32() * PICTURE_HEIGHT }
+}
+
+fn stairs_note(floor: u32) -> str {
+    if deep_caves_size(floor) == (1u64, 1u64) { "North stairs are open" } else { "Stairs are open, far to the north east" }
+}

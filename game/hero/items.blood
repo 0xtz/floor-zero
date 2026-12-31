@@ -51,7 +51,7 @@ priv fn pick_up(mut s: Model, who: u64 = ME) {
     let news = if !is_done { "" } else if s.floor == LAST_FLOOR { " · Victory!" } else { " · Stairs open" }
     if found.fang_value > 0u32 {
         s.message = "Rare drop: ${found.fang_name} Fang, worth ${found.fang_value} gold"
-        s.note = if !is_done { "" } else if s.floor == LAST_FLOOR { "Victory!" } else { "North stairs are open" }
+        s.note = if !is_done { "" } else if s.floor == LAST_FLOOR { "Victory!" } else { stairs_note(s.floor) }
         if !is_done && s.items[FANG_BLADE] == 0u32 { s.note = "The Guild can forge a blade from it" }
     } else {
         s.message = if found.crystals > 0u32 { "+${SHOP[CRYSTAL].name}, worth ${SHOP[CRYSTAL].amount} gold${news}" } else { "+${stones_text(found.count)}, worth ${found.value} gold${news}" }
@@ -63,10 +63,17 @@ priv fn pick_up(mut s: Model, who: u64 = ME) {
 
 // opens the chest the hero stands at, or tells once that it needs a key
 priv fn use_chest(mut s: Model) {
+    // a big floor has several, only the nearest one counts
+    let nearest = s.dungeon.props.len()
+    let far = 99999.0
     for i in 0u64..s.dungeon.props.len() {
+        if s.dungeon.props[i].kind != PROP_CHEST { continue }
+        let to_it = distance(s.dungeon.fighters[s.me].hero, s.dungeon.props[i].at)
+        if to_it < far { nearest = i; far = to_it }
+    }
+    if nearest < s.dungeon.props.len() {
+        let i = nearest
         let chest = s.dungeon.props[i]
-        if chest.kind != PROP_CHEST { continue }
-        let far = distance(s.dungeon.fighters[s.me].hero, chest.at)
         if far > CHEST_AWAY { s.dungeon.fighters[s.me].is_at_chest = false }
         if far >= CHEST_REACH || s.dungeon.fighters[s.me].is_at_chest { return }
         s.dungeon.fighters[s.me].is_at_chest = true
@@ -84,7 +91,6 @@ priv fn use_chest(mut s: Model) {
         s.message = "The chest had ${gold} gold"
         s.note = ""
         if roll(mut s.dungeon, CHEST_GEAR_ODDS) == 0u64 { find_gear(mut s) }
-        return
     }
 }
 

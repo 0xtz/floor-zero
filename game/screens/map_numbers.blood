@@ -111,15 +111,17 @@ priv fn write_tick(s: Model, mut out: [f32]) -> u32 {
     out[4] = if s.dungeon.fighters[s.me].swing_ms > 0u32 { (SWING_MS - s.dungeon.fighters[s.me].swing_ms).to_f32() } else { SWING_MS.to_f32() }
     out[5] = if s.dungeon.fighters[s.me].is_power_swing { 1.0 } else { 0.0 }
     out[6] = s.dungeon.fighters[s.me].safe_ms.to_f32()
-    out[7] = STAIRS_X
-    out[8] = STAIRS_Y
+    let stairs = stairs_of(s.floor)
+    out[7] = stairs.x
+    out[8] = stairs.y
     out[9] = if s.floor == LAST_FLOOR { 0.0 } else if is_floor_open(s) { 2.0 } else { 1.0 }
     out[10] = s.floor.to_f32()
     out[11] = if has_power_strike(s) { 1.0 - s.dungeon.fighters[s.me].power_ms.to_f32() / power_wait(s).to_f32() } else { 0.0 }
     out[12] = count.to_f32()
     out[13] = s.dungeon.fighters[s.me].fall_ms.to_f32()
-    out[14] = EXIT_X
-    out[15] = EXIT_Y
+    let exit = exit_of(s.floor)
+    out[14] = exit.x
+    out[15] = exit.y
     out[16] = s.ui_rev.to_f32()
     out[17] = 0.0
     out[18] = rush_shown(s.dungeon)

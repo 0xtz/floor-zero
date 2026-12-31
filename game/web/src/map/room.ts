@@ -1,6 +1,6 @@
 // the room: its picture, its light, and what hides who stands behind it
-import { TILE, TOWN_TILE } from '../../../../site/src/shared/blood_numbers.ts'
-import { map_url } from './art.ts'
+import { ROOM_COLS, ROOM_ROWS, TILE, TOWN_TILE } from '../../../../site/src/shared/blood_numbers.ts'
+import { map_url, preload } from './art.ts'
 import { make, world } from './elements.ts'
 import { last_drawn, screen } from './state.ts'
 import type { Room } from './types.ts'
@@ -39,18 +39,41 @@ export const FRONTS: Record<string, Front[] | undefined> = {
 const LIGHTS = [, '#3f7f86', '#5f8a3c', '#3f62a8', '#8a6a35', '#8f3f35', '#b5742e', '#6b4a9c', '#5c7078', '#2f8f78', '#9c2f55']
 const STONE_RISE = 13 // how far a stone stands above its tile: .map_block in styles/world.css is 61 tall
 
+const PICTURE_WIDTH = ROOM_COLS * TILE
+const PICTURE_HEIGHT = ROOM_ROWS * TILE
+
+// the floors with more than one painting, so they are loaded while he is still one floor above
+const BIG_FLOORS: Record<number, number | undefined> = { 2: 4, 3: 4, 4: 8, 7: 8, 8: 16, 9: 16 }
+
 export function build_room({ cols, tiles }: Room, name: string) {
   const tile = last_drawn.floor === 0 ? TOWN_TILE : TILE
-  const image = last_drawn.floor === 0 ? map_url(name) : `linear-gradient(var(--tint), var(--tint)), ${map_url(name)}`
+  const paint = (name: string) => last_drawn.floor === 0 ? map_url(name) : `linear-gradient(var(--tint), var(--tint)), ${map_url(name)}`
   screen.size = { width: cols * tile, height: tiles.length / cols * tile }
-  Object.assign(world.style, { width: `${screen.size.width}px`, height: `${screen.size.height}px`, backgroundImage: image })
+  // the town and the Guild are always one painting
+  const across = last_drawn.floor === 0 ? 1 : cols / ROOM_COLS
+  const count = last_drawn.floor === 0 ? 1 : across * (tiles.length / cols / ROOM_ROWS)
+  const image = paint(name)
+  Object.assign(world.style, { width: `${screen.size.width}px`, height: `${screen.size.height}px`, backgroundImage: count === 1 ? image : 'none' })
   world.style.setProperty('--light', LIGHTS[last_drawn.floor] ?? 'transparent')
   for (const el of last_drawn.fronts) el.remove()
-  last_drawn.fronts = (FRONTS[name] ?? []).map(([foot, outline]) => {
+  last_drawn.fronts = []
+  for (let i = 0; count > 1 && i < count; i++) {
+    const el = make(null, 'map_picture')
+    Object.assign(el.style, { left: `${i % across * PICTURE_WIDTH}px`, top: `${Math.floor(i / across) * PICTURE_HEIGHT}px`, backgroundImage: paint(`${name}_${i}`) })
+    // first in the world, so shadows and cracks lie on it
+    world.prepend(el)
+    last_drawn.fronts.push(el)
+  }
+  // a big floor has only the arch he came in by, in its bottom left painting
+  const is_big = count > 1
+  const front_top = is_big ? screen.size.height - PICTURE_HEIGHT : 0
+  for (const [foot, outline] of is_big ? [ARCH] : FRONTS[name] ?? []) {
     const el = make(world, 'map_front')
-    Object.assign(el.style, { zIndex: foot, clipPath: `path('${outline}')`, backgroundImage: image })
-    return el
-  })
+    Object.assign(el.style, { zIndex: front_top + foot, clipPath: `path('${outline}')`, backgroundImage: is_big ? paint(`${name}_${count - across}`) : image })
+    if (is_big) Object.assign(el.style, { top: `${front_top}px`, width: `${PICTURE_WIDTH}px`, height: `${PICTURE_HEIGHT}px` })
+    last_drawn.fronts.push(el)
+  }
+  for (let i = 0; i < (BIG_FLOORS[last_drawn.floor + 1] ?? 0); i++) preload(`maps/deep_caves_floor_${last_drawn.floor + 1}_${i}.webp`)
   // what the painting does not show: 'o' is a stone, 'f' the camp fire, one picture for all its tiles
   const add = (kind: string, i: number, rise: number): [HTMLElement, number] => {
     const el = make(world, kind)

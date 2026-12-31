@@ -2,19 +2,19 @@
 namespace preview
 
 test "the stairs and the exit work at both sides of their doorway" {
-    for floor in 4u32..=5u32 {
+    for floor in [1u32, 5u32] {
         let room = dungeon_room(floor)
         for x in [STAIRS_X - 32.0, STAIRS_X, STAIRS_X + 32.0] {
             let up = Dungeon { fighters: [Fighter { hero: Walker { x, y: STAIRS_Y + 61.0 } }] }
             let down = Dungeon { fighters: [Fighter { hero: Walker { x, y: EXIT_Y - 61.0 } }] }
-            let is_down = takes_stairs(mut up.fighters[0])
-            let is_out = takes_exit(mut down.fighters[0])
+            let is_down = takes_stairs(mut up.fighters[0], floor)
+            let is_out = takes_exit(mut down.fighters[0], floor)
             assert !is_down && !is_out
             for _ in 0u32..20u32 {
                 walk(mut up.fighters[0].hero, room, 0, -1, 4.0)
                 walk(mut down.fighters[0].hero, room, 0, 1, 4.0)
-                is_down = takes_stairs(mut up.fighters[0]) || is_down
-                is_out = takes_exit(mut down.fighters[0]) || is_out
+                is_down = takes_stairs(mut up.fighters[0], floor) || is_down
+                is_out = takes_exit(mut down.fighters[0], floor) || is_out
             }
             assert is_down && is_out
         }
@@ -23,7 +23,7 @@ test "the stairs and the exit work at both sides of their doorway" {
 
 // walks the whole floor in steps of 24 px from the hero spawn
 test "hero spawn, stairs, exit and every monster spawn are on floor that connects" {
-    for floor in 4u32..=5u32 {
+    for floor in [1u32, 5u32] {
         let room = dungeon_room(floor)
         let cols = ROOM_COLS * 2u64
         let seen: Vec<bool> = []

@@ -45,7 +45,7 @@ priv fn return_home(mut s: Model, how: str) {
 }
 
 priv fn enter_floor_now(mut s: Model) {
-    enter_floor(mut s.dungeon)
+    enter_floor(mut s.dungeon, s.floor)
     plan_rush(mut s.dungeon, s.floor)
     arrive(mut s)
 }
@@ -87,7 +87,7 @@ priv fn arrive(mut s: Model) {
     } else if is_safe {
         "Rest at the camp fire"
     } else if is_open {
-        "North stairs are open"
+        stairs_note(s.floor)
     } else if is_boss_floor(s.floor) {
         "Defeat the mini boss!"
     } else {
@@ -171,15 +171,15 @@ priv fn clear_floor(mut s: Model, name: str) {
         s.note = "Take the south door to keep your ${s.trip_xp} XP"
     } else {
         s.message = "Floor ${s.floor} cleared!"
-        s.note = "North stairs are open"
+        s.note = stairs_note(s.floor)
     }
 }
 
 // the south door takes him home. true when he stands on the open stairs
 priv fn takes_doors(mut s: Model) -> bool {
-    if takes_exit(mut s.dungeon.fighters[s.me]) {
+    if takes_exit(mut s.dungeon.fighters[s.me], s.floor) {
         go_town(mut s)
         return false
     }
-    takes_stairs(mut s.dungeon.fighters[s.me]) && can_go_deeper(s)
+    takes_stairs(mut s.dungeon.fighters[s.me], s.floor) && can_go_deeper(s)
 }

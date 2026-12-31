@@ -10,7 +10,9 @@ tmp_dir="game/blood-tmp"
 rooms_port="${ROOMS_PORT:-8082}"
 
 cmd_art() {
-  python3 assets/build_art.py
+  python3 assets/build_art.py &
+  python3 assets/build_floors.py
+  wait $!
 }
 
 cmd_build() {

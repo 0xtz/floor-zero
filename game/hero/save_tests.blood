@@ -10,7 +10,7 @@ test "a save round trips in town and in the dungeon, and a bad one is refused" {
     let loaded = Model {}
     assert read_save(mut loaded, words[0u64..65u64])
     assert !loaded.in_town && loaded.floor == 3u32 && loaded.best_floor == 4u32
-    assert loaded.dungeon.fighters[ME].hero.x == EXIT_X && loaded.dungeon.fighters[ME].hero.y == EXIT_Y && loaded.dungeon.killed == 0u32
+    assert loaded.dungeon.fighters[ME].hero.x == exit_of(loaded.floor).x && loaded.dungeon.fighters[ME].hero.y == exit_of(loaded.floor).y && loaded.dungeon.killed == 0u32
     assert loaded.hero_hp == 11u32 && loaded.hero_xp == 2u32 && loaded.trip_xp == 5u32
     assert loaded.magic_stones == 4u32 && loaded.trip_stones == 3u32 && loaded.trip_stones_value == 12u32
     assert is_floor_open(loaded) && has_quick_feet(loaded)
