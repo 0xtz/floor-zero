@@ -69,6 +69,11 @@ special items, X and C keys).
 - [~] `026-guild-hall` - I walk into the Guild like a house, Mumble greets me
   - Owner: `Claude Opus 5.6, medium`
   - Depends on: `013` merged
+  - Update: Built and merged, not online yet, waits for the user's test
+  - Validation: Dungeon equal in 800,000 steps, 127 Blood tests, keys and touch in Chrome, checked again by the parent. A real phone is open
+- [~] `014-mage-and-healer` - The other two roles
+  - Owner: `Antigravity / Gemini Neon, medium`
+  - Depends on: `013`, `026` merged
 - [~] `018-party-room` - Friends join with a code, choose heroes, press Ready
   - Owner: `Claude Opus 5.6, medium`
   - Depends on: `017`
