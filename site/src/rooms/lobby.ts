@@ -207,6 +207,10 @@ export class Lobby {
     send(socket, { t: 'hello', version: PARTY_VERSION, heroes: AVATAR_OPTIONS.map(({ id, label }) => ({ id, label })) })
   }
 
+  heard(socket: RoomSocket): void {
+    this.connections.get(socket)?.room?.game?.heard(socket)
+  }
+
   disconnect(socket: RoomSocket): void {
     this.leave(socket)
     this.connections.delete(socket)
@@ -438,7 +442,8 @@ export class Lobby {
     connection.room = null
     connection.member = null
     connection.waiting_since_ms = this.now()
-    room.members.delete(member.seat)
+    // an old socket may close long after he came back with a new one
+    if (room.members.get(member.seat) === member) room.members.delete(member.seat)
     if (is_explicit) room.game?.leave_player(socket)
     else room.game?.remove_player(socket)
     // whoever is left counts from 3 again

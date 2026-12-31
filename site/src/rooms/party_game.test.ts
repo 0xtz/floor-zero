@@ -334,12 +334,13 @@ describe('party_game', () => {
 
   test('gone for 10 seconds: silent socket is marked lost, stays locked, and reconnects cleanly', async () => {
     const { game, sockets, saves, unlocked, pass } = open_two(undefined, [make_save(4), make_save(4)])
-    // player 1 sends keepalives; player 0 goes silent for 5 s
+    // player 1 is in a hidden tab: no keys, only answers to pings. player 0 goes silent for 5 s
     for (let i = 0; i < 100; i += 1) {
-      if (i % 20 === 0) game.handle_message(sockets[1]!, encode_party_keys(0, 0, 0, i + 1))
+      if (i % 40 === 0) game.heard(sockets[1]!)
       pass(STEP_MS)
     }
     assert.equal(sockets[0]!.close_code, CLOSE_LOST_TIMEOUT)
+    assert.equal(sockets[1]!.close_code, null)
     assert.equal(Math.round(read_latest_floats(sockets[1]!)[PARTY_LOST_AT]!), 1)
     assert.equal(saves[0]!.length, 0)
     assert.equal(unlocked[0], 0)

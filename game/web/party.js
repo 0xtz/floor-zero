@@ -4,7 +4,7 @@
 import catalog from './art/catalog.js'
 import { KEY_BITS } from './room_view.js'
 
-export const PARTY_VERSION = 1
+export const PARTY_VERSION = 3
 
 const CODE = /^[A-HJKMNP-Z2-9]{5}$/
 const PLACES = 3
@@ -34,11 +34,13 @@ const PARTY_STAIRS_WAIT_AT = 58
 const PARTY_STAIRS_MISS_AT = 59
 const PARTY_WATCH_AT = 60
 const PARTY_LOST_AT = 61
-const KEEPALIVE_MS = 1000
+// the server sends 20 times a second. without a word for this long the connection is gone, also when the browser does not know it yet
+const SILENT_MS = 5000
 const REJOIN_KEY = 'floor_zero_party_room'
 const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 5000]
 const RECONNECT_WINDOW_MS = 60_000
 const TOAST_SHOW_MS = 3500
+const CLOSE_SILENT = 4002
 const NO_RETRY_CODES = new Set([1001, 1002, 4000, 4001])
 const TICK_HEADER = 25
 const PROP_SIZE = 5
@@ -174,6 +176,8 @@ const HTML = `
       <button class="party_button" type="button" data-do="close">Leave</button>
     </div>
   </section>`
+
+const STILL_AWAY = 'Your hero is still in the dungeon with friends. Go back to that tab, or wait here until he is home.'
 
 const wait_ms = ms => new Promise(resolve => { setTimeout(resolve, ms) })
 
@@ -344,7 +348,7 @@ let seq = 0
 let sent_dx = 0
 let sent_dy = 0
 let sent_held = 0
-let last_send_ms = 0
+let heard_ms = 0
 
 // latest server state + history for 100 ms late rendering of others & monsters
 let last_tick_state = null
@@ -389,10 +393,14 @@ function show_friends(text = '') {
   show_view('friends')
 }
 
-function show_busy(text) {
+function show_busy(text, can_close = true) {
   find('[data-view="busy"] .party_text').textContent = text
+  find('[data-view="busy"] button').hidden = !can_close
   show_view('busy')
+  if (!can_close) dialog.closedBy = 'none'
 }
+
+const is_busy_with = text => dialog.open && view === 'busy' && find('[data-view="busy"] .party_text').textContent === text
 
 function show_login(code) {
   // after the hash, which login.tsx reads. the server never sees it
@@ -481,7 +489,7 @@ async function try_reconnect() {
 
 async function try_rejoin_on_reload(code) {
   on_rejoin_start()
-  show_busy('Rejoining your room...')
+  show_busy('Rejoining your room...', false)
   save_rejoin_code(code)
   is_reconnecting = true
   reconnect_code = code
@@ -517,7 +525,7 @@ async function enter(code) {
       if (is_old()) return
     }
     if (account.getState() === 'guest') return show_login(code)
-    if (code && (account.isInParty?.() || account.getState() === 'in_party')) {
+    if (code && (account.isInParty() || account.getState() === 'in_party')) {
       return void try_rejoin_on_reload(code)
     }
     // the server reads the hero from the database, so the last save has to be there first
@@ -582,7 +590,6 @@ function forget_room() {
   sent_dx = 0
   sent_dy = 0
   sent_held = 0
-  last_send_ms = 0
   last_tick_state = null
   last_floor = -1
   has_pos = false
@@ -610,8 +617,8 @@ function leave_party() {
 // the server saves him first, then he is loaded here. `text` is why it ended, when nobody expects it
 async function come_home(text = '') {
   const mine = ++attempt
-  show_busy(text ? `${text} Loading your hero...` : 'Saving your hero...')
-  dialog.closedBy = 'none'
+  // no button: nothing moves in town before he is here, and who still hits with Space would press it
+  show_busy(`${text || 'Saving your hero...'} You can move again in a moment.`, false)
   await on_party_end()
   if (mine !== attempt) return
   if (text) show_friends(text)
@@ -666,6 +673,13 @@ function handle_close(code) {
   code_input.value = CLOSED[code] ? '' : old_code
   show_friends(CLOSED[code] ?? 'The connection was lost. Press Join to go back in.')
 }
+
+// wifi that is off closes nothing: he would stand still without a word
+setInterval(() => {
+  if (!is_playing || is_reconnecting || !socket || performance.now() - heard_ms < SILENT_MS) return
+  disconnect()
+  handle_close(CLOSE_SILENT)
+}, 1000)
 
 // ---- what the server says
 
@@ -726,6 +740,7 @@ function receive(data) {
 }
 
 function receive_binary(bytes) {
+  heard_ms = performance.now()
   if (bytes.byteLength < PARTY_STATE_HEADER_BYTES) return
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   if (view.getUint8(0) !== MSG_PARTY_STATE) return
@@ -858,6 +873,7 @@ function build_heroes() {
 
 function start_playing() {
   stop_reconnect()
+  heard_ms = performance.now()
   if (is_playing) {
     save_rejoin_code(room.code)
     set_room_in_address(room.code)
@@ -883,12 +899,10 @@ function send_party_keys(dx, dy, actions) {
   const held = actions & ALLOWED_PARTY_KEYS_MASK
   const taps = held & ALL_TAPS
   const steady = held & ~ALL_TAPS
-  const now = performance.now()
-  if (dx === sent_dx && dy === sent_dy && steady === sent_held && taps === 0 && now - last_send_ms < KEEPALIVE_MS) return
+  if (dx === sent_dx && dy === sent_dy && steady === sent_held && taps === 0) return
   sent_dx = dx
   sent_dy = dy
   sent_held = steady
-  last_send_ms = now
   send(encode_party_keys(dx, dy, held, ++seq))
 }
 
@@ -1126,7 +1140,7 @@ export function create_party(options) {
     if (saved_code === wanted) {
       // reloaded mid-trip: block local hero & saves from frame 1, and rejoin immediately
       on_rejoin_start()
-      show_busy('Rejoining your room...')
+      show_busy('Rejoining your room...', false)
       setTimeout(() => { void try_rejoin_on_reload(wanted) })
     } else {
       // after window.js is ready: a save asks for all of it
@@ -1144,6 +1158,10 @@ export function create_party(options) {
     // after each tick. the numbers are those of read_surface_tick
     see(state) {
       if (is_playing) return
+      // the game was opened while he is still down there: nothing moves until he is home, so it says why
+      const is_away = !is_reconnecting && account.isInParty()
+      if (is_away && !dialog.open) show_busy(STILL_AWAY, false)
+      else if (!is_away && is_busy_with(STILL_AWAY)) dialog.close()
       const [hero_x, hero_y] = state
       Object.assign(gate, { hero_x, hero_y, x: state[7], y: state[8], is_town: state[9] === IS_GATE })
       if (!gate.is_town) { gate.is_off = false; gate.let_in_until = 0 }

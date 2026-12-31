@@ -170,11 +170,11 @@ Who saves the hero around a trip:
 - Each save of a browser says which hero it began with (`based_on`, the `updated_at` it loaded). Older than the last party save: 409, and that tab loads the account again. The server remembers this in memory, so only until it restarts.
 
 #### Party WebSocket wire format (step 020–022)
-- `hello` (server -> browser, JSON): `{ t: 'hello', version: 1, heroes: [...] }`. A browser with another `PARTY_VERSION` shows "Please reload" and disconnects.
+- `hello` (server -> browser, JSON): `{ t: 'hello', version: 3, heroes: [...] }`. A browser with another `PARTY_VERSION` shows "Please reload" and disconnects.
 - `room` (server -> browser, JSON): `{ t: 'room', code, me, is_playing, is_walking: false, count, seats }`.
 - `leave` (browser -> server, JSON): `{ t: 'leave' }`. Explicit Leave button: goes home right away instead of starting the 60 s lost-connection grace window.
 - `done` (server -> browser, JSON): `{ t: 'done', why: 'home' | 'dead' | 'left' | 'updated' | 'error', watching?: true }` after the server saves the hero (`watching: true` keeps the socket open for a dead player to watch live `MSG_PARTY_STATE` updates until the last friend finishes or they leave; `updated` is sent on SIGTERM after saving).
-- `MSG_PARTY_KEYS = 3` (browser -> server, 12 bytes, max 16, little-endian): `[type=3 (u8), dx+1 (u8), dy+1 (u8), 0 (u8), held (u32), seq (u32)]`. Taps are accumulated and cleared once per step so every tap counts exactly once. The browser repeats steady state every 1 s as a keepalive; 5 s of silence or socket close marks the hero lost (played by the computer for 60 s, then sent home; server closes silent sockets with `4002`). Bad shape, oversized payload, or >60 messages/s closes only that socket.
+- `MSG_PARTY_KEYS = 3` (browser -> server, 12 bytes, max 16, little-endian): `[type=3 (u8), dx+1 (u8), dy+1 (u8), 0 (u8), held (u32), seq (u32)]`. Taps are accumulated and cleared once per step so every tap counts exactly once. The server pings every 2 s (a hidden tab still answers); 5 s without a message or pong, or socket close, marks the hero lost (played by the computer for 60 s, then sent home; server closes silent sockets with `4002`). Bad shape, oversized payload, or >60 messages/s closes only that socket.
 - `MSG_PARTY_STATE = 4` (server -> browser, little-endian): 16-byte header `[type=4 (u8), who (u8), tick (u16), last_seq (u32), num_floats (u16), text_len (u16), 0 (u32)]`, followed by `num_floats` `f32` values from `read_surface_party_state` and `text_len` UTF-8 bytes (`message\nnote`). No other player's save is ever sent.
 - `sight` is how far monsters see that fighter, so a lantern works for the one who carries it.
 

@@ -559,6 +559,23 @@ describe('lobby limits', () => {
     assert.equal(tab2.close_code, null)
   })
 
+  test('an old socket that closes late does not take away the place of the new one', async () => {
+    const { sockets, lobby, connect, pass, say, code } = await open_room(['a', 'b'])
+    for (const socket of sockets) await say(socket, { t: 'ready', on: true })
+    pass(3000)
+    await loaded()
+    for (let i = 0; i < 60; i += 1) {
+      if (i % 20 === 0) lobby.heard(sockets[1]!)
+      pass(100)
+    }
+    assert.equal(sockets[0]!.close_code, 4002)
+    const back = connect('a')
+    await say(back, { t: 'join', code })
+    lobby.disconnect(sockets[0]!)
+    const room = (lobby as any).rooms.get(code)
+    assert.equal(room.members.get(1)?.socket, back)
+  })
+
   test('explicit leave goes home at once while disconnect keeps the room for 60 s', async () => {
     const { sockets, lobby, pass, say } = await open_room(['a', 'b'])
     for (const socket of sockets) await say(socket, { t: 'ready', on: true })

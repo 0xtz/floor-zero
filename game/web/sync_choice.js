@@ -622,7 +622,8 @@ export function create_sync_runner({
       boot_timer = set_timeout(() => {
         boot_timer = null
         void boot()
-      }, next_retry_ms(boot_failures))
+        // after a party trip he stands still until this works, so it is tried more often
+      }, on_taken ? Math.min(PARTY_WAIT_MAX_MS, next_retry_ms(boot_failures)) : next_retry_ms(boot_failures))
     } finally {
       booting = false
     }

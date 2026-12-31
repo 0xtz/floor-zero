@@ -5,7 +5,7 @@ import crypto from 'node:crypto'
 import { AVATAR_OPTIONS } from '../lib/avatars'
 import { MAX_CATCHUP_STEPS, STEP_MS, type RoomSocket } from './room'
 
-export const PARTY_VERSION = 1
+export const PARTY_VERSION = 3
 
 export const MSG_PARTY_KEYS = 3
 export const MSG_PARTY_STATE = 4
@@ -426,6 +426,12 @@ export class PartyGame {
     this.exports.read_surface_party_keys(this.handle, player.who, decoded.dx, decoded.dy, decoded.held)
     player.last_seq = decoded.seq
     return true
+  }
+
+  // his browser answered a ping. a hidden tab does that too, but draws nothing and sends no keys
+  heard(socket: RoomSocket): void {
+    const player = this.players_by_socket.get(socket)
+    if (player) player.last_msg_ms = this.now_fn()
   }
 
   // unexpected socket close: mark the player lost so the computer plays him for 60 s instead of sending him home

@@ -106,3 +106,12 @@ A bad connection, a closed tab or an update of the server never ruins the evenin
 - Real human wifi-off test on two physical laptops and a live Railway rolling deploy have not been run yet (needs the owner steps in `docs/online.md`).
 - Notice in `04-alice-reloaded-back.png`: if Alice switched her hero look *just* for the room (different from her account avatar), reloading restores her account avatar briefly for the HUD icon/skills until the server sends room state.
 - Pre-existing UI quirks visible in screenshots (unchanged): `STATS +10` / `+20` clips on the right inside Blood's button, and `04-alice-reloaded-back.png` caught the loader fade-out mid-transition.
+
+## Changed when the parent checked it
+- "Still there" is now the answer to the server's ping (every 2 s), not a key message from the drawing loop: a hidden tab draws nothing and would have been lost every 5 s.
+- The browser also notices by itself when nothing came for 5 s (wifi that is off closes nothing).
+- The windows "Saving your hero", "Rejoining your room" and the new "Your hero is still in the dungeon with friends" have no button: closing them left a hero who cannot move and no word why.
+- An old socket that closes late does not take away the place of the new one.
+- `PARTY_VERSION` 3.
+- Checked: 178 Blood, 74 server, 4 web, solo replay equal, the whole two-Chrome run again, and one for a hidden tab, a server that hangs and a second tab without the room.
+- Still to do by hand: the column on the real database (docs/online.md), wifi off on two laptops.

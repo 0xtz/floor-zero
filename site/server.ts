@@ -69,7 +69,8 @@ const NO_CACHE = 'no-cache'
 const SHUTDOWN_TIMEOUT_MS = 9_000
 // the browser answers a ping by itself, also in a hidden tab where timers are slow.
 // not left to idleTimeout of Bun: it starts again with every message we send, and in a walk that is 20 a second
-const PING_MS = 5_000
+// more than two in LOST_AFTER_MS of party_game.ts
+const PING_MS = 2_000
 const MISSED_PINGS = 4
 
 function content_type_for(file_path: string): string {
@@ -578,6 +579,7 @@ export async function start_server(options?: {
       },
       pong(ws) {
         ws.data.last_answer_ms = performance.now()
+        lobby.heard(ws)
       },
       close(ws) {
         party_sockets.delete(ws)
