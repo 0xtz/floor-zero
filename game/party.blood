@@ -260,13 +260,156 @@ pub fn read_surface_party_state(handle: u64, who: u32, mut out: [f32], mut text:
     write_party(mut p, who.to_u64(), mut out[0u64..len], mut text[0u64..text_len])
 }
 
+// save words for player `who` as if he went home right now, without changing the running party.
+// a hero lying dead (hp 0) or already home is saved as he is (word 5 = 1)
+priv fn write_home_save(p: Party, who: u64, mut out: [u32]) -> u32 {
+    if who >= p.players.len() || out.len() < SAVE_WORDS { return 0u32 }
+    let s = p.players[who]
+    if s.in_town || s.hero_hp == 0u32 { return write_save(s, mut out) }
+    let home = Model {
+        hero_level: s.hero_level
+        hero_hp: s.hero_hp
+        hero_max_hp: s.hero_max_hp
+        hero_attack: s.hero_attack
+        hero_defense: s.hero_defense
+        hero_speed: s.hero_speed
+        hero_xp: s.hero_xp
+        trip_xp: s.trip_xp
+        stat_points: s.stat_points
+        spent_hp: s.spent_hp
+        spent_attack: s.spent_attack
+        spent_defense: s.spent_defense
+        spent_speed: s.spent_speed
+        magic_stones: s.magic_stones
+        trip_stones: s.trip_stones
+        stones_value: s.stones_value
+        trip_stones_value: s.trip_stones_value
+        fangs: s.fangs
+        trip_fangs: s.trip_fangs
+        fangs_value: s.fangs_value
+        trip_fangs_value: s.trip_fangs_value
+        gold: s.gold
+        items: s.items
+        in_town: false
+        floor: s.floor
+        best_floor: s.best_floor
+        damage_taken: s.damage_taken
+        fights_won: s.fights_won
+        times_run: s.times_run
+        boss_beaten: s.boss_beaten
+        offers: s.offers
+        offers_at: s.offers_at
+        hired: 0u32
+        look: s.look
+        picked_look: s.picked_look
+        before: s.before
+    }
+    if is_hunted(p.dungeon, who) { home.times_run += 1u32 }
+    return_home(mut home, "Back in town")
+    write_save(home, mut out)
+}
+
+// puts one player's numbers from read_surface_party_state into the local Model so the HUD matches the server
+priv fn apply_party(mut s: Model, data: [f32], text: [u8]) -> bool {
+    if data.len() < PARTY_HEADER + TICK_HEADER { return false }
+    let text_len = data[0].to_u64()
+    if text_len > text.len() { return false }
+    let raw = std.text.from_utf8_lossy(text[0u64..text_len])
+    let cut = raw.find("\n") ?? raw.len()
+    if cut < raw.len() {
+        s.message = raw[0u64..cut].clone()
+        s.note = raw[cut + 1u64..raw.len()].clone()
+    } else {
+        s.message = raw.clone()
+        s.note = ""
+    }
+    let floor = data[PARTY_HEADER + 10u64].to_u32()
+    s.in_town = false
+    s.is_in_guild = false
+    s.is_at_guild = false
+    s.floor = if floor < 1u32 { 1u32 } else if floor > LAST_FLOOR { LAST_FLOOR } else { floor }
+    s.hero_level = data[2].to_u32()
+    s.hero_hp = data[3].to_u32()
+    s.hero_max_hp = data[4].to_u32()
+    s.gold = data[5].to_u32()
+    s.trip_xp = data[6].to_u32()
+    s.trip_stones = data[7].to_u32()
+    s.trip_stones_value = data[8].to_u32()
+    s.trip_fangs = data[9].to_u32()
+    s.trip_fangs_value = data[10].to_u32()
+    for i in 0u64..ITEM_COUNT { s.items[i] = data[PARTY_ITEMS_AT + i].to_u32() }
+    let flags = data[16].to_u32()
+    s.is_paused = flags & 1u32 != 0u32
+    s.show_stats = flags & 2u32 != 0u32
+    s.show_settings = flags & 4u32 != 0u32
+    s.show_victory = flags & 8u32 != 0u32
+    s.toast_ms = data[17].to_u32()
+    let a = s.dungeon.fighters[s.me]
+    a.skill_ms[0] = data[11].to_u32()
+    a.skill_ms[1] = data[12].to_u32()
+    a.power_ms = data[13].to_u32()
+    a.bolt_ms = data[14].to_u32()
+    a.jump_ms = data[15].to_u32()
+    a.fall_ms = data[PARTY_HEADER + 13u64].to_u32()
+    a.guard_ms = data[PARTY_HEADER + 22u64].to_u32()
+    a.rage_ms = data[PARTY_HEADER + 23u64].to_u32()
+    a.dash = data[PARTY_HEADER + 24u64]
+    a.hero = Walker { x: data[PARTY_HEADER], y: data[PARTY_HEADER + 1u64], facing: data[PARTY_HEADER + 2u64].to_u32() }
+    s.dungeon.fighters[s.me] = a
+    if data[PARTY_HEADER + 9u64] == 2.0 {
+        s.dungeon.killed = kills_needed(s.floor)
+    } else if s.dungeon.killed >= kills_needed(s.floor) {
+        s.dungeon.killed = 0u32
+    }
+    s.ui_rev += 1u32
+    true
+}
+
 @export("read_surface_party_save")
 pub fn read_surface_party_save(handle: u64, who: u32, mut out: [u32]) -> u32 {
     let .Some(p) = std.hot.try_box_take<Party>(handle) else { return 0u32 }
     defer { std.hot.box_put<Party>(handle, move p) }
     if who.to_u64() >= p.players.len() { return 0u32 }
     let len = out.len()
-    write_save(p.players[who.to_u64()], mut out[0u64..len])
+    write_home_save(p, who.to_u64(), mut out[0u64..len])
+}
+
+@export("read_surface_party_apply")
+pub fn read_surface_party_apply(handle: u64, data: [f32], text: [u8]) -> bool {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    if !apply_party(mut s.model, data, text) { return false }
+    s.surface.win.invalidate()
+    true
+}
+
+// local prediction in a party: walks from (x, y) using the same walls and speed as the server
+@export("read_surface_party_walk")
+pub fn read_surface_party_walk(handle: u64, x: f32, y: f32, dx: i32, dy: i32, ms: u32, mut out: [f32]) -> bool {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    if out.len() < 3u64 || s.model.in_town || dx < -1 || dx > 1 || dy < -1 || dy > 1 { return false }
+    let step_ms = if ms > MOST_MS { MOST_MS } else { ms }
+    let hero = Walker { x, y }
+    walk(mut hero, dungeon_room(s.model.floor), dx, dy, hero_speed_px(s.model) * step_ms.to_f32() / 1000.0)
+    out[0] = hero.x
+    out[1] = hero.y
+    out[2] = hero.facing.to_f32()
+    true
+}
+
+// marks a player who left or disconnected as home so monsters ignore him and stairs do not wait for him
+@export("read_surface_party_leave")
+pub fn read_surface_party_leave(handle: u64, who: u32) -> bool {
+    let .Some(p) = std.hot.try_box_take<Party>(handle) else { return false }
+    defer { std.hot.box_put<Party>(handle, move p) }
+    let i = who.to_u64()
+    if i >= p.players.len() || p.players[i].in_town { return false }
+    lend(mut p, i)
+    if p.players[i].hero_hp > 0u32 { go_town(mut p.players[i]) }
+    else { p.players[i].in_town = true }
+    give_back(mut p, i)
+    true
 }
 
 @export("read_surface_party_close")
@@ -573,4 +716,37 @@ test "a bad save, look, place or key is refused, and nobody joins a trip that be
     assert write_party(mut late, 0u64, mut out[0u64..1024u64], mut text[0u64..200u64]).to_u64() == PARTY_HEADER + TICK_HEADER + HELPER_SIZE
     assert out[1] == 2.0 && out[PARTY_PLACES_AT] == 1.0 && out[PARTY_PLACES_AT + 2u64] == 1.0 && out[PARTY_PLACES_AT + 4u64] == 0.0
     assert late.dungeon.fighters.len() == 2u64
+}
+
+test "write_home_save returns home state without changing the running party, and apply_party updates Model" {
+    let p = party_in_middle(2u64, 0u32)
+    p.players[0].trip_xp = 60u32
+    p.players[0].trip_stones = 3u32
+    p.players[0].trip_stones_value = 15u32
+    p.players[0].trip_fangs = 1u32
+    p.players[0].trip_fangs_value = 40u32
+    p.players[0].hero_hp = 7u32
+    p.players[1].hero_hp = 0u32
+    p.players[1].trip_xp = 0u32
+    let words = [0u32; 53]
+    assert write_home_save(p, 0u64, mut words[0u64..53u64]) == 53u32
+    // saved as in town, leveled up from 0 to 1 (needs 50 XP, 10 left), stones & fangs kept
+    assert words[5] == 1u32 && words[1] == 1u32 && words[3] == 10u32 && words[4] == 0u32
+    assert words[13] == 3u32 && words[14] == 0u32 && words[15] == 15u32 && words[16] == 0u32
+    assert words[45] == 1u32 && words[46] == 0u32 && words[47] == 40u32 && words[48] == 0u32
+    // the running party itself did not change
+    assert !p.players[0].in_town && p.players[0].hero_level == 0u32 && p.players[0].trip_xp == 60u32 && p.players[0].hero_hp == 7u32
+    // dead hero is saved as in town with max hp
+    let dead_words = [0u32; 53]
+    assert write_home_save(p, 1u64, mut dead_words[0u64..53u64]) == 53u32
+    assert dead_words[5] == 1u32 && dead_words[2] == p.players[1].hero_max_hp
+    // apply_party updates local HUD Model from write_party output
+    let out = [0.0f32; 1024]
+    let text = [0u8; 256]
+    let n = write_party(mut p, 0u64, mut out[0u64..1024u64], mut text[0u64..256u64])
+    assert n > 0u32
+    let local = Model {}
+    assert apply_party(mut local, out[0u64..n.to_u64()], text[0u64..256u64])
+    assert !local.in_town && local.floor == 1u32 && local.hero_hp == 7u32 && local.trip_xp == 60u32
+    assert local.trip_stones == 3u32 && local.trip_fangs == 1u32 && local.message == p.players[0].message
 }
