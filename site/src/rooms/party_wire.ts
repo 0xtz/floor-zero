@@ -39,6 +39,23 @@ export function decode_party_keys(raw: Uint8Array | ArrayBuffer | string): Decod
   return { dx: dx_raw - 1, dy: dy_raw - 1, held, seq }
 }
 
+export function write_party_state_header(
+  view: DataView,
+  who: number,
+  tick: number,
+  last_seq: number,
+  float_count: number,
+  text_len: number,
+): void {
+  view.setUint8(0, MSG_PARTY_STATE)
+  view.setUint8(1, who & 0xff)
+  view.setUint16(2, tick & 0xffff, true)
+  view.setUint32(4, last_seq >>> 0, true)
+  view.setUint16(8, float_count & 0xffff, true)
+  view.setUint16(10, text_len & 0xffff, true)
+  view.setUint32(12, 0, true)
+}
+
 export function encode_party_state(
   who: number,
   tick: number,
@@ -49,13 +66,7 @@ export function encode_party_state(
   const total = PARTY_STATE_HEADER_BYTES + floats.length * 4 + text.byteLength
   const buf = new Uint8Array(new ArrayBuffer(total))
   const view = new DataView(buf.buffer)
-  view.setUint8(0, MSG_PARTY_STATE)
-  view.setUint8(1, who & 0xff)
-  view.setUint16(2, tick & 0xffff, true)
-  view.setUint32(4, last_seq >>> 0, true)
-  view.setUint16(8, floats.length & 0xffff, true)
-  view.setUint16(10, text.byteLength & 0xffff, true)
-  view.setUint32(12, 0, true)
+  write_party_state_header(view, who, tick, last_seq, floats.length, text.byteLength)
   const float_bytes = new Uint8Array(floats.buffer, floats.byteOffset, floats.byteLength)
   buf.set(float_bytes, PARTY_STATE_HEADER_BYTES)
   if (text.byteLength > 0) {
