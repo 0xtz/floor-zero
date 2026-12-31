@@ -32,7 +32,10 @@ describe('titles and floor records save validation', () => {
   })
 
   test('refuses unknown title bits, unowned chosen title, safe floor time, uncleared floor time, and sub-5s time', () => {
-    assert.equal(parse_save_words(make_65({ 53: 64 })), null)
+    assert.equal(parse_save_words(make_65({ 53: 4096 })), null)
+    // a title that is new on this trip is no title he has: it cannot be chosen by that bit alone
+    assert.notEqual(parse_save_words(make_65({ 53: 0b100000100000, 54: 6 })), null)
+    assert.equal(parse_save_words(make_65({ 53: 0b100000000000, 54: 6 })), null)
     assert.equal(parse_save_words(make_65({ 53: 0b000001, 54: 2 })), null)
     assert.equal(parse_save_words(make_65({ 53: 0b000001, 54: 7 })), null)
     // floor 6 (word 60) is safe and must be 0

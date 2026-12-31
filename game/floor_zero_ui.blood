@@ -114,6 +114,8 @@ pub struct Model {
     trip_ms: u32 = 0u32
     was_hit_on_floor: bool = false
     is_no_potion_run: bool = false
+    // he walks home with a key held down: that key must not scroll the news away before he reads it
+    is_sheet_waiting: bool = false
     // what the gold frame is on: a place in SHOP, CHOOSE_SELL, CHOOSE_FANG, CHOOSE_HIRE or CHOOSE_CLOSE
     choice: u64 = CHOOSE_CLOSE
     // the choice the list was last scrolled to
@@ -241,8 +243,9 @@ priv fn reset_run_timers(mut s: Model) {
 }
 
 priv fn record_floor_clear(mut s: Model) {
-    if !s.is_record_run || !is_solo_run(s) { return }
-    if s.floor != DEEP_CAVES_SAFE && s.floor >= 1u32 && s.floor <= LAST_FLOOR {
+    if !is_solo_run(s) { return }
+    // a reload ends the times and the "in one trip" titles, not the titles for one floor
+    if s.is_record_run && s.floor != DEEP_CAVES_SAFE && s.floor >= 1u32 && s.floor <= LAST_FLOOR {
         let tenths = s.floor_ms / 100u32
         let idx = (s.floor - 1u32).to_u64()
         if tenths >= MIN_RECORD_TENTHS && (s.best_times[idx] == 0u32 || tenths < s.best_times[idx]) {
@@ -1599,8 +1602,9 @@ priv fn tick_hero(mut s: Model, dx: i32, dy: i32, held: u32, ms: u32) -> bool {
             if !s.floor_started { s.floor_started = true }
             if s.is_fast_run && !s.trip_started { s.trip_started = true }
         }
-        if s.floor_started && !is_cleared(s.dungeon, s.floor) { s.floor_ms += ms }
-        if s.is_fast_run && s.trip_started && s.floor <= DEEP_CAVES_MINI_BOSS { s.trip_ms += ms }
+        // it stops at 10 hours: the server refuses words above a million, and with them the whole save
+        if s.floor_started && !is_cleared(s.dungeon, s.floor) && s.floor_ms < MOST_RECORD_MS { s.floor_ms += ms }
+        if s.is_fast_run && s.trip_started && s.floor <= DEEP_CAVES_MINI_BOSS && s.trip_ms < FAST_FEET_MS { s.trip_ms += ms }
     }
     if held & TAPS_POTION != 0u32 { drink(mut s, POTION) }
     if held & TAPS_BIG_POTION != 0u32 { drink(mut s, BIG_POTION) }
@@ -1692,8 +1696,8 @@ priv fn takes_doors(mut s: Model) -> bool {
 // 49 the skills known when the trip began, so a reload does not hide a new one from the status update,
 // 50 the number the helpers for hire come from (1 to MOST_OFFER_NUMBER, 0 = not made yet), 51 the fights won when it was made,
 // 52 bits: 1, 2, 4 who is hired, 8, 16, 32 who of them has fallen on this floor,
-// 53 title_bits (bits 0..5), 54 chosen_title (0 = none, 1..6 = title index + 1),
-// 55..65 best floor times in tenths of a second (0 = none, floor 6 always 0).
+// 53 title_bits (bits 0..5) and which of them are new on this trip (bits 6..11), 54 chosen_title (0 = none, 1..6 = title index + 1),
+// 55..64 best floor times in tenths of a second (0 = none, floor 6 always 0).
 // older saves stop after 13, 15, 18..35, 43, 44, 50 or 53 words: missing words count as zero
 priv const SAVE_VERSION: u32 = 1u32
 priv const ITEMS_AT: u64 = 18u64
@@ -1751,7 +1755,8 @@ priv fn write_save(s: Model, mut out: [u32]) -> u32 {
     out[OLD_50_SAVE_WORDS] = s.offers
     out[OLD_50_SAVE_WORDS + 1u64] = s.offers_at
     out[OLD_50_SAVE_WORDS + 2u64] = hired_bits(s)
-    out[OLD_53_SAVE_WORDS] = s.title_bits & ALL_TITLE_BITS
+    let new_titles = if s.in_town { 0u32 } else { s.title_bits & ~s.before.titles }
+    out[OLD_53_SAVE_WORDS] = (s.title_bits | new_titles << 6u32)
     out[OLD_53_SAVE_WORDS + 1u64] = if s.chosen_title >= 1u32 && s.chosen_title <= TITLE_COUNT.to_u32() && (s.title_bits & title_bit(s.chosen_title - 1u32)) != 0u32 { s.chosen_title } else { 0u32 }
     for i in 0u64..10u64 {
         out[TIMES_AT + i] = if i + 1u64 == DEEP_CAVES_SAFE.to_u64() { 0u32 } else { s.best_times[i] }
@@ -1837,6 +1842,7 @@ priv fn read_save(mut s: Model, data: [u32]) -> bool {
     s.party_windows = 0u32
     s.party_needed = 0u32
     s.is_in_party = false
+    s.is_in_guild = false
     end_hunt(mut s.dungeon)
     // bits nobody could have are left out: without offers nobody is hired, and only who is hired can have fallen
     s.offers = if has_offers && data[OLD_50_SAVE_WORDS] <= MOST_OFFER_NUMBER { data[OLD_50_SAVE_WORDS] } else { 0u32 }
@@ -1888,6 +1894,7 @@ priv fn read_save(mut s: Model, data: [u32]) -> bool {
         s.before.has_power_strike = known & 2u32 != 0u32
         s.before.has_quick_feet = known & 4u32 != 0u32
     }
+    if has_titles { s.before.titles = s.title_bits & ~(data[OLD_53_SAVE_WORDS] >> 6u32) }
     // only a hero who was falling wakes in town with something new
     s.is_status_update = s.in_town && has_grown(s.before, status_of(s))
     s.show_stats = s.is_status_update
@@ -2068,7 +2075,8 @@ pub fn read_surface_tick(handle: u64, dx: i32, dy: i32, held: u32, ms: u32, mut 
     let was_at_guild = s.model.is_at_guild
     let was_on_sheet = s.model.show_stats
     tick(mut s.model, dx, dy, held, ms)
-    if was_on_sheet && s.model.show_stats && dy != 0 { scroll_sheet(mut s, dy, ms) }
+    if dy == 0 { s.model.is_sheet_waiting = false } else if !was_on_sheet && s.model.show_stats { s.model.is_sheet_waiting = true }
+    if was_on_sheet && s.model.show_stats && dy != 0 && !s.model.is_sheet_waiting { scroll_sheet(mut s, dy, ms) }
     if was_at_guild && s.model.is_at_guild && s.model.choice != s.model.shown_choice { show_choice(mut s) }
     // the ui only draws again after a Msg, and walking is not one
     if s.model.ui_rev != old_rev { s.surface.win.invalidate() }
@@ -3439,6 +3447,12 @@ priv fn hero_sheet(s: Model, mut v: ui.View<Msg>, inset_style: ui.StyleId, panel
                     v.scroll("sheet_list", ui.Box { w: .Fill, max_h: if list_room > 120.0 { list_room } else { 120.0 }, gap: 10.0 }, |mut v| {
                         if s.hero_level > before.level {
                             v.text_box("level_up", "Level ${before.level} → ${s.hero_level}", .Fill, .Fixed { pt: 24.0 }, level_style)
+                        }
+                        // the list of titles is further down, so a new one is told here
+                        for idx in 0u32..TITLE_COUNT.to_u32() {
+                            if has_title(s, idx) && (before.titles & title_bit(idx)) == 0u32 {
+                                v.text_box("new_title_${idx}", "New title: ${TITLES[idx.to_u64()]}", .Fill, .Fixed { pt: 24.0 }, level_style)
+                            }
                         }
                         v.row("stats_row", ui.Box { gap: 8.0, w: .Fill }, |mut v| {
                             stat_tile(mut v, "hp_tile", "Max HP", s.hero_max_hp, before.max_hp)
@@ -7211,6 +7225,36 @@ test "pause, sheet, settings, reload, helpers and party give no record" {
     let p = Model { is_in_party: true, is_record_run: true, floor: LAST_FLOOR }
     clear_floor(mut p, "Deep Wraith")
     assert p.title_bits == 0u32 && p.best_times[9] == 0u32
+}
+
+test "a reload keeps the titles for one floor, tells a new one once, and leaves the Guild" {
+    let s = Model { in_town: false, floor: 9u32, best_floor: 9u32, title_bits: title_bit(TITLE_SLIME_SWEEPER) | title_bit(TITLE_FANG_COLLECTOR), before: Status { titles: title_bit(TITLE_FANG_COLLECTOR) } }
+    let loaded = Model { is_in_guild: true }
+    // twice, a second reload must not forget it
+    for _ in 0u32..2u32 {
+        let words = save_of(s)
+        assert read_save(mut loaded, words[0u64..65u64]) && !loaded.in_town && !loaded.is_in_guild
+        assert loaded.title_bits == s.title_bits && loaded.before.titles == title_bit(TITLE_FANG_COLLECTOR)
+        s = loaded.clone()
+    }
+    loaded.floor = LAST_FLOOR
+    loaded.floor_ms = 60000u32
+    clear_floor(mut loaded, "Deep Wraith")
+    assert has_title(loaded, TITLE_DEEP_WALKER) && has_title(loaded, TITLE_UNTOUCHED)
+    assert !has_title(loaded, TITLE_EMPTY_POCKETS) && loaded.best_times[9] == 0u32
+    go_town(mut loaded)
+    assert loaded.is_status_update && loaded.show_stats
+    let home = save_of(loaded)
+    assert read_save(mut loaded, home[0u64..65u64]) && !loaded.is_status_update
+}
+
+test "a floor left open for days still gives a save the server takes" {
+    let s = Model { in_town: false, floor: 1u32, is_record_run: true, floor_started: true, floor_ms: MOST_RECORD_MS }
+    enter_floor_now(mut s)
+    s.floor_started = true
+    s.floor_ms = MOST_RECORD_MS
+    let _ = tick_hero(mut s, 0, 0, 0u32, 50u32)
+    assert s.floor_ms == MOST_RECORD_MS && MOST_RECORD_MS / 100u32 < 1000000u32
 }
 
 test "best floor times keep faster runs and clean invalid saves" {

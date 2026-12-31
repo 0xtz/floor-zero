@@ -18,7 +18,8 @@ export interface HeroStatsRow {
   best_floor10_tenths?: number | null
 }
 
-const ALL_TITLE_BITS = 63
+// 6 bits for the titles, 6 for which of them are new on this trip
+const ALL_TITLE_BITS = 4095
 const SAFE_FLOOR = 6
 
 const MAX_SAVE_WORD = 1_000_000

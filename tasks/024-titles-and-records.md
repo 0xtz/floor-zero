@@ -71,3 +71,13 @@ Implemented (save 53 -> 65 words, fixed 6-title list, solo game-step timers, Her
    - Add site unit tests for 65-word validation, refusing impossible saves, and missing-column handling.
    - Run Blood tests (alone), replay test, web tests, `site/` build/typecheck/tests, and real headless Chrome E2E against throwaway Postgres `fz024-pg` (with and without the 2 new columns) with screenshots in `/tmp/fz024-measure/`.
    - Update `docs/blood-ui.md`, `docs/online.md`, and `tasks/024-titles-and-records.md`.
+
+## Changed when the parent checked it (2026-12-31)
+- A reload ends the times and the "in one trip" titles only. Deep Walker and Untouched can still be earned after one
+- A title won before a reload is still new in town: bits 6..11 of word 53 say which ones are new on this trip
+- The Status Update says "New title: ..." at the top, and the key he walked home with does not scroll it away
+- A floor time stops at 10 hours, or the server would refuse the whole save after a day on one floor
+- Loading a dungeon save while in the Guild leaves the Guild (an older bug)
+- `replay.test.mjs` leaves out the text of the hero sheet and the count of drawings. 800,000 steps are equal to the old
+  build with only the Guild line above added
+- The board has room between its columns again

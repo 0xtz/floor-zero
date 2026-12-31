@@ -497,6 +497,7 @@ const SLIME_SWEEPER_AT: u32 = 100u32
 const FAST_FEET_MS: u32 = 360000u32
 const FANG_COLLECTOR_AT: u32 = 3u32
 const MIN_RECORD_TENTHS: u32 = 50u32
+const MOST_RECORD_MS: u32 = 36000000u32
 
 const TITLES: [str; 6] = [
     "Slime Sweeper",

@@ -16,6 +16,7 @@ const DRAW_EVERY = 100
 // same numbers as in map.js and floor_zero_ui.blood
 const KEY = { swing: 1, power: 2, jump: 4, potion: 8, big_potion: 16, bomb: 64, bolt: 128, blue_potion: 256, scroll: 512, use: 2048, escape: 4096, v: 32768, z: 65536 }
 const HEADER = 25
+const REDRAWS = 16
 const PROP = { bolt: 2, chest: 3, open_chest: 4 }
 const LOOK_COUNT = 18
 const OUT_WORDS = 1024
@@ -179,8 +180,16 @@ function play(modules, seed, floor) {
       continue
     }
     // and inside the Guild those helpers come behind the numbers of the hero
+    // number 16 counts the drawings: the hero sheet is longer since 024, so walking in town with it open scrolls it further
+    for (const state of states) state[REDRAWS] = 0
     const state = same(states.map(state => see(state)[9] === IN_GUILD ? state.slice(0, HEADER) : state), 'the tick')
-    if (step % DRAW_EVERY === 0) same(games.map(game => game.draw(now)), 'the HUD')
+    if (step % DRAW_EVERY === 0) {
+      const huds = games.map(game => game.draw(now))
+      // since 024 the hero sheet also lists titles and best times. it must be open in both, what it says may differ
+      const is_sheet = huds.map(hud => /Hero Sheet|Status Update/i.test(hud.at(-1)))
+      same(is_sheet.map(open => [open]), 'the hero sheet open')
+      if (!is_sheet[0]) same(huds, 'the HUD')
+    }
 
     const is = see(state)
     seen.ticks++
