@@ -27,8 +27,8 @@ export default defineConfig(({ mode }) => {
     },
     plugins: [
       tanstackStart(),
-      // only for Vercel (docs/online.md). everywhere else server.ts runs the site. fra1 is next to the database
-      process.env.VERCEL ? nitro({ preset: 'vercel', vercel: { functions: { regions: ['fra1'] } } }) : null,
+      // only for Vercel (docs/online.md). everywhere else server.ts runs the site, so nitro must not take it along (serverEntry). fra1 is next to the database
+      process.env.VERCEL ? nitro({ preset: 'vercel', serverEntry: false, vercel: { functions: { regions: ['fra1'] } } }) : null,
       viteReact(),
     ],
   }

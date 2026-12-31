@@ -5,6 +5,8 @@ Site, game, login and saves are on Vercel. Party rooms need a server that stays 
 
 ## Release
 `./run.sh vercel --prod` builds on this computer and sends only the finished site (`site/.vercel/output`). No GitHub needed.
+This is the only way to change the real site. A push or a merge to `main` builds nothing on Vercel (`vercel.json`).
+A pull request gets its own test page. It has no database and no login, only Production has those variables: play as a guest there.
 It stops when a secret is in the build. Tests, `view.txt` and the test pages stay out. Without `--prod` it is only a preview,
 and there login does not work, because the settings exist for production only.
 A new checkout first needs `cd site && vercel link --project floor-zero --scope 0xdev-team`.
