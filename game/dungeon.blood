@@ -1352,6 +1352,14 @@ fn is_chased(d: Dungeon) -> bool {
     false
 }
 
+// a monster is after fighter `who` or a helper. alone that is the same as `is_chased`
+fn is_hunted(d: Dungeon, who: u64) -> bool {
+    for f in d.foes {
+        if f.state != FOE_WANDER && can_fight(f) && (f.target == who || d.fighters[f.target].is_helper) { return true }
+    }
+    false
+}
+
 // true when the hero walks into the door from outside. `is_off` remembers that he was away from it
 fn walks_into(hero: Walker, door: Walker, mut is_off: bool) -> bool {
     let far = distance(hero, door)

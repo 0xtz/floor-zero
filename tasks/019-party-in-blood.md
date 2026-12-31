@@ -29,3 +29,19 @@ new `game/party.blood`, `game/floor_zero_ui.blood`, `game/dungeon.blood`, `run.s
 - Test: one opens the shop window or the hero sheet, the others go on fighting
 - Test: a party of one plays like the game alone
 - One step with 4 players takes less than 1 ms in Bun
+
+## Where `tick` stops early, and what a party does there (decided 2026-12-31)
+`tick` is now `use_windows`, `pass_moment`, then `tick_town`, or `fall`, or `tick_hero` and `tick_world`. Alone the order is the old one.
+
+| `tick` stops when | Alone | In a party |
+|---|---|---|
+| Esc pressed, or paused | everything stops | the world goes on, only this hero stands still: he gets no keys, but his waits, his toast and a dash go on |
+| Victory window open (X closes it) | everything stops | the same: the world goes on |
+| settings open | everything stops | the same |
+| hero sheet open in the dungeon | everything stops | the same |
+| in town: list open, in the Guild, the door, the gate | no dungeon there | he is home, so he is not moved any more. The world goes on for the others |
+| he lies there (0 HP) | monsters and bombs go on, nothing spawns, kills bring nothing | the world goes on in full. Only the time of his fall counts, hits on him do nothing, his kills bring him nothing. After 900 ms he is home |
+| scroll used | the world waits this one tick | the others go on. Nobody sees or attacks him any more, his bombs and shots fly on |
+| Victory after a skill or dash, after a hit, or after a bomb | the rest of this tick is left out | only the rest of his own turn is left out |
+| south door | home | the same as the scroll |
+| open stairs | next floor | all go down together, but not while somebody lies there. Whoever is there first decides for all, until 021 |
