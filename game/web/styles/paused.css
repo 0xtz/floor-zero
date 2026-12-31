@@ -1,0 +1,22 @@
+/* the game stands still */
+
+.map.is_paused * {
+  animation-play-state: paused;
+}
+
+.map.is_paused::after {
+  content: 'Paused. Esc or click to go on';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 0.6);
+  color: #f3c45d;
+  font: 16px 'JetBrains Mono', monospace;
+}
+
+/* another window has the keyboard, so Esc would not arrive */
+.map.is_away::after {
+  content: 'Paused. Click to go on';
+}

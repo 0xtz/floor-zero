@@ -1,0 +1,189 @@
+/* colors, texts, buttons and pictures that every page uses */
+
+/* hallmark: floor-zero · v2 extension · existing-style (not a redesign) · genre: playful · posture: committed */
+/* critique: distinct dungeon bands replace uniform card rows; brighter hero cave; exact game numbers and sprites only */
+
+:root {
+  --color_bg: #10191c;
+  --color_bg_deep: #0c1316;
+  --color_panel: #1a2727;
+  --color_inset: #121c1d;
+  --color_copper: #7f6343;
+  --color_rivet: #c99658;
+  --color_gold: #f3c45d;
+  --color_gold_hover: #ffd778;
+  --color_gold_hi: #ffe39a;
+  --color_gold_hi_hover: #ffebb3;
+  --color_hp: #62d18c;
+  --color_hp_border: #3c8c5e;
+  --color_text: #e8e0cf;
+  --color_muted: #b3aa98;
+  --color_shadow: rgb(8 13 15 / 0.65);
+  --color_shadow_soft: rgb(8 13 15 / 0.52);
+  --color_shadow_strong: rgb(16 25 28 / 0.92);
+  --color_shade_center: rgb(16 25 28 / 0.58);
+  --color_shade_edge: rgb(16 25 28 / 0.24);
+  --color_shade_top: rgb(16 25 28 / 0.16);
+  --color_shade_bottom: rgb(16 25 28 / 0.78);
+  --color_cave_scrim_top: rgb(16 25 28 / 0.72);
+  --color_cave_scrim_mid: rgb(16 25 28 / 0.82);
+  --color_cave_scrim_bot: rgb(12 19 22 / 0.94);
+  --color_boss_bg: rgb(26 39 39 / 0.88);
+  --color_pin_bg: rgb(16 25 28 / 0.9);
+  --color_rule_soft: rgb(127 99 67 / 0.42);
+  --font_display: 'Silkscreen', ui-monospace, Menlo, monospace;
+  --font_body: 'JetBrains Mono', ui-monospace, Menlo, monospace;
+  --container_max: 72rem;
+  --space_2xs: 0.25rem;
+  --space_xs: 0.5rem;
+  --space_sm: 0.75rem;
+  --space_md: 1rem;
+  --space_lg: 1.5rem;
+  --space_xl: 2.5rem;
+  --space_2xl: 4rem;
+  --space_3xl: 6rem;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  overflow-x: clip;
+  color-scheme: dark;
+  background: var(--color_bg);
+  color: var(--color_text);
+  font-family: var(--font_body);
+  font-size: 16px;
+  line-height: 1.55;
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html,
+  body {
+    scroll-behavior: auto;
+  }
+}
+
+.section_inner {
+  width: 100%;
+  max-width: var(--container_max);
+  margin: 0 auto;
+  padding: 0 clamp(var(--space_md), 4vw, var(--space_xl));
+}
+
+.band {
+  position: relative;
+  padding: clamp(var(--space_2xl), 8vw, var(--space_3xl)) 0;
+  border-top: 2px solid var(--color_rule_soft);
+}
+
+.section_header {
+  max-width: 40rem;
+  margin-bottom: clamp(var(--space_xl), 4vw, var(--space_2xl));
+}
+
+.section_heading {
+  margin: 0 0 var(--space_sm);
+  font-family: var(--font_display);
+  font-weight: 700;
+  font-size: clamp(1.5rem, 1.15rem + 1.4vw, 2.25rem);
+  line-height: 1.1;
+  color: var(--color_gold);
+  overflow-wrap: break-word;
+  min-width: 0;
+  text-wrap: balance;
+}
+
+.section_intro {
+  margin: 0;
+  max-width: 58ch;
+  color: var(--color_muted);
+  font-size: clamp(0.9375rem, 0.9rem + 0.15vw, 1rem);
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
+/* shared sprite sheet frame (css steps animation, static when reduced motion) */
+.sprite_stage {
+  position: relative;
+  flex-shrink: 0;
+  width: var(--sprite_size);
+  height: var(--sprite_size);
+}
+
+.sprite_shadow {
+  position: absolute;
+  left: 50%;
+  width: 58%;
+  height: 14%;
+  transform: translate(-50%, -50%);
+  background: var(--color_shadow);
+  border-radius: 50%;
+}
+
+.sprite_frame {
+  position: relative;
+  width: var(--sprite_size);
+  height: var(--sprite_size);
+  overflow: hidden;
+}
+
+.sprite_sheet {
+  display: block;
+  width: calc(var(--sprite_size) * var(--sprite_cols));
+  height: calc(var(--sprite_size) * var(--sprite_rows));
+  max-width: none;
+  image-rendering: pixelated;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sprite_sheet {
+    animation: sprite_cycle 760ms steps(4, end) infinite;
+  }
+
+  .floor_row:nth-child(2) .sprite_sheet {
+    animation-delay: -160ms;
+  }
+
+  .floor_row:nth-child(3) .sprite_sheet {
+    animation-delay: -320ms;
+  }
+
+  .floor_row:nth-child(4) .sprite_sheet {
+    animation-delay: -480ms;
+  }
+
+  .floor_row:nth-child(5) .sprite_sheet {
+    animation-delay: -220ms;
+  }
+}
+
+@keyframes sprite_cycle {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+/* shared shop item icon crop matching game/web/src/icons.ts */
+.item_frame {
+  position: relative;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.item_sheet {
+  display: block;
+  max-width: none;
+  image-rendering: pixelated;
+}

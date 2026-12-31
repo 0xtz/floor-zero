@@ -1,0 +1,199 @@
+/* the colors, the page itself, and the profile menu */
+
+:root {
+  --color_bg: #10191c;
+  --color_panel: #1a2727;
+  --color_inset: #121c1d;
+  --color_copper: #7f6343;
+  --color_rivet: #c99658;
+  --color_gold: #f3c45d;
+  --color_text: #e8e0cf;
+  --color_muted: #b3aa98;
+  --color_hp: #62d18c;
+  --color_hp_border: #3c8c5e;
+  --color_error: #e86b5e;
+  --color_error_border: #7d322a;
+  --font_display: 'Silkscreen', ui-monospace, Menlo, monospace;
+  --font_body: 'JetBrains Mono', ui-monospace, Menlo, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  color-scheme: dark;
+  background: #000;
+  color: var(--color_text);
+  font-family: var(--font_body);
+}
+
+/* the hero's face in the top right corner, opens the menu under it. blood keeps this place free (PROFILE_PLACE) */
+.profile_button {
+  position: fixed;
+  top: 14px;
+  right: 14px;
+  z-index: 4;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  background: none;
+  border: 2px solid var(--color_rivet);
+  cursor: pointer;
+}
+
+.profile_avatar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background-position: -18px -8px;
+  background-size: 288px auto;
+  image-rendering: pixelated;
+}
+
+.profile_button:hover,
+.profile_button:has(+ :popover-open) {
+  border-color: var(--color_gold);
+}
+
+.profile_menu {
+  inset: 60px 14px auto auto;
+  width: 230px;
+  margin: 0;
+  padding: 12px;
+  background: var(--color_panel);
+  border: 2px solid var(--color_copper);
+  color: var(--color_text);
+}
+
+.profile_name {
+  margin: 0;
+  color: var(--color_gold);
+  font: 700 14px var(--font_display);
+  overflow-wrap: anywhere;
+}
+
+.profile_status {
+  margin: 4px 0 10px;
+  color: var(--color_muted);
+  font-size: 12px;
+}
+
+.profile_status.is_error {
+  color: var(--color_error);
+}
+
+.profile_menu :is(a, button, label) {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 8px;
+  background: none;
+  border: 0;
+  border-top: 1px solid #354c4a;
+  color: var(--color_text);
+  font: 14px var(--font_body);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.profile_menu [hidden] {
+  display: none;
+}
+
+.profile_menu :is(a, button):hover {
+  background: #2b4241;
+}
+
+.profile_menu input {
+  width: 120px;
+  accent-color: var(--color_gold);
+}
+
+.profile_menu kbd {
+  color: var(--color_gold);
+  font: inherit;
+}
+
+.profile_button:focus-visible,
+.profile_menu :is(a, button, input):focus-visible {
+  outline: 2px solid var(--color_gold);
+  outline-offset: -2px;
+}
+
+/* the smallest phones: keep clear of the hp frame */
+@media (max-width: 400px) {
+  .profile_button {
+    right: 5px;
+  }
+}
+
+#surface {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100svh;
+  overflow: hidden;
+  background: #000;
+  user-select: none;
+  touch-action: none;
+}
+
+#surface canvas,
+#access,
+#access-overlay,
+:is(#access, #access-overlay) button {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+:is(#access, #access-overlay) input {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: auto;
+  user-select: text;
+  touch-action: auto;
+  background: transparent;
+  border: 0;
+  padding: 0 10px;
+  font: 13px var(--font_body);
+  color: var(--color_text);
+  caret-color: var(--color_gold);
+  min-width: 0;
+  outline: none;
+}
+
+:is(#access, #access-overlay) button {
+  background: none;
+  padding: 0;
+  border: none;
+  color: transparent;
+}
+
+:is(#access, #access-overlay):not(.blood-focus) button:focus-visible,
+:is(#access, #access-overlay).no-shapes button:focus-visible {
+  outline: 2px solid var(--color_gold);
+  outline-offset: -2px;
+}
+
+@media (forced-colors: none) {
+  :is(#access, #access-overlay).blood-focus:not(.no-shapes) button:focus-visible {
+    outline: none;
+  }
+}
+
+:is(#access, #access-overlay).pointer-focus :is(input, button):focus {
+  outline: none;
+}

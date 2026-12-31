@@ -1,0 +1,62 @@
+/* the page for a wrong address */
+
+/* not found page */
+.not_found_screen {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: var(--space_lg);
+  background: var(--color_bg);
+}
+
+.not_found_panel {
+  width: min(100%, 30rem);
+  padding: var(--space_xl);
+  background: var(--color_panel);
+  border: 2px solid var(--color_copper);
+  text-align: center;
+}
+
+.not_found_title {
+  margin: 0 0 var(--space_sm);
+  font-family: var(--font_display);
+  font-size: clamp(1.5rem, 1.2rem + 1vw, 2rem);
+  color: var(--color_gold);
+}
+
+.not_found_text {
+  margin: 0 0 var(--space_lg);
+  color: var(--color_text);
+}
+
+.not_found_actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space_md);
+}
+
+.not_found_home {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 var(--space_lg);
+  border: 2px solid var(--color_rivet);
+  color: var(--color_text);
+  font-family: var(--font_display);
+  font-size: 1rem;
+  text-decoration: none;
+}
+
+.not_found_home:hover {
+  border-color: var(--color_gold);
+  color: var(--color_gold);
+}
+
+.not_found_home:focus-visible {
+  outline: 3px solid var(--color_hp);
+  outline-offset: 4px;
+}

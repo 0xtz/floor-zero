@@ -1,0 +1,254 @@
+/* doors, stairs and the places of the town with their names */
+
+/* the painted arch in the north wall: dark while closed, lit when open */
+.map_stairs {
+  width: 96px;
+  height: 138px;
+  margin: -150px 0 0 -48px;
+  border-radius: 48px 48px 0 0;
+}
+
+.map_stairs.is_open {
+  background: radial-gradient(ellipse at 50% 70%, rgb(243 196 93 / 0.75), rgb(243 196 93 / 0.28) 75%);
+  box-shadow: 0 0 30px rgb(243 196 93 / 0.7);
+}
+
+/* beside the arch, on the rock */
+.map_stairs.is_open::after,
+.map_heal.is_exit::after {
+  position: absolute;
+  left: 100%;
+  top: auto;
+  bottom: 52px;
+  margin-left: 24px;
+  transform: none;
+  padding: 1px 5px 2px;
+  background: rgb(16 24 25 / 0.82);
+  font: 700 10px var(--font_display);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.map_stairs.is_open::after {
+  content: 'DEEPER';
+  color: #f3c45d;
+}
+
+/* party wait text over open stairs: who is missing and seconds left */
+.map_stairs_wait {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1002;
+  padding: 3px 8px;
+  background: rgb(16 25 28 / 0.9);
+  border: 1px solid #f3c45d;
+  color: #f3c45d;
+  font: 700 12px/1.2 var(--font_body);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* countdown pill over a fallen friend */
+.map_down_badge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 2px 6px;
+  background: rgb(16 25 28 / 0.92);
+  border: 1px solid #d9503c;
+  color: #f3c45d;
+  font: 700 12px/1.2 var(--font_body);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.map_down_badge.is_helping {
+  border-color: #62d18c;
+  color: #62d18c;
+}
+
+.map_down_badge.is_urgent {
+  color: #ff6b57;
+}
+
+/* filling ring around a fallen friend while someone helps them up */
+.map_revive_ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background: conic-gradient(#62d18c calc(var(--part, 0) * 1turn), rgb(16 25 28 / 0.45) 0);
+  -webkit-mask: radial-gradient(circle, transparent 36px, #000 37px);
+  mask: radial-gradient(circle, transparent 36px, #000 37px);
+  pointer-events: none;
+}
+
+/* town north landmark: subtle interactive marker over the stone archway */
+.map_stairs.is_gate {
+  width: 68px;
+  height: 36px;
+  /* the spot that counts is on the steps, the name is at the arch */
+  margin: -54px 0 0 -34px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgb(243 196 93 / 0.24), transparent 70%);
+  box-shadow: none;
+}
+
+.map_stairs.is_gate::after {
+  content: 'DUNGEON';
+  position: absolute;
+  left: 50%;
+  top: -16px;
+  transform: translateX(-50%);
+  color: #f3c45d;
+  font: 700 10px var(--font_display);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  text-shadow: 0 2px 3px #000, 0 0 8px rgb(0 0 0 / 0.9);
+}
+
+/* town west landmark: subtle warm glow + label over the campfire */
+.map_heal {
+  width: 44px;
+  height: 44px;
+  margin: -24px 0 0 -22px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(255 190 95 / 0.28), transparent 70%);
+  box-shadow: 0 0 22px rgb(242 140 56 / 0.35);
+  animation: fire_glow 900ms ease-in-out infinite alternate;
+}
+
+@keyframes fire_glow {
+  to { box-shadow: 0 0 32px rgb(255 186 92 / 0.6); }
+}
+
+.map_heal::after {
+  content: 'HEAL';
+  position: absolute;
+  left: 50%;
+  /* above the flames */
+  top: -28px;
+  transform: translateX(-50%);
+  color: #62d18c;
+  font: 700 10px var(--font_display);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  text-shadow: 0 2px 3px #000, 0 0 8px rgb(0 0 0 / 0.9);
+}
+
+/* the painted arch in the south wall already glows, it only needs its name */
+.map_heal.is_exit {
+  width: 96px;
+  height: 90px;
+  margin: -78px 0 0 -48px;
+  background: none;
+  box-shadow: none;
+  animation: none;
+}
+
+.map_heal.is_exit::after {
+  content: 'EXIT';
+  /* high beside the arch, so the hotbar never reaches it */
+  bottom: 100px;
+  color: #62d18c;
+}
+
+/* the Guild's own door: its name is on the beam above, which is a .map_front */
+.map_heal.is_guild_door {
+  z-index: 1300;
+}
+
+.map_heal.is_guild_door::after {
+  left: 50%;
+  bottom: 176px;
+  margin: 0;
+  transform: translateX(-50%);
+}
+
+/* town east landmark: subtle interactive marker in front of the guild stall */
+.map_guild {
+  width: 180px;
+  height: 36px;
+  margin: -22px 0 0 -90px;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgb(243 196 93 / 0.24), transparent 70%);
+  box-shadow: none;
+}
+
+/* a dark backing keeps the town labels readable over the painting */
+.map_stairs.is_gate::after,
+.map_heal::after,
+.map_guild::after {
+  padding: 1px 5px 2px;
+  background: rgb(16 24 25 / 0.82);
+}
+
+.map_guild::after {
+  content: 'GUILD';
+  position: absolute;
+  left: 50%;
+  /* over the striped roof of the stall */
+  top: -100px;
+  transform: translateX(-50%);
+  color: #f3c45d;
+  font: 700 10px var(--font_display);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  text-shadow: 0 2px 3px #000, 0 0 8px rgb(0 0 0 / 0.9);
+}
+
+/* the painted stall can be clicked too */
+.map_guild::before {
+  content: '';
+  position: absolute;
+  inset: -106px 0 0;
+}
+
+.map_guild.is_near::after {
+  display: none;
+}
+
+/* what to press, over the hero's head at the Guild */
+.map_prompt {
+  z-index: 2000;
+  width: max-content;
+  margin: -138px 0 0;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 9px 5px 5px;
+  background: rgb(13 20 21 / 0.92);
+  box-shadow: 0 4px 0 rgb(0 0 0 / 0.5);
+  color: var(--color_text);
+  font: 700 12px var(--font_display);
+  cursor: pointer;
+}
+
+/* at a plate: under my feet, or it hides who stands there */
+.map_prompt.is_under {
+  margin-top: -36px;
+}
+
+.map_prompt b {
+  width: 20px;
+  background: var(--color_rivet);
+  color: #16120b;
+  font: 400 13px/20px var(--font_body);
+  text-align: center;
+}
+
+.item_icon {
+  position: absolute;
+  background-repeat: no-repeat;
+  pointer-events: none;
+}
+
+.item_icon[hidden] {
+  display: none;
+}

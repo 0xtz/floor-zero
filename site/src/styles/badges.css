@@ -1,0 +1,39 @@
+/* the badges on the Guild board */
+
+/* guild board crest badges */
+.board_hero_cell {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space_xs);
+}
+
+.board_hero_name_wrap {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.board_hero_title {
+  color: var(--color_gold);
+  font-size: 0.8em;
+  white-space: nowrap;
+}
+
+.board_avatar_crest {
+  display: inline-grid;
+  place-items: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  border: 1.5px solid var(--color_rivet);
+  font-family: var(--font_display);
+  font-size: 0.7rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.board_avatar_sprite {
+  background-repeat: no-repeat;
+  background-size: 400% 300%;
+  background-position: 0 0;
+  image-rendering: pixelated;
+}

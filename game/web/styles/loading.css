@@ -1,0 +1,140 @@
+/* the loading screen, and the error when the game cannot start */
+
+/* matching core keeper cavern loading screen */
+.loader_screen {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background: var(--color_bg);
+  transition: opacity 180ms ease-out;
+}
+
+.loader_screen.is_done {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.loader_panel {
+  position: relative;
+  width: min(100%, 360px);
+  background: var(--color_panel);
+  border: 2px solid var(--color_copper);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 8px 0 rgba(8, 13, 15, 0.55);
+}
+
+.loader_rivet {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  background: var(--color_rivet);
+  border: 1px solid var(--color_bg);
+  pointer-events: none;
+}
+
+.rivet_tl { top: -5px; left: -5px; }
+.rivet_tr { top: -5px; right: -5px; }
+.rivet_bl { bottom: -5px; left: -5px; }
+.rivet_br { bottom: -5px; right: -5px; }
+
+.loader_title {
+  margin: 0;
+  font-family: var(--font_display);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--color_gold);
+}
+
+.loader_track {
+  width: 100%;
+  height: 12px;
+  background: var(--color_inset);
+  border: 1px solid var(--color_hp_border);
+  padding: 2px;
+  display: flex;
+  gap: 3px;
+}
+
+.loader_pip {
+  flex: 1;
+  height: 100%;
+  background: var(--color_hp);
+  opacity: 0.2;
+  animation: pip_pulse 900ms steps(2, end) infinite;
+}
+
+.loader_pip:nth-child(2) { animation-delay: 120ms; }
+.loader_pip:nth-child(3) { animation-delay: 240ms; }
+.loader_pip:nth-child(4) { animation-delay: 360ms; }
+.loader_pip:nth-child(5) { animation-delay: 480ms; }
+.loader_pip:nth-child(6) { animation-delay: 600ms; }
+
+@keyframes pip_pulse {
+  0%, 100% { opacity: 0.2; }
+  50% { opacity: 1; }
+}
+
+.loader_status {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--color_muted);
+}
+
+.error_dialog {
+  width: min(100% - 32px, 400px);
+  padding: 24px;
+  background: var(--color_panel);
+  border: 2px solid var(--color_copper);
+  color: var(--color_text);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.error_dialog::backdrop {
+  background: rgb(0 0 0 / 0.75);
+}
+
+.error_help {
+  margin: 14px 0 8px;
+}
+
+.error_detail {
+  margin: 0 0 20px;
+  color: var(--color_muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.error_button {
+  width: 100%;
+  padding: 12px;
+  background: var(--color_gold);
+  border: 0;
+  color: var(--color_bg);
+  font: 700 14px var(--font_display);
+  cursor: pointer;
+}
+
+.error_button:focus-visible {
+  outline: 2px solid var(--color_text);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loader_screen {
+    transition: none;
+  }
+  .loader_pip {
+    animation: none;
+    opacity: 0.7;
+  }
+}

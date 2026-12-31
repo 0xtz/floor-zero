@@ -1,0 +1,83 @@
+/* home page: the town */
+
+/* 3. the town: asymmetric map plate + open legend */
+.band_town {
+  background: var(--color_bg);
+}
+
+.town_layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: clamp(var(--space_xl), 5vw, var(--space_2xl));
+  align-items: center;
+}
+
+.town_frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 2160 / 1512;
+  border: 2px solid var(--color_copper);
+  background: var(--color_inset);
+  box-shadow: 0 8px 0 var(--color_shadow_soft);
+  overflow: hidden;
+}
+
+.town_map {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  image-rendering: pixelated;
+}
+
+.town_pin {
+  position: absolute;
+  transform: translate(-50%, -140%);
+  padding: 2px 7px;
+  background: var(--color_pin_bg);
+  border: 1px solid var(--color_rivet);
+  color: var(--color_gold);
+  font-family: var(--font_body);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.town_pin_campfire {
+  color: var(--color_hp);
+  border-color: var(--color_hp_border);
+}
+
+.town_copy {
+  min-width: 0;
+}
+
+.town_legend {
+  margin: var(--space_lg) 0 0;
+  padding: 0;
+}
+
+.town_legend_row {
+  padding: var(--space_md) 0;
+  border-top: 1px solid var(--color_rule_soft);
+}
+
+.town_legend_row:last-child {
+  border-bottom: 1px solid var(--color_rule_soft);
+}
+
+.town_legend_name {
+  margin: 0 0 4px;
+  font-family: var(--font_display);
+  font-size: 1rem;
+  color: var(--color_gold);
+}
+
+.town_legend_desc {
+  margin: 0;
+  color: var(--color_text);
+  font-size: 0.9375rem;
+  max-width: 36ch;
+}

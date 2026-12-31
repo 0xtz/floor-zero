@@ -1,0 +1,184 @@
+/* home page: the account and the Guild board */
+
+/* 7. account & guild board preview */
+.band_account {
+  background: var(--color_bg);
+}
+
+.account_layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(var(--space_xl), 4vw, var(--space_2xl));
+  align-items: start;
+}
+
+@media (min-width: 960px) {
+  .account_layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  }
+}
+
+.account_copy {
+  min-width: 0;
+}
+
+.account_perks {
+  list-style: none;
+  margin: var(--space_lg) 0 var(--space_xl);
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space_sm);
+}
+
+.account_perk {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space_sm);
+  font-size: 0.9375rem;
+  color: var(--color_text);
+  line-height: 1.5;
+}
+
+.perk_mark {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  background: var(--color_rivet);
+  border: 1px solid var(--color_bg);
+  transform: translateY(-1px);
+}
+
+.account_actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space_md);
+}
+
+.btn_primary_sm,
+.btn_secondary_sm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 var(--space_lg);
+  font-family: var(--font_display);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform 80ms steps(2), background-color 80ms steps(2), border-color 80ms steps(2), color 80ms steps(2);
+}
+
+.btn_primary_sm {
+  background: var(--color_gold);
+  border: 2px solid var(--color_bg);
+  border-bottom: 4px solid var(--color_copper);
+  color: var(--color_bg);
+  box-shadow: inset 0 2px 0 var(--color_gold_hi), 0 4px 0 var(--color_shadow_soft);
+}
+
+.btn_primary_sm:hover {
+  background: var(--color_gold_hover);
+  transform: translateY(-1px);
+}
+
+.btn_secondary_sm {
+  background: var(--color_panel);
+  border: 2px solid var(--color_copper);
+  color: var(--color_text);
+  box-shadow: 0 4px 0 var(--color_shadow_soft);
+}
+
+.btn_secondary_sm:hover {
+  border-color: var(--color_gold);
+  color: var(--color_gold);
+}
+
+.btn_primary_sm:focus-visible,
+.btn_secondary_sm:focus-visible {
+  outline: 3px solid var(--color_hp);
+  outline-offset: 4px;
+}
+
+.board_panel {
+  min-width: 0;
+  background: var(--color_panel);
+  border: 2px solid var(--color_copper);
+  box-shadow: 0 6px 0 var(--color_shadow_soft);
+}
+
+.board_header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space_md);
+  padding: var(--space_md) var(--space_lg);
+  border-bottom: 2px solid var(--color_copper);
+  background: var(--color_inset);
+}
+
+.board_title {
+  margin: 0;
+  font-family: var(--font_display);
+  font-size: 1.0625rem;
+  color: var(--color_gold);
+}
+
+.board_status {
+  padding: 2px 8px;
+  border: 1px solid var(--color_rivet);
+  color: var(--color_rivet);
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.board_table_wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.board_table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  min-width: 28rem;
+}
+
+.board_table thead th {
+  padding: var(--space_sm);
+  border-bottom: 1px solid var(--color_rule_soft);
+  text-align: left;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--color_muted);
+  white-space: nowrap;
+}
+
+.board_table tbody td {
+  padding: var(--space_xs) var(--space_sm);
+}
+
+.board_table tbody td.board_empty {
+  padding: var(--space_xl) var(--space_lg);
+  text-align: center;
+}
+
+.board_empty_title {
+  margin: 0 0 var(--space_xs);
+  font-family: var(--font_display);
+  font-size: 0.9375rem;
+  color: var(--color_text);
+}
+
+.board_empty_text {
+  margin: 0 auto;
+  max-width: 38ch;
+  font-size: 0.875rem;
+  color: var(--color_muted);
+  line-height: 1.55;
+}

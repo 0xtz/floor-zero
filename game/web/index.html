@@ -16,12 +16,22 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&text=abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ%20%27%28%29%2B-%2C.%3A%3B%2F%C2%B7%25%26%21%3F&display=swap"
     />
-    <link rel="stylesheet" href="./style.css" />
-    <link rel="stylesheet" href="./party.css" />
+    <link rel="stylesheet" href="./styles/page.css" />
+    <link rel="stylesheet" href="./styles/loading.css" />
+    <link rel="stylesheet" href="./styles/world.css" />
+    <link rel="stylesheet" href="./styles/people.css" />
+    <link rel="stylesheet" href="./styles/places.css" />
+    <link rel="stylesheet" href="./styles/stones.css" />
+    <link rel="stylesheet" href="./styles/danger.css" />
+    <link rel="stylesheet" href="./styles/skills.css" />
+    <link rel="stylesheet" href="./styles/paused.css" />
+    <link rel="stylesheet" href="./styles/party_window.css" />
+    <link rel="stylesheet" href="./styles/room_view.css" />
+    <link rel="stylesheet" href="./styles/party_bars.css" />
     <link rel="modulepreload" href="./dist/host.js" />
     <link rel="preload" href="./surface.wasm" as="fetch" crossorigin />
     <style>
-      /* sync choice dialog: kept here because style.css is owned by another task */
+      /* sync choice dialog: only this page needs it */
       .sync_dialog {
         width: min(100% - 32px, 460px);
         padding: 24px;
@@ -183,7 +193,7 @@
       const error_el = document.getElementById('error')
       const sync_el = document.getElementById('sync_dialog')
 
-      // keep map.ts capture keys from eating Tab, Space or Enter while choosing a hero
+      // keep map/keys.ts from eating Tab, Space or Enter while choosing a hero
       addEventListener('keydown', e => {
         if (sync_el?.open) e.stopImmediatePropagation()
       }, { capture: true })
