@@ -137,6 +137,13 @@ special items, X and C keys).
   - Update: Built, checked and merged 2026-12-31. Waits for the user's test with two browsers
   - Validation: 185 Blood tests, 75 server tests, 4 web tests, playing alone equal in 800,000 steps. Bots: 2 heroes and a helper beat both bosses at the same level as 3 heroes, standing heroes never win
 
+- [~] `024-titles-and-records` - Titles for special deeds, best time for each floor
+  - Task file: `tasks/024-titles-and-records.md`
+  - Depends on: `013`, `015`
+  - Update: Built, checked and merged 2026-12-31. Waits for the user's test
+  - Validation: 191 Blood tests, 80 server tests, 4 web tests, playing alone equal in 800,000 steps. Chrome with and without the new columns
+  - Blocker: for titles and times on the board the owner adds two columns by hand (`docs/online.md`). Without them the game still runs
+
 - [x] `009-go-online` - The game has a real address, on Vercel, for one player
   - Owner: `parent`
   - Depends on: `007`, `008`
