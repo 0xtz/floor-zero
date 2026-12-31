@@ -104,7 +104,7 @@ export const HERO_SHEET: SpriteSheetMeta = {
   feet_ratio: 58 / 64,
 }
 
-// numbers the page prints. each key is a constant of the same name in the Blood code (or site/src/rooms), web/src/account.test.ts checks every one
+// numbers the page prints. each key is a constant of the same name in the Blood code (or site/src/rooms), web/src/same_numbers.test.ts checks every one
 export const RULES = {
   // game/content
   MOST_HELPERS: 2,
@@ -243,7 +243,7 @@ function gear(place: number, name: string, price: number, amount: number, most: 
 // a Purple Crystal found in the caves sells for this, its amount in SHOP
 export const CRYSTAL_GOLD = 25
 
-// sold things only, same numbers as SHOP in /game/content/items.blood (web/src/account.test.ts checks them)
+// sold things only, same numbers as SHOP in /game/content/items.blood (web/src/same_numbers.test.ts checks them)
 export const GEAR_ITEMS: readonly GearItem[] = [
   gear(0, 'Potion', 5, 50, 5, 'H: heals 50% of max HP.'),
   gear(4, 'Big Potion', 15, 100, 3, 'G: heals all HP.'),
@@ -342,7 +342,7 @@ function monster(name: string, hp: number, attack: number, speed: number, xp: nu
   }
 }
 
-// numbers from content/monsters.blood (web/src/account.test.ts checks them), sheet cell and feet from /game/web/art/catalog.js
+// numbers from content/monsters.blood (web/src/same_numbers.test.ts checks them), sheet cell and feet from /game/web/art/catalog.js
 export const MONSTERS: Readonly<Record<MonsterArtName, MonsterEntry>> = {
   cave_slime: monster('Cave Slime', 13, 5, 3, 5, 1, 50, 44, 'cave_slime'),
   bone_rat: monster('Bone Rat', 20, 8, 5, 8, 2, 50, 44, 'bone_rat'),

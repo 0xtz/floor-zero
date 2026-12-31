@@ -1,5 +1,5 @@
 // draws the players who walk together on floor 6, from the numbers of site/src/rooms/room.ts.
-// used by party.ts and room_test.ts, the styles are in party.css
+// used by room_test.ts, the styles are in styles/room_view.css
 import catalog from '../art/catalog.js'
 import { get_zoom } from './zoom.ts'
 
@@ -21,14 +21,14 @@ export const KEY_BITS: Record<string, number | undefined> = {
 const INTERP_DELAY_MS = 100
 const SNAP_DISTANCE_PX = 300
 const HISTORY_LIMIT = 40
-// floor 6: 42 x 28 tiles of 48 px, see .room_world in party.css
+// floor 6: 42 x 28 tiles of 48 px, see .room_world there
 const WORLD_WIDTH = 2016
 const WORLD_HEIGHT = 1344
 const WALK_POSE_PX = 15
 const ROW = [0, 1, 2, 2] // down, up, right, left (right, flipped)
 const FACE_LEFT = 3
 const HERO_PX = 64
-// same as in map.ts. 020 draws the party there, then this goes away
+// same as in map/people.ts. 020 draws the party there, then this goes away
 const HERO_TALL: Record<string, number> = { explorer: 47, moss_scout: 47, iron_delver: 50, ember_blade: 53, lantern_sage: 56, rose_blade: 50, dawn_patron: 44, pack_scout: 55, spark_runner: 46, forge_smith: 47, dusk_blade: 46, gold_fox: 45, wind_rapier: 45, gold_captain: 50, green_archmage: 43, axe_bulwark: 53, twin_blades: 43, giant_sword: 44 }
 
 interface Place { x: number; y: number; facing: number }

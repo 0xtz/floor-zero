@@ -3,15 +3,17 @@ import {
   FLAG_RING, FLAG_QUIT, FLAG_HAS_FOCUS_VALUE, FLAG_MODAL, SURFACE_VISIBLE, SURFACE_OVERLAY, CTRL_OVERLAY,
   HEADER, STRIDE, A11Y, SURFACE, decodeWakeup,
 } from './abi.ts'
-import { readRuns } from './render.ts'
+import { readRuns } from './render/text.ts'
 import { formatTrap } from './trap.ts'
-// before map.ts: the party window must get the keys first
-import { create_party } from './party.ts'
+// before map/keys.ts: the party window must get the keys first
+import { create_party } from './party/create_party.ts'
 import { update_stage } from './stage.ts'
-import { update_map, type MapGame } from './map.ts'
+import { update_map } from './map/update_map.ts'
+import type { MapGame } from './map/types.ts'
 import { update_icons } from './icons.ts'
 import { AVATARS, createCloudSync, toggle_fullscreen, type CloudSync } from './account.ts'
-import { open_save_slot, type Words } from './sync_choice.ts'
+import { open_save_slot } from './save/save_slot.ts'
+import type { Words } from './save/types.ts'
 import { change_settings, get_settings, play, watch_settings } from './audio.ts'
 import { get_zoom, set_zoom } from './zoom.ts'
 import type { Control, Frame, GameExports, SurfaceSlot } from './types.ts'
@@ -228,7 +230,7 @@ export async function openWindow(source: Response | BufferSource, width: number,
   let accountStatus = ''
   // what the settings window can ask for, by its ASK_ number
   const ASKS: ((() => unknown) | null)[] = [null, () => cloudSync.signOut(), () => location.assign('/login'), toggle_fullscreen, () => location.assign('/'), () => location.assign('/settings')]
-  // host.ts cannot draw again before its first step
+  // host/start.ts cannot draw again before its first step
   let hasStepped = false
   const percent = (volume: number) => Math.round(volume * 100)
   // same order as read_settings in hero/settings.blood
@@ -331,11 +333,11 @@ export async function openWindow(source: Response | BufferSource, width: number,
     const n = e.read_surface_art(handle, savePtr, SAVE_CAP * 4) >>> 0
     return decoder.decode(new Uint8Array(e.memory.buffer, savePtr, n)).split(' ')
   }
-  // dungeon calls, see map.ts
+  // dungeon calls, see map/types.ts
   // 25 + 8 monsters * 7 + 60 stones * 3 + 4 fighters * 13 props * 5 + 3 helpers * 8 = 545
   const TICK_CAP = 1024
   let tickPtr = 0
-  // same bit as in map.ts
+  // same bit as in map/rules.ts
   const IS_TOUCH = 32
   const map_game: MapGame = {
     room() {

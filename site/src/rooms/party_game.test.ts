@@ -2,22 +2,10 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, test } from 'node:test'
-import { is_in_party, is_older_than_party, mark_in_party, unmark_in_party } from '../lib/save-hero'
+import { is_in_party, is_older_than_party, mark_in_party, unmark_in_party } from '../lib/party-lock'
 import { STEP_MS, compile_surface_wasm, type RoomSocket } from './room'
-import {
-  CLOSE_LOST_TIMEOUT,
-  LOST_AFTER_MS,
-  LOST_HOME_MS,
-  MSG_PARTY_STATE,
-  PARTY_HEADER,
-  PARTY_LOST_AT,
-  PARTY_PLACES_AT,
-  PARTY_SAVE_WORDS,
-  PARTY_STATE_HEADER_BYTES,
-  PartyGame,
-  decode_party_keys,
-  encode_party_keys,
-} from './party_game'
+import { CLOSE_LOST_TIMEOUT, LOST_AFTER_MS, LOST_HOME_MS, PartyGame } from './party_game'
+import { MSG_PARTY_STATE, PARTY_HEADER, PARTY_LOST_AT, PARTY_PLACES_AT, PARTY_SAVE_WORDS, PARTY_STATE_HEADER_BYTES, decode_party_keys, encode_party_keys } from './party_wire'
 
 const SITE_DIR = path.resolve(import.meta.dirname, '..', '..')
 const wasm_module = compile_surface_wasm(

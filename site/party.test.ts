@@ -4,8 +4,8 @@ import { spawn } from 'node:child_process'
 import net from 'node:net'
 import { after, before, describe, test } from 'node:test'
 import { start_server } from './server'
-import { CLOSE_BAD_MESSAGE, CLOSE_STOPPING } from './src/rooms/lobby'
-import { MSG_PARTY_STATE } from './src/rooms/party_game'
+import { CLOSE_BAD_MESSAGE, CLOSE_STOPPING } from './src/rooms/lobby_messages'
+import { MSG_PARTY_STATE } from './src/rooms/party_wire'
 import { make_ticket } from './src/rooms/ticket'
 
 // who comes is in the ticket. the site itself has nothing to say here

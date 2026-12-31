@@ -18,4 +18,4 @@ site/.vite
 game/blood-tmp
 game/**/*.blood
 game/web/dist
-game/web/src/*.test.ts
+game/web/src/**/*.test.ts

@@ -21,7 +21,7 @@ const FLOORS = [1, 5, 9, 10]
 // drawing the HUD is slow, and its texts only change now and then
 const DRAW_EVERY = 100
 
-// same numbers as in map.ts and hero/tick.blood
+// same numbers as in map/rules.ts and hero/tick.blood
 const KEY: Record<string, number> = { swing: 1, power: 2, jump: 4, potion: 8, big_potion: 16, bomb: 64, bolt: 128, blue_potion: 256, scroll: 512, use: 2048, escape: 4096, v: 32768, z: 65536 }
 const HEADER = 25
 const REDRAWS = 16

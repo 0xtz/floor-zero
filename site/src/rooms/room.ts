@@ -2,7 +2,7 @@
 // One compiled surface.wasm module is shared; each player owns one instance.
 
 // Indexes into the f32 array written by `read_surface_tick`
-// (see `read_surface_tick` in game/exports/hero.blood and `draw` in game/web/src/map.ts).
+// (see `read_surface_tick` in game/exports/hero.blood and `draw` in game/web/src/map/draw.ts).
 export const TICK_INDEX = {
   X: 0,
   Y: 1,
@@ -11,7 +11,7 @@ export const TICK_INDEX = {
 } as const
 
 export const SAFE_FLOOR = 6
-// for now. a dungeon in Blood has room for 4. PLACES in game/web/src/party.ts is the same number
+// for now. a dungeon in Blood has room for 4. PLACES in game/web/src/party/room.ts is the same number
 export const MAX_PLAYERS = 3
 export const STEP_MS = 50
 export const MAX_CATCHUP_STEPS = 5

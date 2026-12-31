@@ -1,0 +1,168 @@
+// the room: who is here, which hero I take, and hiring a helper
+import { party_toast, playing_bar, stop_reconnect, update_playing_bar } from './banners.ts'
+import type { RoomHelper, RoomMessage, Seat } from './messages.ts'
+import { save_rejoin_code } from './rejoin_code.ts'
+import { net, party } from './state.ts'
+import {
+  dialog, find, heroes_el, offer_list_el, offers_el, offers_gold_el, ready_button,
+  set_room_in_address, show_picture, show_view, status_el,
+} from './window.ts'
+
+export const PLACES = 3
+
+export function show_room(next: RoomMessage) {
+  if (!party.room) {
+    net.attempt++
+    set_room_in_address(next.code)
+    build_heroes()
+  }
+  party.room = next
+  for (const el of dialog.querySelectorAll('.party_code')) el.textContent = party.room.code
+  update_playing_bar()
+  if (party.room.is_playing) return start_playing()
+
+  const me = party.room.seats.find(({ seat }) => seat === party.room!.me)!
+  const room_helpers = party.room.helpers ?? []
+  const filled = party.room.seats.length + room_helpers.length
+  const has_empty = filled < PLACES
+  if (!has_empty) party.is_picking_helper = false
+  let helper_cursor = 0
+  find('.party_places').replaceChildren(...Array.from({ length: PLACES }, (_, i) => {
+    const player = party.room!.seats.find(({ seat }) => seat === i + 1)
+    if (player) return build_place(player, null, false)
+    const helper = room_helpers[helper_cursor++] ?? null
+    return build_place(null, helper, has_empty)
+  }))
+  render_offers(has_empty)
+  heroes_el.querySelector<HTMLInputElement>(`[value="${me.hero}"]`)!.checked = true
+  ready_button.textContent = me.is_ready ? 'Not ready' : 'Ready'
+  ready_button.classList.toggle('is_primary', !me.is_ready)
+  const status = party.room.count > 0 ? `Going in: ${party.room.count}`
+    : party.room.seats.length < 2 ? 'Send the link or the code to a friend.'
+    : me.is_ready ? 'Waiting until all are ready.'
+    : 'Press Ready when you are done.'
+  status_el.classList.toggle('is_counting', party.room.count > 0)
+  if (status_el.textContent !== status) status_el.textContent = status
+  show_view('room')
+}
+
+function build_place(player: Seat | null, helper: RoomHelper | null, can_add_helper: boolean) {
+  const make = <K extends keyof HTMLElementTagNameMap>(tag: K, name: string, text: string) => Object.assign(document.createElement(tag), { className: name, textContent: text })
+  const li = make('li', 'party_place', '')
+  if (helper) {
+    const is_mine = helper.owner_seat === party.room!.me
+    li.classList.add('is_helper')
+    if (is_mine) li.classList.add('is_me')
+    const picture = make('span', 'party_picture', '')
+    picture.setAttribute('aria-hidden', 'true')
+    show_picture(picture, helper.hero)
+    li.append(
+      picture,
+      make('bdi', 'party_name', helper.name),
+      make('span', 'party_label', `${helper.role} · Rank ${helper.rank} · Lv ${helper.level}`),
+      make('span', 'party_numbers', `${helper.price} gold`),
+      make('span', 'party_payer', is_mine ? 'Paid by you' : `Paid by ${helper.owner_name}`),
+    )
+    if (is_mine) {
+      const btn = make('button', 'party_button is_small is_quiet', 'Remove')
+      btn.type = 'button'
+      btn.dataset.removePlate = String(helper.plate)
+      li.append(btn)
+    }
+    return li
+  }
+  if (!player) {
+    li.classList.add('is_empty')
+    li.append(make('span', '', 'Free'))
+    if (can_add_helper && party.room?.my_offers?.offers?.length) {
+      const btn = make('button', 'party_button is_small', 'Hire a helper')
+      btn.type = 'button'
+      btn.dataset.do = 'open_hire'
+      li.append(btn)
+    }
+    return li
+  }
+  li.classList.toggle('is_ready', player.is_ready)
+  li.classList.toggle('is_me', player.seat === party.room!.me)
+  const picture = make('span', 'party_picture', '')
+  picture.setAttribute('aria-hidden', 'true')
+  show_picture(picture, player.hero)
+  const label = party.heroes.find(({ id }) => id === player.hero)?.label ?? ''
+  li.append(
+    picture,
+    make('bdi', 'party_name', player.name),
+    make('span', 'party_label', player.seat === party.room!.me ? `${label} (you)` : label),
+    make('span', 'party_numbers', `Level ${player.level} · ${player.floor > 0 ? `Floor ${player.floor}` : 'No floor yet'}`),
+    make('span', 'party_ready', player.is_ready ? 'Ready' : 'Not ready'),
+  )
+  return li
+}
+
+export function render_offers(has_empty: boolean) {
+  const mine = party.room?.my_offers
+  offers_el.hidden = !party.is_picking_helper || !mine || !has_empty
+  if (offers_el.hidden) return
+  const make = <K extends keyof HTMLElementTagNameMap>(tag: K, name: string, text: string) => Object.assign(document.createElement(tag), { className: name, textContent: text })
+  offers_gold_el.textContent = `Gold: ${mine!.gold}`
+  offer_list_el.replaceChildren(...mine!.offers.map((offer) => {
+    const li = make('li', 'party_offer', '')
+    const picture = make('span', 'party_picture', '')
+    picture.setAttribute('aria-hidden', 'true')
+    show_picture(picture, offer.hero)
+    const can_afford = mine!.gold >= offer.price
+    const btn = make('button', 'party_button is_small', offer.taken ? 'In room' : !can_afford ? 'Not enough gold' : 'Hire')
+    btn.type = 'button'
+    btn.disabled = offer.taken || !can_afford
+    btn.dataset.hirePlate = String(offer.plate)
+    li.append(
+      picture,
+      make('span', 'party_name', offer.name),
+      make('span', 'party_label', `${offer.role} · Rank ${offer.rank}`),
+      make('span', 'party_numbers', `Works at level ${offer.level} · ${offer.price} gold`),
+      btn,
+    )
+    return li
+  }))
+}
+
+function build_heroes() {
+  heroes_el.replaceChildren(...party.heroes.map(({ id, label }) => {
+    const el = document.createElement('label')
+    el.className = 'party_hero'
+    el.title = label
+    const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'party_hero', value: id })
+    input.setAttribute('aria-label', label)
+    const picture = document.createElement('span')
+    picture.className = 'party_picture'
+    show_picture(picture, id)
+    el.append(input, picture)
+    return el
+  }))
+}
+
+// ---- fighting together in the real dungeon
+
+function start_playing() {
+  stop_reconnect()
+  net.heard_ms = performance.now()
+  // who stayed behind is told while the room closes
+  document.body.append(party_toast)
+  if (party.is_playing) {
+    save_rejoin_code(party.room!.code)
+    set_room_in_address(party.room!.code)
+    update_playing_bar()
+    playing_bar.hidden = false
+    if (dialog.open) dialog.close()
+    return
+  }
+  party.is_playing = true
+  party.is_watching = false
+  save_rejoin_code(party.room!.code)
+  const sorted = [...party.room!.seats].sort((a, b) => a.seat - b.seat)
+  party.names = sorted.map(({ name }) => name)
+  party.seat_heroes = sorted.map(({ hero }) => hero)
+  update_playing_bar()
+  playing_bar.hidden = false
+  if (dialog.open) dialog.close()
+  party.on_party_start()
+}
