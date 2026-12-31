@@ -22,7 +22,7 @@ test "every floor is a closed rectangle of its own, and all of it can be reached
         for picture in 0u64..across * down {
             let corner = Walker { x: (picture % across).to_f32() * PICTURE_WIDTH, y: (picture / across).to_f32() * PICTURE_HEIGHT }
             for i in 0u64..8u64 { spots.push(in_picture(corner, CHEST_SPOTS[i])) }
-            if !is_boss_floor(floor) { for i in 0u64..CAVE_SPAWN_COUNT { spots.push(in_picture(corner, CAVE_SPAWNS[i])) } }
+            if across * down == 1u64 && !is_boss_floor(floor) { for i in 0u64..CAVE_SPAWN_COUNT { spots.push(in_picture(corner, CAVE_SPAWNS[i])) } }
         }
         for p in spots { assert feet_fit(room, p.x, p.y) }
         // from tile to tile, starting at the hero

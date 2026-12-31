@@ -45,15 +45,17 @@ fn deep_caves_other(floor: u32) -> Monster {
     }
 }
 
-// the painting of each floor: assets/maps/NAME.jpg. its walls are in map/deep_caves.blood
+// the painting of each floor: assets/maps/NAME.jpg. its walls are in map/deep_caves.blood.
+// a big floor has several, NAME_0 and on, made with its walls by assets/build_floors.py
 fn deep_caves_map(floor: u32) -> str {
+    if deep_caves_size(floor) != (1u64, 1u64) { return "deep_caves_floor_${floor}" }
     if is_boss_floor(floor) { "deep_caves_boss" } else { "deep_caves" }
 }
 
 // how many pictures a floor has: across, down
 fn deep_caves_size(floor: u32) -> (u64, u64) {
     match floor {
-        2u32 => (2u64, 2u64)
+        2u32 | 3u32 => (2u64, 2u64)
         _ => (1u64, 1u64)
     }
 }

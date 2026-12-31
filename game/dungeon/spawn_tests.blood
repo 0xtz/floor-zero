@@ -230,19 +230,20 @@ test "who arrives has a quiet moment, and nothing comes out close to him" {
     }
 }
 
-test "on a big floor monsters come in the picture he is in, out of real walls, and those far behind him make room" {
-    let floor = 2u32
-    let room = dungeon_room(floor)
-    let d = Dungeon { luck: 7u64 }
-    enter_floor(mut d, floor)
-    for picture in 0u64..4u64 {
-        let corner = Walker { x: (picture % 2u64).to_f32() * PICTURE_WIDTH, y: (picture / 2u64).to_f32() * PICTURE_HEIGHT }
-        d.fighters[0].hero = in_picture(corner, Walker { x: 1008.0, y: 560.0 })
-        for _ in 0u32..400u32 { spawn_some(mut d, floor, 50u32) }
-        assert alive_foes(d) == pace_of(floor).most
-        for f in d.foes {
-            assert feet_fit(room, f.at.x, f.at.y) && distance(f.at, d.fighters[0].hero) <= FOE_LEFT_BEHIND
-            assert f.at.facing == FACE_UP || has_wall_behind(room, f.at)
+test "on a big floor monsters come where he is, out of real walls, and those far behind him make room" {
+    for floor in 2u32..=3u32 {
+        let room = dungeon_room(floor)
+        let d = Dungeon { luck: 7u64 }
+        enter_floor(mut d, floor)
+        for picture in 0u64..4u64 {
+            let corner = Walker { x: (picture % 2u64).to_f32() * PICTURE_WIDTH, y: (picture / 2u64).to_f32() * PICTURE_HEIGHT }
+            d.fighters[0].hero = in_picture(corner, Walker { x: 1008.0, y: 560.0 })
+            for _ in 0u32..400u32 { spawn_some(mut d, floor, 50u32) }
+            assert alive_foes(d) == pace_of(floor).most
+            for f in d.foes {
+                assert feet_fit(room, f.at.x, f.at.y) && distance(f.at, d.fighters[0].hero) <= FOE_LEFT_BEHIND
+                assert f.at.facing == FACE_UP || has_wall_behind(room, f.at)
+            }
         }
     }
 }

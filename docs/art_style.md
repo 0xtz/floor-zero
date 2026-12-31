@@ -121,8 +121,8 @@ about a quarter of the way in from the sides. One square block of rock in the ce
 
 ## Prompt: more pictures of the Deep Caves (big floors)
 A big floor is several pictures joined to one map, see tasks/037. The user wants one theme: the same floor and walls
-everywhere, only other stones. They have no doors: the game cuts the ways between them into the middle of the walls itself,
-so any picture fits beside any other. The first picture and the one with the stairs stay `deep_caves`.
+everywhere, only other stones. `assets/build_floors.py` takes the walls away where two pictures meet, so a floor is one open
+cave and any picture fits beside any other. The slabs must stay 56 px of 2016. The first picture and the one with the stairs stay `deep_caves`.
 Attach `assets/maps/deep_caves.jpg`. Save as `assets/maps/deep_caves_1.jpg` to `deep_caves_6.jpg`.
 ```text
 Make 6 separate images, one after another, never a collage. Each one is the attached cave room again, with the stones in other places. Same place, same theme, same art: someone walking from one room to the next must feel he is still in the same cave.

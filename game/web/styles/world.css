@@ -46,7 +46,7 @@
 .map_block,
 .map_fire,
 .map_fire_glow,
-.map_passage,
+.map_picture,
 .map_shadow,
 .map_stairs,
 .map_heal,
@@ -88,48 +88,17 @@
 
 .map_world,
 .map_front,
-.map_passage,
+.map_picture,
 .map_block {
   background-blend-mode: color, normal;
 }
 
-/* the way from one painting to the next, see map/room.ts. rock shadow on the sides where the wall ends */
-.map_passage {
-  background-size: 100% 100%, 2016px 1344px;
+/* one painting of a big floor, see map/room.ts */
+.map_picture {
+  width: 2016px;
+  height: 1344px;
+  background-size: 100% 100%;
   image-rendering: pixelated;
-}
-
-.map_passage::before,
-.map_passage::after {
-  content: '';
-  position: absolute;
-}
-
-.map_passage.is_side::before,
-.map_passage.is_side::after {
-  left: 44px;
-  right: 44px;
-  height: 26px;
-  background: linear-gradient(rgb(6 14 16 / 0.85), transparent);
-}
-
-.map_passage.is_side::after {
-  bottom: 0;
-  height: 14px;
-  rotate: 180deg;
-}
-
-.map_passage.is_below::before,
-.map_passage.is_below::after {
-  top: 172px;
-  height: 232px;
-  width: 26px;
-  background: linear-gradient(to right, rgb(6 14 16 / 0.85), transparent);
-}
-
-.map_passage.is_below::after {
-  right: 0;
-  rotate: 180deg;
 }
 
 /* a stone that stands in the way: the rock in the middle of the painting, half as big. map/room.ts sets the painting */

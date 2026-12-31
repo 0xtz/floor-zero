@@ -34,7 +34,7 @@ One package, one `namespace preview`: a folder only says where to look. Each fil
 
 ### game/map/
 - [deep_caves](../game/map/deep_caves.blood) — The walls of every floor of the Deep Caves, traced over its painting.
-- [deep_caves_2](../game/map/deep_caves_2.blood) — The walls of floor 2 of the Deep Caves: four pictures, joined to one room.
+- [deep_caves_2](../game/map/deep_caves_2.blood), [deep_caves_3](../game/map/deep_caves_3.blood) — The walls of floors 2 and 3: four pictures, joined to one open room. Made by `assets/build_floors.py`.
 - [pictures](../game/map/pictures.blood) — How the pictures of a big floor lie beside each other, and where its doors are.
 - [first_town](../game/map/first_town.blood) — The first town: its walls, its spots and its picture.
 - [guild](../game/map/guild.blood) — The walls of the Guild, and the places in it he can use.
@@ -111,6 +111,7 @@ One package, one `namespace preview`: a folder only says where to look. Each fil
 
 ## Other key files
 - [assets/build_art.py](../assets/build_art.py) — turns `assets/heroes` and `assets/monsters` sheets into `game/web/art/`
+- [assets/build_floors.py](../assets/build_floors.py) — joins several room pictures to one big floor without inner walls, and writes its walls for Blood
 - [game/web/src/account.ts](../game/web/src/account.ts) — profile menu and cloud save; the rules of saving are in `save/`
 - [game/web/src/icons.ts](../game/web/src/icons.ts) — draws the item pictures in the shop
 - [game/web/src/stage.ts](../game/web/src/stage.ts) — plays the hero in town

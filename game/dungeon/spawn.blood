@@ -59,8 +59,9 @@ fn is_clear_of_entrance(floor: u32, at: Walker) -> bool {
     at.y <= exit.y - EXIT_SPAWN_NORTH && distance(at, exit) >= EXIT_SPAWN_CLEAR
 }
 
-// a wall to come out of: where two pictures are joined there is none
+// a wall to come out of, and floor to land on: a big floor has no walls inside, and other stones
 fn has_wall_behind(room: str, at: Walker) -> bool {
+    if !feet_fit(room, at.x, at.y) { return false }
     let side = if at.facing == FACE_RIGHT { -CRACK_AWAY } else if at.facing == FACE_LEFT { CRACK_AWAY } else { 0.0 }
     is_wall(room, at.x + side, if side == 0.0 { at.y - CRACK_AWAY } else { at.y })
 }
