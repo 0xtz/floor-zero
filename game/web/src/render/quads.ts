@@ -1,10 +1,9 @@
 // draws boxes on a 2d canvas
-import { QUAD, QUAD_CLIP_INDEX, QUAD_KIND, QUAD_OVERLAY, STRIDE } from '../abi.ts'
+import { QUAD, QUAD_CLIP_INDEX, QUAD_KIND } from '../abi.ts'
 import type { Frame } from '../types.ts'
-import { buildQuadBuckets, flagBand, parseBandFilter, scanQuads, validCount } from './bands.ts'
-import { clip, finiteNonNeg, instClipOk, isSuppressedQuad, readClipSlot, reset2dPaintState, suppressionTargets } from './clip.ts'
+import { clip, finiteNonNeg, isSuppressedQuad, readClipSlot, reset2dPaintState } from './clip.ts'
 import { decodeGradientStops, decodeHalf, decodePremulColor } from './colors.ts'
-import type { Ctx, FocusTarget, Layer } from './types.ts'
+import type { Ctx, FocusTarget } from './types.ts'
 
 // Rounded rectangles, rounded clips, and linear gradients for browsers without WebGPU, sharing
 // the quad-rendering body with the pre-bucketed interleaved Canvas 2D pass.
@@ -102,59 +101,6 @@ export function createQuadPainter(ctx: Ctx, frame: Frame, data: DataView, fbClip
       }
     } finally {
       ctx.restore()
-    }
-  }
-}
-
-// Rounded rectangles, rounded clips, and linear gradients for browsers without WebGPU.
-// `layer` selects `'all'` (base then overlay), `'base'`, or `'overlay'`. `band` defaults to `-1`:
-// `null`/`undefined` or any finite negative integer draws all bands in stable ascending 8-bit band
-// order per layer pass; integer `0..255` filters to that exact band; all other values (including
-// `NaN`, `±Infinity`, non-integers, and values `> 255`) match none (still honoring `clear`).
-export function drawQuads2d(ctx: Ctx, frame: Frame, width: number, height: number, scale: number, layer: Layer = 'all', clear = true, band = -1) {
-  ctx.setTransform(scale, 0, 0, scale, 0, 0)
-  if (clear) ctx.clearRect(0, 0, width, height)
-  const wantBand = parseBandFilter(band)
-  if (wantBand === -2) return
-  const count = validCount(frame.quads, frame.count, STRIDE.quad)
-  if (!count) return
-  const fbClipCount = validCount(frame.clips, frame.clipCount, STRIDE.clip)
-  const data = new DataView(frame.quads.buffer, frame.quads.byteOffset, count * STRIDE.quad)
-  const [field, pointerFocus] = suppressionTargets(frame)
-  const drawOne = createQuadPainter(ctx, frame, data, fbClipCount, field, pointerFocus, scale)
-  const passes = layer === 'base' ? [false] : layer === 'overlay' ? [true] : [false, true]
-  if (wantBand >= 0) {
-    for (const wantOverlay of passes) {
-      for (let i = 0; i < count; i++) {
-        const p = STRIDE.quad * i
-        const flags = data.getUint32(p + QUAD.flags, true)
-        if (((flags & QUAD_OVERLAY) !== 0) !== wantOverlay) continue
-        if (flagBand(flags) !== wantBand || !instClipOk(flags, fbClipCount)) continue
-        drawOne(p, flags)
-      }
-    }
-    return
-  }
-  const part = scanQuads(frame.quads, count, fbClipCount, field, pointerFocus)
-  if (!part.baseCount && !part.overlayCount) return
-  const order = part.direct ? null : buildQuadBuckets(data, count, fbClipCount, field, pointerFocus, part).order
-  for (const wantOverlay of passes) {
-    const layerCount = wantOverlay ? part.overlayCount : part.baseCount
-    if (!layerCount) continue
-    if (order) {
-      const start = wantOverlay ? part.baseCount : 0
-      for (let i = 0; i < layerCount; i++) {
-        const p = order[start + i]
-        drawOne(p, data.getUint32(p + QUAD.flags, true))
-      }
-    } else {
-      for (let i = 0; i < count; i++) {
-        const p = STRIDE.quad * i
-        const flags = data.getUint32(p + QUAD.flags, true)
-        if (((flags & QUAD_OVERLAY) !== 0) !== wantOverlay) continue
-        if (!instClipOk(flags, fbClipCount) || ((field || pointerFocus) && isSuppressedQuad(data, p, field, pointerFocus))) continue
-        drawOne(p, flags)
-      }
     }
   }
 }

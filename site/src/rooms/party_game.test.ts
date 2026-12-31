@@ -1,31 +1,11 @@
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import path from 'node:path'
 import { describe, test } from 'node:test'
 import { is_in_party, is_older_than_party, mark_in_party, unmark_in_party } from '../lib/party-lock'
-import { STEP_MS, compile_surface_wasm, type RoomSocket } from './room'
-import { CLOSE_LOST_TIMEOUT, LOST_AFTER_MS, LOST_HOME_MS, PartyGame } from './party_game'
-import { MSG_PARTY_STATE, PARTY_HEADER, PARTY_LOST_AT, PARTY_PLACES_AT, PARTY_SAVE_WORDS, PARTY_STATE_HEADER_BYTES, decode_party_keys, encode_party_keys } from './party_wire'
-
-const SITE_DIR = path.resolve(import.meta.dirname, '..', '..')
-const wasm_module = compile_surface_wasm(
-  new Uint8Array(fs.readFileSync(path.resolve(SITE_DIR, '..', 'game', 'web', 'surface.wasm'))),
-)
-
-class FakeSocket implements RoomSocket {
-  bytes: Uint8Array[] = []
-  json: any[] = []
-  close_code: number | null = null
-
-  send(data: Uint8Array | string): void {
-    if (typeof data === 'string') this.json.push(JSON.parse(data))
-    else this.bytes.push(new Uint8Array(data))
-  }
-
-  close(code?: number): void {
-    this.close_code ??= code ?? 1000
-  }
-}
+import { IS_TOUCH, PARTY_HEADER, PARTY_LOST_AT, PARTY_PLACES_AT } from '../shared/blood_numbers'
+import { CLOSE_LOST, LOST_AFTER_MS, LOST_HOME_MS, MSG_PARTY_STATE, PARTY_STATE_HEADER_BYTES, STEP_MS, encode_party_keys } from '../shared/party_protocol'
+import { PartyGame } from './party_game'
+import { PARTY_SAVE_WORDS, decode_party_keys } from './party_wire'
+import { FakeSocket, wasm_module } from './test_help'
 
 function make_save(level = 0, potions = 0): number[] {
   const words = new Array<number>(PARTY_SAVE_WORDS).fill(0)
@@ -70,8 +50,8 @@ describe('party_game', () => {
     const bad_dx = encode_party_keys(1, 0, 0, 1)
     bad_dx[1] = 3
     assert.equal(decode_party_keys(bad_dx), null)
-    // disallowed key bit (IS_TOUCH = 32)
-    assert.equal(decode_party_keys(encode_party_keys(0, 0, 32, 1)), null)
+    // disallowed key bit
+    assert.equal(decode_party_keys(encode_party_keys(0, 0, IS_TOUCH, 1)), null)
 
     // send oversized message from s1
     assert.equal(game.handle_message(s1, new Uint8Array(17)), false)
@@ -234,7 +214,7 @@ describe('party_game', () => {
       const { game, sockets, pass } = open_two(undefined, [words, make_save(2)])
       game.handle_message(sockets[0]!, encode_party_keys(0, 0, 512, 1))
       pass(STEP_MS)
-      if (sockets[0]!.json.some(({ t }) => t === 'done')) word = i
+      if (sockets[0]!.messages.some(({ t }) => t === 'done')) word = i
     }
     assert.ok(word > 0, 'no scroll found')
     const with_scroll = () => { const words = make_save(2); words[word] = 1; return words }
@@ -296,7 +276,7 @@ describe('party_game', () => {
       game.handle_message(sockets[0]!, encode_party_keys(0, -1, 0, i + 1))
       game.handle_message(sockets[1]!, encode_party_keys(0, 1, 1, i + 1))
       pass(STEP_MS)
-      saw_watching = sockets[0]!.json.some((m) => m.t === 'done' && m.why === 'dead' && m.watching === true)
+      saw_watching = sockets[0]!.messages.some((m) => m.t === 'done' && m.why === 'dead' && m.watching === true)
     }
     assert.equal(saw_watching, true, 'player 0 should fall, time out, and watch')
     await new Promise((resolve) => setImmediate(resolve))
@@ -314,7 +294,7 @@ describe('party_game', () => {
     // when the last friend leaves, watcher gets final done and is not saved again
     game.leave_player(sockets[1]!)
     await new Promise((resolve) => setImmediate(resolve))
-    assert.equal(sockets[0]!.json.some((m) => m.t === 'done' && m.why === 'dead' && !m.watching), true)
+    assert.equal(sockets[0]!.messages.some((m) => m.t === 'done' && m.why === 'dead' && !m.watching), true)
     assert.equal(saves[0]!.length, saves_at_death)
   })
 
@@ -325,7 +305,7 @@ describe('party_game', () => {
       if (i % 40 === 0) game.heard(sockets[1]!)
       pass(STEP_MS)
     }
-    assert.equal(sockets[0]!.close_code, CLOSE_LOST_TIMEOUT)
+    assert.equal(sockets[0]!.close_code, CLOSE_LOST)
     assert.equal(sockets[1]!.close_code, null)
     assert.equal(Math.round(read_latest_floats(sockets[1]!)[PARTY_LOST_AT]!), 1)
     assert.equal(saves[0]!.length, 0)
@@ -438,8 +418,8 @@ describe('party_game', () => {
     assert.deepEqual([saves[0]!.length, saves[1]!.length, ...unlocked], [1, 1, 1, 1])
     assert.equal(saves[0]![0]!.is_final, true)
     assert.equal(saves[1]![0]!.is_final, true)
-    assert.equal(sockets[0]!.json.some((m) => m.t === 'done' && m.why === 'updated'), true)
-    assert.equal(sockets[1]!.json.some((m) => m.t === 'done' && m.why === 'updated'), true)
+    assert.equal(sockets[0]!.messages.some((m) => m.t === 'done' && m.why === 'updated'), true)
+    assert.equal(sockets[1]!.messages.some((m) => m.t === 'done' && m.why === 'updated'), true)
   })
 
   test('who was helped up and goes home later is home, not dead', async () => {
@@ -465,7 +445,7 @@ describe('party_game', () => {
     game.handle_message(sockets[0]!, encode_party_keys(0, 0, 512, 1))
     pass(STEP_MS)
     await new Promise((resolve) => setImmediate(resolve))
-    assert.deepEqual(sockets[0]!.json.filter(({ t }) => t === 'done'), [{ t: 'done', why: 'home' }])
+    assert.deepEqual(sockets[0]!.messages.filter(({ t }) => t === 'done'), [{ t: 'done', why: 'home' }])
     assert.equal(saves[0]!.length, 1)
   })
 

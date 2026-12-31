@@ -9,7 +9,6 @@ export const HEADER_WORDS = 32
 export const HEADER_BYTES = HEADER_WORDS * 4
 export const MAX_EDIT_BYTES = 1048576
 
-export const FLAG_BUSY = 1
 export const FLAG_RING = 2
 export const FLAG_ANIMATING = 4
 export const FLAG_HAS_DEADLINE = 8
@@ -38,7 +37,6 @@ export const STROKE_KIND = Object.freeze({
 })
 
 export const QUAD_OVERLAY = 4
-export const QUAD_FROST = 16
 export const QUAD_CLIP_INDEX = 32
 export const QUAD_FIELD_MARK = 64
 export const QUAD_OVERLAY_BAND_SHIFT = 8
@@ -49,7 +47,6 @@ export const RUN_BANDED = 8
 export const RUN_CLIP_INDEX = 64
 export const RUN_OVERLAY = 128
 export const NO_CLIP = 0xffffffff
-export const ICON_CLIP_INDEX = 64
 
 export const EDIT_OP = Object.freeze({
   select: 0,

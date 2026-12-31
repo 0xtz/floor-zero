@@ -1,7 +1,7 @@
 // the room: its picture, its light, and what hides who stands behind it
+import { TILE, TOWN_TILE } from '../../../../site/src/shared/blood_numbers.ts'
 import { map_url } from './art.ts'
 import { make, world } from './elements.ts'
-import { TILE, TOWN_TILE } from './rules.ts'
 import { last_drawn, screen } from './state.ts'
 import type { Room } from './types.ts'
 

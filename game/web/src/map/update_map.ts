@@ -1,12 +1,13 @@
 // runs the map: each frame it sends the held keys to Blood and draws the answer.
 // Blood decides everything (game/map, game/dungeon), this folder only shows it
+import { IS_TABBED, IS_TOUCH } from '../../../../site/src/shared/blood_numbers.ts'
 import type { SurfaceSlot } from '../types.ts'
 import { preload } from './art.ts'
 import { build, draw } from './draw.ts'
 import { box, me } from './elements.ts'
 import { ACTIONS, error_dialog, focused_button, is_menu_open } from './keys.ts'
 import { FRONTS } from './room.ts'
-import { IS_TABBED, IS_TOUCH, MOVES, SCENE_PAUSED, SCENE_SHOP } from './rules.ts'
+import { MOVES, SCENE_PAUSED, SCENE_SHOP } from './rules.ts'
 import { held, input, screen, tapped_moves } from './state.ts'
 import type { MapGame } from './types.ts'
 

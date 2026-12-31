@@ -12,6 +12,8 @@
 //   filter       for noise or tones: 'lp' (lowpass), 'bp' (bandpass), 'hp' (highpass)
 //   cutoff       fixed lowpass cutoff in Hz for warming square/saw/tri waves
 //   q            filter resonance (default 0.9)
+import { FOE_DYING, FOE_EMERGE, FOE_REST, FOE_WINDUP } from '../../../site/src/shared/blood_numbers.ts'
+
 export interface Layer {
   wave: 'square' | 'saw' | 'sine' | 'tri' | 'noise'
   from: number
@@ -367,10 +369,6 @@ export function make_music({ step_ms, chords, arp, bass, melody, drums }: Song, 
 // { floor, height, swing_ms, is_power, safe_ms, fall_ms, power_part, stones, explosions, bolts, glows, chests, foes: [{ state, state_ms, hp }] }
 // optional fields for distinct sounds: dash, stairs_state, heals, chills, shots, rings, is_guard, is_rage
 // the states of a foe are FOE_ in dungeon/types.blood
-const WINDUP = 2
-const REST = 3
-const DYING = 4
-const EMERGE = 5
 export interface Heard {
   floor: number
   height: number
@@ -427,15 +425,15 @@ export function find_sounds(old: Heard | null, now: Heard) {
   let i = 0
   for (const was of old.foes) {
     const foe = now.foes[i]
-    if (was.state === DYING && !(foe?.state === DYING && foe.state_ms >= was.state_ms)) continue
+    if (was.state === FOE_DYING && !(foe?.state === FOE_DYING && foe.state_ms >= was.state_ms)) continue
     i++
     if (!foe) break
     if (foe.hp < was.hp) names.add('hit')
     if (foe.state === was.state) continue
-    if (foe.state === WINDUP) names.add('monster_windup')
-    if (foe.state === REST) names.add('monster_attack')
-    if (foe.state === DYING) names.add('monster_fall')
+    if (foe.state === FOE_WINDUP) names.add('monster_windup')
+    if (foe.state === FOE_REST) names.add('monster_attack')
+    if (foe.state === FOE_DYING) names.add('monster_fall')
   }
-  if (now.foes.slice(i).some(foe => foe.state === EMERGE)) names.add('wall_crack')
+  if (now.foes.slice(i).some(foe => foe.state === FOE_EMERGE)) names.add('wall_crack')
   return names
 }

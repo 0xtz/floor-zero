@@ -1,13 +1,12 @@
 // checks a saved hero, reads his numbers, and writes him to the database
-import type { PartyHero } from '../rooms/lobby'
+import type { PartyHero } from '../rooms/party_room'
 import { get_db_pool } from './db'
 import {
   PARTY_COL_RETRY_MS, ensure_party_col, ensure_party_saved_col, global_for_party, has_database_url,
   is_older_than_party, is_undefined_column,
 } from './party-lock'
-import { MIN_RECORD_TENTHS, TITLE_NAMES, title_name_for } from './titles'
-
-export { MIN_RECORD_TENTHS, TITLE_NAMES, title_name_for }
+import { DEEP_CAVES_SAFE, MIN_RECORD_TENTHS } from '../shared/blood_numbers'
+import { TITLE_NAMES } from './titles'
 
 export interface HeroStatsRow {
   user_id: string
@@ -26,7 +25,6 @@ export interface HeroStatsRow {
 
 // 6 bits for the titles, 6 for which of them are new on this trip
 const ALL_TITLE_BITS = 4095
-const SAFE_FLOOR = 6
 
 const MAX_SAVE_WORD = 1_000_000
 const MAX_LEVEL = 1000
@@ -112,7 +110,7 @@ export function parse_save_words(value: unknown): number[] | null {
       const floor_num = i + 1
       const t = cleaned[55 + i]
       if (t === 0) continue
-      if (floor_num === SAFE_FLOOR || floor_num > best_floor || t < MIN_RECORD_TENTHS) {
+      if (floor_num === DEEP_CAVES_SAFE || floor_num > best_floor || t < MIN_RECORD_TENTHS) {
         return null
       }
     }

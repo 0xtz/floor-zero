@@ -1,4 +1,6 @@
 // draws one moment of the map from the numbers of Blood
+import { FIRST_PLATE, HELPER_SIZE, IS_GUILD_ROOM, OFFER_SIZE, PROP_CHILL, PROP_HEAL, PROP_OWNER_STEP, PROP_RING, PROP_SHOT, TICK_HEADER } from '../../../../site/src/shared/blood_numbers.ts'
+import { FOE_SIZE, PROP_SIZE, STONE_SIZE } from '../../../../site/src/shared/game_exports.ts'
 import catalog from '../../art/catalog.js'
 import { connect_mute_key, play, play_music } from '../audio.ts'
 import { find_sounds } from '../sound.ts'
@@ -13,10 +15,7 @@ import { MUMBLE, WAVE_MS, draw_mumble } from './mumble.ts'
 import { HERO_PX, draw_helper, draw_offer, draw_person, draw_skills, dress, move_person } from './people.ts'
 import { SWING_ANGLE, draw_prop } from './props.ts'
 import { build_room } from './room.ts'
-import {
-  FIRST_PLATE, GUILD_GROWTH, HEADER, HEAL, HELPER_SIZE, IN_GUILD, OFFER_SIZE, PLACES, PROP_OWNER_STEP,
-  PROP_SIZE, SCENE_AT_DOOR, SHOT,
-} from './rules.ts'
+import { GUILD_GROWTH, PLACES, SCENE_AT_DOOR } from './rules.ts'
 import { foes, last_drawn, props, reduced_motion, screen, stones, talk } from './state.ts'
 
 const STEP_PX = 60 // ground covered between two step sounds
@@ -53,7 +52,7 @@ export function draw(now: number, state: number[], wants_to_walk: boolean) {
   // in the dungeon out[18] (guild_y) carries rush_state: 0 none, 1 warning, 2 active
   const rush_state = next_floor > 0 ? Math.round(guild_y) : 0
   last_drawn.scene = next_scene
-  const is_guild = stairs_state === IN_GUILD
+  const is_guild = stairs_state === IS_GUILD_ROOM
   const is_new_room = next_floor !== last_drawn.floor || is_guild !== last_drawn.is_in_guild
   // before me.x changes: a dash begins there
   draw_skills(me, now, Math.round(exact_x), Math.round(exact_y), height, guard_ms, rage_ms, dash)
@@ -105,8 +104,8 @@ export function draw(now: number, state: number[], wants_to_walk: boolean) {
   heal_spot.style.transform = `translate(${heal_x}px, ${heal_y}px)`
   guild_spot.hidden = guild_x === 0 || last_drawn.is_in_guild || next_floor > 0
   if (last_drawn.floor === 0 && !last_drawn.is_in_guild && Math.hypot(x - guild_x + 102, y - guild_y) < GUILD_LOAD_PX) load_guild()
-  const offer_count = last_drawn.is_in_guild ? (state.length - HEADER) / OFFER_SIZE : 0
-  for (let i = 0; i < offer_count; i++) draw_offer(i, state.slice(HEADER + i * OFFER_SIZE, HEADER + (i + 1) * OFFER_SIZE))
+  const offer_count = last_drawn.is_in_guild ? (state.length - TICK_HEADER) / OFFER_SIZE : 0
+  for (let i = 0; i < offer_count; i++) draw_offer(i, state.slice(TICK_HEADER + i * OFFER_SIZE, TICK_HEADER + (i + 1) * OFFER_SIZE))
   for (const { root } of offers.splice(offer_count)) root.remove()
   guild_spot.style.transform = `translate(${guild_x}px, ${guild_y}px)`
   box.classList.toggle('is_rush_warn', rush_state === 1 && !reduced_motion.matches)
@@ -135,10 +134,10 @@ export function draw(now: number, state: number[], wants_to_walk: boolean) {
   slash.style.zIndex = String(Math.round(y) + 1)
   slash.style.transform = `translate(${x}px, ${y - 28 - height}px) rotate(${SWING_ANGLE[facing] + (swing_ms / SWING_SHOWN_MS - 0.5) * 80}deg)`
 
-  for (let i = 0; i < count; i++) draw_foe(i, now, state.slice(HEADER + i * 7, HEADER + 7 + i * 7))
+  for (let i = 0; i < count; i++) draw_foe(i, now, state.slice(TICK_HEADER + i * FOE_SIZE, TICK_HEADER + (i + 1) * FOE_SIZE))
   for (const { el, foe_shadow, bar, crack } of foes.splice(count)) { el.remove(); foe_shadow.remove(); bar.remove(); crack.remove() }
 
-  const stones_at = HEADER + count * 7
+  const stones_at = TICK_HEADER + count * FOE_SIZE
   for (let i = 0; i < stone_count; i++) {
     const [stone_x, stone_y, stone_kind] = state.slice(stones_at + i * 3)
     stones[i] ??= make(world, 'map_stone')
@@ -176,11 +175,11 @@ export function draw(now: number, state: number[], wants_to_walk: boolean) {
     floor: last_drawn.floor, height, swing_ms, is_power, safe_ms, fall_ms, power_part, stones: stone_count,
     dash, stairs_state, rush_state,
     explosions: count_props(1), bolts: count_props(2), chests: count_props(4),
-    shots: count_props(SHOT), rings: count_props(6),
-    chills: count_props(7), heals: count_props(HEAL),
+    shots: count_props(PROP_SHOT), rings: count_props(PROP_RING),
+    chills: count_props(PROP_CHILL), heals: count_props(PROP_HEAL),
     is_guard: guard_ms > 0, is_rage: rage_ms > 0,
     foes: Array.from({ length: count }, (_, i) => {
-      const at = HEADER + i * 7
+      const at = TICK_HEADER + i * FOE_SIZE
       return { state: state[at + 4] % 10, state_ms: state[at + 5], hp: state[at + 6] }
     }),
   }

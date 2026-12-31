@@ -1,84 +1,22 @@
 // the party rooms: 2 or 3 friends meet with a code, choose heroes, press Ready and walk together.
 // no server and no timers in here, so the tests run it with a fake clock. site/server.ts connects it
-import { AVATAR_OPTIONS, VALID_AVATAR_IDS } from '../lib/avatars'
+import { AVATAR_OPTIONS, VALID_AVATAR_IDS } from '../shared/avatars'
+import { MAX_PARTY_FIGHTERS } from '../shared/blood_numbers'
 import {
-  CLOSE_BAD_MESSAGE, CLOSE_BROKEN, CLOSE_IDLE, CLOSE_OTHER_TAB, CLOSE_STOPPING, COUNT_FROM,
-  EMPTY_ROOM_MS, IDLE_ROOM_MS, MAX_NAME_SIGNS, MAX_ROOMS, MAX_SOCKETS, MAX_WRONG_CODES, MIN_PLAYERS,
-  type Refusal, WRONG_CODES_MS, close, parse_message, random_code, send,
+  CLOSE_BAD_MESSAGE, CLOSE_BROKEN, CLOSE_IDLE, CLOSE_OTHER_TAB, CLOSE_STOPPING, PARTY_VERSION,
+} from '../shared/party_protocol'
+import {
+  EMPTY_ROOM_MS, IDLE_ROOM_MS, MAX_NAME_SIGNS, MAX_ROOMS, MAX_SOCKETS, close, parse_message, random_code, send,
 } from './lobby_messages'
-import { PARTY_VERSION } from './party_wire'
-import { PartyGame } from './party_game'
+import type { PartyGame } from './party_game'
 import { type PlayerOffers, read_party_offers } from './party_offers'
-import { MAX_CLIENT_MSG_BYTES, MAX_PLAYERS, type RoomSocket } from './room'
-
-export { PARTY_VERSION }
-
-export interface PartyHero {
-  name: string
-  avatar_id: string
-  level: number
-  deepest_floor: number
-  // kept on the server only; never sent to any browser
-  save_words?: number[] | null
-}
-
-export interface Account {
-  id: string
-  // from the database, never from the browser. null when the account is signed out
-  load_hero: () => Promise<PartyHero | null>
-  // optional hooks used when a real party dungeon runs (site/server.ts provides DB-backed ones)
-  save_hero?: (name: string, words: number[], is_final?: boolean) => Promise<void>
-  // while it is locked no browser can save this hero. false when it is locked already
-  lock_account?: () => boolean
-  unlock_account?: () => void
-  // DB lock helpers for rolling deploys and crash expiry (optional so unit tests work without a DB)
-  wait_for_db_unlock?: () => Promise<void>
-  lock_account_db?: (hero_name: string) => Promise<void>
-}
-
-interface Member {
-  socket: RoomSocket
-  account: Account
-  seat: number
-  hero: PartyHero
-  is_ready: boolean
-  offers: PlayerOffers | null
-}
-
-interface RoomHelper {
-  id: number
-  owner_account_id: string
-  owner_seat: number
-  owner_name: string
-  plate: number
-  offer_num: number
-  look: number
-  hero: string
-  name: string
-  role: string
-  rank: string
-  level: number
-  price: number
-}
-
-interface PartyRoom {
-  code: string
-  // by seat, 1 to 3
-  members: Map<number, Member>
-  // hired helpers waiting in empty places, in the order they were placed (last one makes room for a friend)
-  helpers: RoomHelper[]
-  next_helper_id: number
-  game: PartyGame | null
-  // the heroes are on their way from the database
-  is_starting: boolean
-  count_ends_ms: number | null
-  // 3, 2, 1, or 0 when nothing is counted
-  count: number
-  last_active_ms: number
-  empty_since_ms: number | null
-  // whoever left it empty: it is the one room of that account
-  last_account_id: string
-}
+import {
+  type Account, type Member, type PartyHero, type PartyRoom, add_helper, check_ready, is_only_room_of, new_room,
+  refresh_helpers, show_room,
+} from './party_room'
+import { MAX_CLIENT_MSG_BYTES, type RoomSocket } from './room'
+import { start_party } from './start_party'
+import { WrongCodes } from './wrong_codes'
 
 interface Connection {
   account: Account
@@ -89,23 +27,16 @@ interface Connection {
   waiting_since_ms: number
 }
 
-// nobody else would miss it when this account goes to another room
-function is_only_room_of(room: PartyRoom, account_id: string): boolean {
-  const [first] = room.members.values()
-  return room.members.size > 1 ? false : (first?.account.id ?? room.last_account_id) === account_id
-}
-
 export class Lobby {
   private readonly module: WebAssembly.Module
   private readonly now: () => number
-  private readonly refresh_locks?: (account_ids: string[]) => Promise<void>
+  private readonly start_options: Parameters<typeof start_party>[1]
   private readonly wasm_version: string
   private readonly rooms = new Map<string, PartyRoom>()
   // every party that runs or still has somebody to save
   private readonly games = new Set<PartyGame>()
   private readonly connections = new Map<RoomSocket, Connection>()
-  // for each account the times of its wrong codes, and until when it has to wait
-  private readonly wrong_codes = new Map<string, { times: number[]; wait_until_ms: number }>()
+  private readonly wrong_codes = new WrongCodes()
   private is_stopped = false
 
   constructor(
@@ -115,8 +46,16 @@ export class Lobby {
   ) {
     this.module = module
     this.now = now
-    this.refresh_locks = options?.refresh_locks
     this.wasm_version = options?.wasm_version ?? ''
+    this.start_options = {
+      module,
+      now,
+      refresh_locks: options?.refresh_locks,
+      is_stopped: () => this.is_stopped,
+      add_game: (game) => { this.games.add(game) },
+      delete_room: (room) => { this.rooms.delete(room.code) },
+      break_room: (room) => this.break_room(room),
+    }
   }
 
   get room_count(): number {
@@ -186,7 +125,7 @@ export class Lobby {
         await this.enter(socket, connection, message)
       } catch (error) {
         console.error('lobby:enter', error)
-        send(socket, { t: 'no', why: 'hero' satisfies Refusal })
+        send(socket, { t: 'no', why: 'hero' })
       } finally {
         connection.is_loading = false
       }
@@ -202,55 +141,9 @@ export class Lobby {
     if (message.t === 'hero') {
       member.hero.avatar_id = message.id
       member.offers = this.load_offers(member.hero)
-      // refresh any helper placed by this player so it never matches his new hero look
-      if (member.offers) {
-        for (const h of room.helpers) {
-          if (h.owner_seat !== member.seat) continue
-          const fresh = member.offers.offers[h.plate]
-          if (fresh) {
-            h.offer_num = member.offers.offer_num
-            h.look = fresh.look
-            h.hero = fresh.hero
-            h.name = fresh.name
-            h.role = fresh.role
-            h.rank = fresh.rank
-            h.level = fresh.level
-            h.price = fresh.price
-          }
-        }
-      }
+      refresh_helpers(room, member)
     } else if (message.t === 'helper_add') {
-      if (room.members.size + room.helpers.length >= MAX_PLAYERS) {
-        send(socket, { t: 'notice', text: 'The room is full.' })
-        return
-      }
-      if (room.helpers.some((h) => h.owner_seat === member.seat && h.plate === message.plate)) {
-        return
-      }
-      const offer = member.offers?.offers[message.plate]
-      if (!member.offers || !offer) {
-        return
-      }
-      if (member.offers.gold < offer.price) {
-        send(socket, { t: 'notice', text: 'Not enough gold for that helper.' })
-        return
-      }
-      room.helpers.push({
-        id: room.next_helper_id++,
-        owner_account_id: member.account.id,
-        owner_seat: member.seat,
-        owner_name: member.hero.name,
-        plate: message.plate,
-        offer_num: member.offers.offer_num,
-        look: offer.look,
-        hero: offer.hero,
-        name: offer.name,
-        role: offer.role,
-        rank: offer.rank,
-        level: offer.level,
-        price: offer.price,
-      })
-      room.count_ends_ms = null
+      if (!add_helper(room, member, message.plate)) return
     } else if (message.t === 'helper_remove') {
       const idx = room.helpers.findIndex((h) => h.owner_seat === member.seat && h.plate === message.plate)
       if (idx < 0) return
@@ -259,29 +152,29 @@ export class Lobby {
     } else {
       member.is_ready = message.on
     }
-    this.check_ready(room)
-    this.show(room)
+    check_ready(room, this.now())
+    show_room(room)
   }
 
   private async enter(socket: RoomSocket, connection: Connection, message: { t: 'new' } | { t: 'join'; code: string }): Promise<void> {
     const { account } = connection
     if (message.t === 'join') {
       // before anything else, so nobody can look for codes faster than this
-      const wait_ms = this.check_code(account.id, message.code)
+      const wait_ms = this.wrong_codes.check(account.id, this.rooms.has(message.code), this.now())
       if (wait_ms !== null) {
-        send(socket, wait_ms > 0 ? { t: 'no', why: 'wait' satisfies Refusal, seconds: Math.ceil(wait_ms / 1000) } : { t: 'no', why: 'code' satisfies Refusal })
+        send(socket, wait_ms > 0 ? { t: 'no', why: 'wait', seconds: Math.ceil(wait_ms / 1000) } : { t: 'no', why: 'code' })
         return
       }
       // mid-trip rejoin: checked strictly by verified session account.id, never by code alone
       const active_room = this.rooms.get(message.code)
       if (active_room?.game) {
         if (!active_room.game.has_account(account.id)) {
-          send(socket, { t: 'no', why: 'full' satisfies Refusal })
+          send(socket, { t: 'no', why: 'full' })
           return
         }
         const rejoined = active_room.game.rejoin_player(account.id, socket)
         if (!rejoined) {
-          send(socket, { t: 'no', why: 'full' satisfies Refusal })
+          send(socket, { t: 'no', why: 'full' })
           return
         }
         // newest tab wins: detach and close the older socket without leaving or saving
@@ -319,7 +212,6 @@ export class Lobby {
           code: active_room.code,
           me: rejoined.seat,
           is_playing: true,
-          is_walking: false,
           count: 0,
           seats: existing_seats,
         })
@@ -332,7 +224,7 @@ export class Lobby {
     // the page may be gone by now
     if (this.connections.get(socket) !== connection) return
     if (!hero) {
-      send(socket, { t: 'no', why: 'hero' satisfies Refusal })
+      send(socket, { t: 'no', why: 'hero' })
       return
     }
 
@@ -341,20 +233,20 @@ export class Lobby {
     if (message.t === 'join') {
       room = this.rooms.get(message.code)
       if (!room) {
-        send(socket, { t: 'no', why: 'code' satisfies Refusal })
+        send(socket, { t: 'no', why: 'code' })
         return
       }
       if (room.game) {
         // step 022 adds rejoining mid-trip; for now a started party cannot take new players
-        send(socket, { t: 'no', why: 'full' satisfies Refusal })
+        send(socket, { t: 'no', why: 'full' })
         return
       }
-      if (room.members.size >= MAX_PLAYERS && old?.[1].room !== room) {
-        send(socket, { t: 'no', why: 'full' satisfies Refusal })
+      if (room.members.size >= MAX_PARTY_FIGHTERS && old?.[1].room !== room) {
+        send(socket, { t: 'no', why: 'full' })
         return
       }
     } else if ([...this.rooms.values()].filter((other) => !is_only_room_of(other, account.id)).length >= MAX_ROOMS) {
-      send(socket, { t: 'no', why: 'rooms' satisfies Refusal })
+      send(socket, { t: 'no', why: 'rooms' })
       return
     }
 
@@ -370,19 +262,7 @@ export class Lobby {
     if (!room) {
       let code = random_code()
       while (this.rooms.has(code)) code = random_code()
-      room = {
-        code,
-        members: new Map(),
-        helpers: [],
-        next_helper_id: 1,
-        game: null,
-        is_starting: false,
-        count_ends_ms: null,
-        count: 0,
-        last_active_ms: 0,
-        empty_since_ms: null,
-        last_account_id: account.id,
-      }
+      room = new_room(code, account.id)
       this.rooms.set(code, room)
     }
 
@@ -402,8 +282,8 @@ export class Lobby {
       offers: this.load_offers(clean_hero),
     }
     // a real friend always gets a place: the helper hired last makes room (no gold was taken yet)
-    let bumped: RoomHelper | null = null
-    if (room.members.size + room.helpers.length >= MAX_PLAYERS && room.helpers.length > 0) {
+    let bumped: PartyRoom['helpers'][number] | null = null
+    if (room.members.size + room.helpers.length >= MAX_PARTY_FIGHTERS && room.helpers.length > 0) {
       bumped = room.helpers.pop() ?? null
     }
     room.members.set(seat, member)
@@ -411,8 +291,8 @@ export class Lobby {
     room.last_active_ms = this.now()
     connection.room = room
     connection.member = member
-    this.check_ready(room)
-    this.show(room)
+    check_ready(room, this.now())
+    show_room(room)
     if (bumped) {
       for (const other of room.members.values()) {
         send(other.socket, { t: 'notice', text: `${clean_hero.name} took ${bumped.name}'s place.` })
@@ -427,25 +307,6 @@ export class Lobby {
       console.error('lobby:offers', error)
       return null
     }
-  }
-
-  // null when there is such a room, else how long this account must wait before the next try
-  private check_code(account_id: string, code: string): number | null {
-    const now = this.now()
-    const wrong = this.wrong_codes.get(account_id) ?? { times: [], wait_until_ms: 0 }
-    if (now < wrong.wait_until_ms) {
-      return wrong.wait_until_ms - now
-    }
-    if (this.rooms.has(code)) {
-      return null
-    }
-    wrong.times = [...wrong.times.filter((time) => now - time < WRONG_CODES_MS), now]
-    if (wrong.times.length >= MAX_WRONG_CODES) {
-      wrong.times = []
-      wrong.wait_until_ms = now + WRONG_CODES_MS
-    }
-    this.wrong_codes.set(account_id, wrong)
-    return Math.max(0, wrong.wait_until_ms - now)
   }
 
   private close_bad(socket: RoomSocket): void {
@@ -475,161 +336,8 @@ export class Lobby {
       room.empty_since_ms = this.now()
       room.last_account_id = account.id
     }
-    this.check_ready(room)
-    this.show(room)
-  }
-
-  // starts or stops 3, 2, 1
-  private check_ready(room: PartyRoom): void {
-    const is_everybody_ready =
-      !room.game && room.members.size >= MIN_PLAYERS && [...room.members.values()].every((member) => member.is_ready)
-    if (!is_everybody_ready) {
-      room.count_ends_ms = null
-      room.count = 0
-    } else if (room.count_ends_ms === null) {
-      room.count_ends_ms = this.now() + COUNT_FROM * 1000
-      room.count = COUNT_FROM
-    }
-  }
-
-  // everybody gets the whole room after each change (each player's own offers stay private to his socket)
-  private show(room: PartyRoom): void {
-    const seats = [...room.members.values()]
-      .sort((a, b) => a.seat - b.seat)
-      .map(({ seat, hero, is_ready }) => ({
-        seat,
-        name: hero.name,
-        hero: hero.avatar_id,
-        level: hero.level,
-        floor: hero.deepest_floor,
-        is_ready,
-      }))
-    const helpers = room.helpers.map((h) => ({
-      id: h.id,
-      owner_seat: h.owner_seat,
-      owner_name: h.owner_name,
-      plate: h.plate,
-      look: h.look,
-      hero: h.hero,
-      name: h.name,
-      role: h.role,
-      rank: h.rank,
-      level: h.level,
-      price: h.price,
-    }))
-    for (const member of room.members.values()) {
-      send(member.socket, {
-        t: 'room',
-        code: room.code,
-        me: member.seat,
-        is_playing: room.game !== null,
-        is_walking: false,
-        count: room.count,
-        seats,
-        helpers,
-        my_offers: member.offers
-          ? {
-              gold: member.offers.gold,
-              offers: member.offers.offers.map((o) => ({
-                ...o,
-                taken: room.helpers.some((h) => h.owner_seat === member.seat && h.plate === o.plate),
-              })),
-            }
-          : null,
-      })
-    }
-  }
-
-  // 3, 2, 1 is over: locks the accounts, then takes everybody as he is in the database now.
-  // since he joined, another tab may have played on
-  private async start_party(room: PartyRoom): Promise<void> {
-    if (room.is_starting) return
-    const members = [...room.members.values()]
-    const locked: Member[] = []
-    const unlock_all = () => { for (const { account } of locked) account.unlock_account?.() }
-    for (const member of members) {
-      if (member.account.lock_account?.() === false) {
-        // his last trip is still being saved: the next advance tries again
-        unlock_all()
-        return
-      }
-      locked.push(member)
-    }
-    room.is_starting = true
-    let fresh: (PartyHero | null)[] | null = null
-    try {
-      // during a rolling deploy, wait up to 15 s for an old server to finish saving and clear in_party_since
-      await Promise.all(members.map(({ account }) => account.wait_for_db_unlock?.()))
-      fresh = await Promise.all(members.map(({ account }) => account.load_hero()))
-      if (fresh && !fresh.includes(null)) {
-        await Promise.all(members.map(({ account, hero }) => account.lock_account_db?.(hero.name)))
-      }
-    } catch (error) {
-      console.error('lobby:start_party', error)
-    }
-    room.is_starting = false
-    // somebody left or came, or is not ready any more
-    const is_same = !this.is_stopped && room.count_ends_ms !== null && this.now() >= room.count_ends_ms
-      && members.length === room.members.size && members.every((member) => room.members.get(member.seat) === member)
-    if (!is_same) return unlock_all()
-    if (!fresh || fresh.includes(null)) {
-      unlock_all()
-      for (const member of members) {
-        member.is_ready = false
-        send(member.socket, { t: 'no', why: 'hero' satisfies Refusal })
-      }
-      this.close_room(room, CLOSE_BROKEN, 'The room stopped')
-      return
-    }
-    room.count_ends_ms = null
-    room.count = 0
-    try {
-      const game: PartyGame = new PartyGame(
-        this.module,
-        members.map((member, i) => ({
-          account_id: member.account.id,
-          seat: member.seat,
-          socket: member.socket,
-          name: member.hero.name,
-          avatar_id: member.hero.avatar_id,
-          level: member.hero.level,
-          deepest_floor: member.hero.deepest_floor,
-          save_words: fresh[i]!.save_words ?? null,
-          save_hero: async (words: number[], is_final = false) => {
-            await member.account.save_hero?.(member.hero.name, words, is_final)
-          },
-          unlock_account: () => { member.account.unlock_account?.() },
-        })),
-        {
-          now: this.now,
-          refresh_locks: this.refresh_locks,
-          helpers: room.helpers.map((h) => ({
-            owner_account_id: h.owner_account_id,
-            owner_seat: h.owner_seat,
-            owner_name: h.owner_name,
-            plate: h.plate,
-            offer_num: h.offer_num,
-            name: h.name,
-          })),
-          on_empty: () => {
-            if (room.game === game) room.game = null
-            if (room.members.size === 0) this.rooms.delete(room.code)
-          },
-        },
-      )
-      room.game = game
-      this.games.add(game)
-      for (const skip of game.skipped_helpers) {
-        for (const member of room.members.values()) {
-          send(member.socket, { t: 'helper_skip', name: skip.name, owner_name: skip.owner_name, why: skip.why })
-        }
-      }
-      this.show(room)
-    } catch (error) {
-      console.error('lobby:start_party', error)
-      if (!room.game) unlock_all()
-      this.break_room(room)
-    }
+    check_ready(room, this.now())
+    show_room(room)
   }
 
   private close_room(room: PartyRoom, code: number, reason: string): void {
@@ -679,10 +387,10 @@ export class Lobby {
       try {
         if (room.count_ends_ms !== null) {
           const count = Math.ceil((room.count_ends_ms - now) / 1000)
-          if (count <= 0) void this.start_party(room)
+          if (count <= 0) void start_party(room, this.start_options)
           else if (count !== room.count) {
             room.count = count
-            this.show(room)
+            show_room(room)
           }
         }
         room.game?.advance(now)
@@ -696,9 +404,7 @@ export class Lobby {
       this.disconnect(socket)
       close(socket, CLOSE_IDLE, 'Nobody did anything')
     }
-    for (const [account_id, { times, wait_until_ms }] of this.wrong_codes) {
-      if (now >= wait_until_ms && times.every((time) => now - time >= WRONG_CODES_MS)) this.wrong_codes.delete(account_id)
-    }
+    this.wrong_codes.forget_old(now)
   }
 
   // before the server stops: save active party heroes, then close every socket

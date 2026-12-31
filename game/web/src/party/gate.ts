@@ -1,14 +1,13 @@
 // the question at the dungeon gate, and the buttons of the window
+import { DOOR_AWAY, DOOR_REACH, MAX_PARTY_FIGHTERS } from '../../../../site/src/shared/blood_numbers.ts'
+import { CODE_LENGTH, CODE_SIGNS } from '../../../../site/src/shared/party_protocol.ts'
 import { ask_rooms, disconnect, enter, forget_room } from './connection.ts'
 import { send } from './messages.ts'
-import { PLACES, render_offers } from './room.ts'
+import { render_offers } from './room.ts'
 import { net, party } from './state.ts'
 import { code_input, dialog, find, heroes_el, message_el, offer_list_el, show_friends, show_login, show_view, status_el } from './window.ts'
 
-export const CODE = /^[A-HJKMNP-Z2-9]{5}$/
-// same numbers as DOOR_REACH and DOOR_AWAY in dungeon/floor.blood
-const GATE_REACH = 44
-export const GATE_AWAY = 60
+export const CODE = new RegExp(`^[${CODE_SIGNS}]{${CODE_LENGTH}}$`)
 export const IS_GATE = 3
 const LET_IN_MS = 1500
 
@@ -46,7 +45,7 @@ const ACTIONS: Record<string, (() => void) | undefined> = {
   copy: () => { void copy_link() },
   open_hire: () => {
     party.is_picking_helper = true
-    render_offers((party.room?.seats.length ?? 0) + (party.room?.helpers?.length ?? 0) < PLACES)
+    render_offers((party.room?.seats.length ?? 0) + (party.room?.helpers?.length ?? 0) < MAX_PARTY_FIGHTERS)
     offer_list_el.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
   },
   cancel_hire: () => {

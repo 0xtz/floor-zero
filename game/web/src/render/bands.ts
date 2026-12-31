@@ -1,7 +1,7 @@
 // sorts quads, strokes and texts into the bands and layers they are drawn in
 import { NO_CLIP, QUAD, QUAD_OVERLAY, QUAD_OVERLAY_BAND_MASK, QUAD_OVERLAY_BAND_SHIFT, STRIDE, STROKE } from '../abi.ts'
-import type { Frame, Run } from '../types.ts'
-import { instClipOk, isSuppressedQuad, suppressionTargets } from './clip.ts'
+import type { Run } from '../types.ts'
+import { instClipOk, isSuppressedQuad } from './clip.ts'
 import type { BandScan, Emit, FocusTarget, ReadFlags, RunsInfo } from './types.ts'
 
 export function validCount(view: ArrayBufferView | null, count: number, stride: number) {
@@ -172,28 +172,6 @@ export function bucketRunsByBand(runs: Run[], wantOverlay: boolean, info: RunsIn
     ;(buckets[b] ??= []).push(r)
   }
   return buckets
-}
-
-export function partitionQuads(quads: Uint8Array, count: number) {
-  const { baseCount, overlayCount, direct } = scanQuads(quads, count, 0x10000)
-  return { baseCount, overlayCount, ordered: direct }
-}
-
-export function hasOverlayQuads(frame: Frame) {
-  const count = validCount(frame.quads, frame.count, STRIDE.quad)
-  if (!count) return false
-  const fbClipCount = validCount(frame.clips, frame.clipCount, STRIDE.clip)
-  const [field, pointerFocus] = suppressionTargets(frame)
-  const data = new DataView(frame.quads.buffer, frame.quads.byteOffset, count * STRIDE.quad)
-  for (let i = 0; i < count; i++) {
-    const off = i * STRIDE.quad
-    const flags = data.getUint32(off + QUAD.flags, true)
-    if ((flags & QUAD_OVERLAY) !== 0 && instClipOk(flags, fbClipCount) &&
-        !((field || pointerFocus) && isSuppressedQuad(data, off, field, pointerFocus))) {
-      return true
-    }
-  }
-  return false
 }
 
 export function buildLayerOffsets(part: BandScan) {

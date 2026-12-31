@@ -1,4 +1,4 @@
-import type { GameExports } from './types.ts'
+import type { GameExports } from '../../../site/src/shared/game_exports.ts'
 
 const decoder = new TextDecoder()
 

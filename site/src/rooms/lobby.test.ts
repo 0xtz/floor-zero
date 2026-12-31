@@ -1,58 +1,14 @@
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import path from 'node:path'
 import { describe, test } from 'node:test'
-import { CLOSE_BAD_MESSAGE, CLOSE_IDLE, CLOSE_OTHER_TAB, CLOSE_STOPPING, CODE_SIGNS, EMPTY_ROOM_MS, IDLE_ROOM_MS, MAX_ROOMS, MAX_SOCKETS, MAX_WRONG_CODES, WRONG_CODES_MS, parse_message } from './lobby_messages'
-import { Lobby, type Account, type PartyHero } from './lobby'
-import { MAX_PLAYERS, STEP_MS, compile_surface_wasm, type RoomSocket } from './room'
-import { MSG_PARTY_STATE, PARTY_HEADER, PARTY_SAVE_WORDS, PARTY_STATE_HEADER_BYTES, PARTY_VERSION, encode_party_keys } from './party_wire'
+import { MAX_PARTY_FIGHTERS, PARTY_HEADER } from '../shared/blood_numbers'
+import { CLOSE_BAD_MESSAGE, CLOSE_IDLE, CLOSE_OTHER_TAB, CLOSE_STOPPING, CODE_SIGNS, MSG_PARTY_STATE, PARTY_STATE_HEADER_BYTES, PARTY_VERSION, STEP_MS, encode_party_keys } from '../shared/party_protocol'
+import { EMPTY_ROOM_MS, IDLE_ROOM_MS, MAX_ROOMS, MAX_SOCKETS, parse_message } from './lobby_messages'
+import { MAX_WRONG_CODES, WRONG_CODES_MS } from './wrong_codes'
+import { Lobby } from './lobby'
+import type { Account, PartyHero } from './party_room'
 import { read_party_offers } from './party_offers'
-
-const SITE_DIR = path.resolve(import.meta.dirname, '..', '..')
-const wasm_module = compile_surface_wasm(
-  new Uint8Array(fs.readFileSync(path.resolve(SITE_DIR, '..', 'game', 'web', 'surface.wasm'))),
-)
-
-interface Seat {
-  seat: number
-  name: string
-  hero: string
-  level: number
-  floor: number
-  is_ready: boolean
-}
-
-class FakeSocket implements RoomSocket {
-  messages: any[] = []
-  bytes: Uint8Array[] = []
-  close_code: number | null = null
-
-  send(data: Uint8Array | string): void {
-    if (typeof data === 'string') this.messages.push(JSON.parse(data))
-    else this.bytes.push(new Uint8Array(data))
-  }
-
-  close(code?: number): void {
-    this.close_code ??= code ?? 1000
-  }
-
-  get last(): any {
-    return this.messages.at(-1)
-  }
-
-  get room(): {
-    code: string
-    me: number
-    is_playing: boolean
-    is_walking: boolean
-    count: number
-    seats: Seat[]
-    helpers?: any[]
-    my_offers?: { gold: number; offers: any[] } | null
-  } {
-    return this.messages.filter((message) => message.t === 'room').at(-1)
-  }
-}
+import { PARTY_SAVE_WORDS } from './party_wire'
+import { FakeSocket, wasm_module } from './test_help'
 
 const hero_of = (id: string): PartyHero => ({ name: `Hero ${id}`, avatar_id: 'moss_scout', level: 7, deepest_floor: 3 })
 const account_of = (id: string): Account => ({ id, load_hero: async () => hero_of(id) })

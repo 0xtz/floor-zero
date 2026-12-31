@@ -8,8 +8,6 @@ export const TITLE_NAMES = [
   'Deep Walker',
 ] as const
 
-export const MIN_RECORD_TENTHS = 50
-
 export function title_name_for(chosen: number | null | undefined): string | null {
   if (typeof chosen !== 'number' || !Number.isInteger(chosen)) return null
   if (chosen < 1 || chosen > TITLE_NAMES.length) return null

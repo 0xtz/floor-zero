@@ -6,9 +6,10 @@ import { readFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
-import type { GameExports } from './types.ts'
+import { IS_GUILD_ROOM, LOOK_COUNT, PROP_BOLT, PROP_CHEST, PROP_OPEN_CHEST, TICK_HEADER } from '../../../site/src/shared/blood_numbers.ts'
+import { FOE_SIZE } from '../../../site/src/shared/game_exports.ts'
+import { KEY, OUT_WORDS, type Random, make_random, open_window } from './test_help.ts'
 
-type Random = ReturnType<typeof make_random>
 type Goal = { dx?: number; dy?: number; x?: number; y?: number; foe?: number }
 interface Job { seed: number; floor: number }
 // a new hero, or the keys of one tick
@@ -21,42 +22,16 @@ const FLOORS = [1, 5, 9, 10]
 // drawing the HUD is slow, and its texts only change now and then
 const DRAW_EVERY = 100
 
-// same numbers as in map/rules.ts and hero/tick.blood
-const KEY: Record<string, number> = { swing: 1, power: 2, jump: 4, potion: 8, big_potion: 16, bomb: 64, bolt: 128, blue_potion: 256, scroll: 512, use: 2048, escape: 4096, v: 32768, z: 65536 }
-const HEADER = 25
 const REDRAWS = 16
-const PROP = { bolt: 2, chest: 3, open_chest: 4 }
-const LOOK_COUNT = 18
-const OUT_WORDS = 1024
 const OLD_SAVE_WORDS = 50
 const WORD = { damage_taken: 9, wins: 10, trip_stones: 14, bombs: 30, trip_fangs: 46 }
 
-function make_random(seed: number) {
-  let a = seed * 0x9e3779b1 >>> 0
-  const next = () => {
-    a = a + 0x6d2b79f5 >>> 0
-    let t = Math.imul(a ^ a >>> 15, a | 1)
-    t ^= t + Math.imul(t ^ t >>> 7, t | 61)
-    return ((t ^ t >>> 14) >>> 0) / 4294967296
-  }
-  return { below: (n: number) => Math.floor(next() * n), chance: (part: number) => next() < part }
-}
-
 function open_game(module: WebAssembly.Module) {
-  const { exports: e } = new WebAssembly.Instance(module, {}) as unknown as { exports: GameExports }
-  e.__wasm_call_ctors?.()
-  const handle = e.open_surface(1280, 720, 1)
-  const ptr = e.blood_alloc(OUT_WORDS * 4, 16) >>> 0
+  const { e, handle, ptr, load } = open_window(module)
   const header = e.blood_alloc(128, 16) >>> 0
   const read = (count: number) => new Uint32Array(e.memory.buffer, ptr, count).slice()
-  const write = (words: number[]) => new Uint32Array(e.memory.buffer, ptr, words.length).set(words)
   return {
-    load(words: number[], look: number) {
-      write(words)
-      assert(e.read_surface_load(handle, ptr, words.length), 'the save was refused')
-      write([look, 0, 1, 60, 40, 0])
-      assert(e.read_surface_settings_load(handle, ptr, 6), 'the look was refused')
-    },
+    load,
     // as raw bits, so nothing is rounded away
     tick: (dx: number, dy: number, held: number, ms: number) => read(e.read_surface_tick(handle, dx, dy, held, ms, ptr, OUT_WORDS) >>> 0),
     save: () => read(e.read_surface_save(handle, ptr, OUT_WORDS) >>> 0),
@@ -99,11 +74,10 @@ function make_save(random: Random, floor: number) {
 
 const see = (state: Uint32Array<ArrayBuffer>) => new Float32Array(state.buffer)
 const is_town = (view: Float32Array) => view[9] === 3
-const IN_GUILD = 4
-const foe_at = (i: number) => HEADER + i * 7
+const foe_at = (i: number) => TICK_HEADER + i * FOE_SIZE
 function find_things(view: Float32Array) {
   const foes = [], stones = [], props = []
-  let at = HEADER
+  let at = TICK_HEADER
   for (let i = 0; i < view[12]; i++, at += 7) foes.push({ x: view[at + 1], y: view[at + 2] })
   for (let i = 0; i < view[19]; i++, at += 3) stones.push({ x: view[at], y: view[at + 1] })
   for (let i = 0; i < view[20]; i++, at += 5) props.push({ kind: view[at], x: view[at + 1], y: view[at + 2] })
@@ -120,7 +94,7 @@ function pick_goal(random: Random, view: Float32Array): Goal {
   if (what < 50 && foes.length) return { foe: foes.reduce((best, foe, i) => far(foe) < far(foes[best]) ? i : best, 0) }
   if (what < 60 && stones.length) return stones[random.below(stones.length)]
   if (what < 68) return door
-  if (what < 74) return props.find(p => p.kind === PROP.chest) ?? door
+  if (what < 74) return props.find(p => p.kind === PROP_CHEST) ?? door
   if (what < 75) return { x: view[14], y: view[15] }
   return { dx: random.below(3) - 1, dy: random.below(3) - 1 }
 }
@@ -177,7 +151,7 @@ function play(modules: WebAssembly.Module[], seed: number, floor: number) {
     now += ms
     // since 026 the Guild is a room: X at the stall or walking up its steps goes in, older builds opened the list or did nothing.
     // where only one build has the room, the save was equal and new games go on with a new hero
-    if (states.some(state => see(state)[9] === IN_GUILD) && !states.every(state => see(state)[9] === IN_GUILD)) {
+    if (states.some(state => see(state)[9] === IS_GUILD_ROOM) && !states.every(state => see(state)[9] === IS_GUILD_ROOM)) {
       const [x, y] = see(old ?? states[0])
       guild_visits.push(`seed ${seed} floor ${floor} step ${step}: at ${Math.round(x)},${Math.round(y)} in town, ${held & KEY.use ? 'X' : 'walking up'}`)
       // new games, the count of drawings (number 16) went apart too
@@ -190,7 +164,7 @@ function play(modules: WebAssembly.Module[], seed: number, floor: number) {
     // and inside the Guild those helpers come behind the numbers of the hero
     // number 16 counts the drawings: the hero sheet is longer since 024, so walking in town with it open scrolls it further
     for (const state of states) state[REDRAWS] = 0
-    const state: Uint32Array<ArrayBuffer> = same(states.map(state => see(state)[9] === IN_GUILD ? state.slice(0, HEADER) : state), 'the tick')
+    const state: Uint32Array<ArrayBuffer> = same(states.map(state => see(state)[9] === IS_GUILD_ROOM ? state.slice(0, TICK_HEADER) : state), 'the tick')
     if (step % DRAW_EVERY === 0) {
       const huds = games.map(game => game.draw(now))
       // since 024 the hero sheet also lists titles and best times. it must be open in both, what it says may differ
@@ -217,7 +191,7 @@ function play(modules: WebAssembly.Module[], seed: number, floor: number) {
         seen.power += Number(is[11] < view[11] && is[5] === 1)
         if (!is_new_floor) {
           seen.bombs += Math.max(0, old_words![WORD.bombs] - words[WORD.bombs])
-          for (const [kind, name] of [[PROP.bolt, 'bolts'], [PROP.open_chest, 'chests']] as const) {
+          for (const [kind, name] of [[PROP_BOLT, 'bolts'], [PROP_OPEN_CHEST, 'chests']] as const) {
             seen[name] += Math.max(0, count_props(is, k => k === kind) - count_props(view, k => k === kind))
           }
           // each skill leaves a shot or flash, or starts a guard, a rage or a dash

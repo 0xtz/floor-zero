@@ -4,8 +4,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { load_party_hero, save_hero_words } from './src/lib/save-hero'
 import { mark_in_party, mark_in_party_db, refresh_party_locks_db, unmark_in_party, unmark_in_party_db, wait_for_party_clear_db } from './src/lib/party-lock'
-import { type Account, Lobby, type PartyHero } from './src/rooms/lobby'
-import { STEP_MS, WalkRoom, compile_surface_wasm } from './src/rooms/room'
+import { Lobby } from './src/rooms/lobby'
+import type { Account, PartyHero } from './src/rooms/party_room'
+import { compile_surface_wasm } from './src/rooms/room'
+import { STEP_MS } from './src/shared/party_protocol'
 import { read_ticket } from './src/rooms/ticket'
 import { type StaticAsset, check_request_path, hash_bytes, load_static_assets, serve_static } from './static_files'
 
@@ -14,11 +16,11 @@ interface SiteApp {
 }
 
 // what the server knows about a socket: the test page of 017, or a friend in a party room
-type SocketData = { account: Account | null; last_answer_ms: number }
+type SocketData = { account: Account; last_answer_ms: number }
 const SHUTDOWN_TIMEOUT_MS = 9_000
 // the browser answers a ping by itself, also in a hidden tab where timers are slow.
 // not left to idleTimeout of Bun: it starts again with every message we send, and in a walk that is 20 a second
-// more than two in LOST_AFTER_MS of party_game.ts
+// more than two in LOST_AFTER_MS
 const PING_MS = 2_000
 const MISSED_PINGS = 4
 
@@ -72,7 +74,6 @@ export async function start_server(options?: {
   port?: number
   client_dir?: string
   site_app?: SiteApp
-  room_test?: boolean
   ping_ms?: number
   // the pages that may open a party socket, with commas between. with them this is only the party server: no site, no game
   rooms_origins?: string
@@ -131,13 +132,6 @@ export async function start_server(options?: {
   }, ping_ms)
   ping_timer.unref()
 
-  const is_room_test = options?.room_test ?? process.env.ROOM_TEST === '1'
-  let test_room: WalkRoom | null = null
-  if (is_room_test) {
-    test_room = new WalkRoom(wasm_module)
-    test_room.start()
-  }
-
   function open_party_socket(request: Request, bun_server: Bun.Server<SocketData>): Response | undefined {
     if (request.method !== 'GET') {
       return new Response('Method Not Allowed', { status: 405, headers: { allow: 'GET' } })
@@ -176,26 +170,6 @@ export async function start_server(options?: {
 
       if (pathname === '/ws/party') {
         return open_party_socket(request, bun_server)
-      }
-
-      if (test_room !== null && pathname === '/ws/room-test') {
-        if (request.method !== 'GET') {
-          return new Response('Method Not Allowed', {
-            status: 405,
-            headers: { allow: 'GET' },
-          })
-        }
-        if (!is_same_origin(request)) {
-          return new Response('Forbidden', { status: 403 })
-        }
-        if (test_room.is_full()) {
-          return new Response('Room is full', { status: 409 })
-        }
-        const upgraded = bun_server.upgrade(request, { data: { account: null, last_answer_ms: 0 } })
-        if (upgraded) {
-          return undefined
-        }
-        return new Response('WebSocket upgrade required', { status: 400 })
       }
 
       if (pathname === '/health') {
@@ -243,19 +217,11 @@ export async function start_server(options?: {
     websocket: {
       maxPayloadLength: 1024,
       open(ws) {
-        if (ws.data.account) {
-          party_sockets.add(ws)
-          lobby.connect(ws, ws.data.account)
-        } else if (!test_room || test_room.add_player(ws) === null) {
-          ws.close(1013, 'Room is full')
-        }
+        party_sockets.add(ws)
+        lobby.connect(ws, ws.data.account)
       },
       message(ws, message) {
-        if (ws.data.account) {
-          void lobby.message(ws, message)
-        } else {
-          test_room?.handle_message(ws, message)
-        }
+        void lobby.message(ws, message)
       },
       pong(ws) {
         ws.data.last_answer_ms = performance.now()
@@ -264,7 +230,6 @@ export async function start_server(options?: {
       close(ws) {
         party_sockets.delete(ws)
         lobby.disconnect(ws)
-        test_room?.remove_player(ws)
       },
     },
   })
@@ -277,7 +242,6 @@ export async function start_server(options?: {
       clearInterval(lobby_timer)
       clearInterval(ping_timer)
       await lobby.stop_and_save()
-      test_room?.stop()
       await server.stop(false)
     },
   }

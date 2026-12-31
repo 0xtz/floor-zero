@@ -13,13 +13,14 @@ import {
   HELPER_ROLE_OF,
   HERO_START,
   MONSTERS,
-  RULES,
   SAFE_FLOOR,
   TITLE_RULES,
   xp_needed,
   type MonsterArtName,
 } from '../data/game_data'
-import { AVATAR_OPTIONS, get_hero_skills } from '../lib/avatars'
+import { AVATAR_OPTIONS, get_hero_skills } from '../shared/avatars'
+import * as RULES from '../shared/blood_numbers'
+import { CODE_LENGTH, LOST_AFTER_MS, LOST_HOME_MS, MIN_PLAYERS } from '../shared/party_protocol'
 
 const TITLE = 'About the game · Floor Zero'
 const DESCRIPTION =
@@ -598,11 +599,11 @@ function AboutPage() {
           <ol className="about_list">
             <li>Walk to the dungeon gate. The game asks: Alone or With friends. Choose With friends.</li>
             <li>
-              Make a new room. It has a code of {RULES.CODE_LENGTH} signs. Or type the code of a friend. A link like <code>/game/?room=AB3CD</code> works too.
+              Make a new room. It has a code of {CODE_LENGTH} signs. Or type the code of a friend. A link like <code>/game/?room=AB3CD</code> works too.
             </li>
             <li>Choose a hero for this room. It does not change the hero of your account.</li>
             <li>
-              Press Ready. You need at least {RULES.MIN_PLAYERS} players. When all are ready, a countdown of 3 seconds starts. Then you go down together.
+              Press Ready. You need at least {MIN_PLAYERS} players. When all are ready, a countdown of 3 seconds starts. Then you go down together.
             </li>
           </ol>
           <p>
@@ -636,7 +637,7 @@ function AboutPage() {
 
           <h3 className="about_sub">Lost connection</h3>
           <p>
-            If the server hears nothing from you for {sec(RULES.LOST_AFTER_MS)} seconds, the computer plays your hero. He stays near a friend and hits back. He drinks no potions and uses no Scroll and no skill. Come back within {sec(RULES.LOST_HOME_MS)} seconds, also after you reload the page, and you have your hero again. After that time he goes home with what he has. He can fall like anybody, so pulling the plug is no way out. If nobody is connected any more, everybody goes home after that time and the room closes.
+            If the server hears nothing from you for {sec(LOST_AFTER_MS)} seconds, the computer plays your hero. He stays near a friend and hits back. He drinks no potions and uses no Scroll and no skill. Come back within {sec(LOST_HOME_MS)} seconds, also after you reload the page, and you have your hero again. After that time he goes home with what he has. He can fall like anybody, so pulling the plug is no way out. If nobody is connected any more, everybody goes home after that time and the room closes.
           </p>
 
           <h3 className="about_sub">Harder monsters</h3>

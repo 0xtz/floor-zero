@@ -1,11 +1,10 @@
 // plays the sounds and music of sound.ts, and keeps the volumes of this browser
+import { type SoundSettings, read_sound_settings, save_sound_settings } from '../../../site/src/shared/sound_settings.ts'
 import { MUSIC, SOUNDS, make_music, make_samples, type SongName, type SoundName } from './sound.ts'
 
-export interface Settings { sound: number; music: number; is_muted: boolean }
 type Volume = 'sound' | 'music'
 interface PlayingVoice { name: SoundName; source: AudioBufferSourceNode }
 
-const STORE_KEY = 'floor_zero_sound'
 const MUSIC_RATE = 24000
 const FADE_S = 0.6
 const MAX_VOICES = 10
@@ -48,12 +47,7 @@ const MAX_SAME: Partial<Record<SoundName, number>> = {
   chest_open: 1,
 }
 
-const settings: Settings = { sound: 0.6, music: 0.4, is_muted: false }
-try {
-  const saved = JSON.parse(localStorage.getItem(STORE_KEY)!) as Partial<Settings> | null
-  for (const name of ['sound', 'music'] as const) if (saved?.[name]! >= 0 && saved![name]! <= 1) settings[name] = saved![name]!
-  settings.is_muted = saved?.is_muted === true
-} catch (error) { console.error('audio:load', error) }
+const settings = read_sound_settings()
 
 let audio: AudioContext | null = null
 let gains: Record<Volume, GainNode> | null = null
@@ -191,10 +185,10 @@ export const get_settings = () => ({ ...settings })
 // window.ts shows the volumes in the settings window
 let on_change: () => void = () => {}
 export const watch_settings = (fn: () => void) => { on_change = fn }
-export function change_settings(change: Partial<Settings>) {
+export function change_settings(change: Partial<SoundSettings>) {
   Object.assign(settings, change)
   apply()
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)) } catch (error) { console.error('audio:save', error) }
+  save_sound_settings(settings)
 }
 
 export function connect_mute_key() {

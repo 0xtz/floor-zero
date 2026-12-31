@@ -1,9 +1,13 @@
 // coming in, staying connected, coming back after a cut, and leaving
 import {
+  CLOSE_BAD_MESSAGE, CLOSE_IDLE, CLOSE_LOST, CLOSE_OTHER_TAB, CLOSE_STOPPING, LOST_AFTER_MS, LOST_HOME_MS, PARTY_VERSION,
+  type ServerMessage,
+} from '../../../../site/src/shared/party_protocol.ts'
+import {
   down_banner, party_toast, playing_bar, show_party_toast, stop_reconnect, update_lost_banner,
   update_party_banners, update_playing_bar, watch_banner,
 } from './banners.ts'
-import { CLOSED, PARTY_VERSION, REFUSALS, type ServerMessage, send } from './messages.ts'
+import { CLOSED, REFUSALS, send } from './messages.ts'
 import { save_rejoin_code } from './rejoin_code.ts'
 import { show_room } from './room.ts'
 import { net, party, trip } from './state.ts'
@@ -16,12 +20,8 @@ const ACCOUNT_WAIT_MS = 15_000
 const ANSWER_WAIT_MS = 10_000
 const CONNECT_WAIT_MS = 5000
 const NO_ROOMS = 'Playing with friends is not possible here right now. Try again later.'
-// the server sends 20 times a second. without a word for this long the connection is gone, also when the browser does not know it yet
-const SILENT_MS = 5000
 const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 5000]
-const RECONNECT_WINDOW_MS = 60_000
-const CLOSE_SILENT = 4002
-const NO_RETRY_CODES = new Set([1001, 1002, 4000, 4001])
+const NO_RETRY_CODES = new Set<number>([CLOSE_STOPPING, CLOSE_BAD_MESSAGE, CLOSE_OTHER_TAB, CLOSE_IDLE])
 
 const wait_ms = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms) })
 playing_bar.querySelector('button')!.addEventListener('click', () => {
@@ -34,7 +34,7 @@ function start_reconnect(code: string) {
     net.is_reconnecting = true
     net.reconnect_code = code
     net.reconnect_attempt = 0
-    net.reconnect_deadline_ms = Date.now() + RECONNECT_WINDOW_MS
+    net.reconnect_deadline_ms = Date.now() + LOST_HOME_MS
     if (net.reconnect_tick_timer) clearInterval(net.reconnect_tick_timer)
     net.reconnect_tick_timer = setInterval(update_lost_banner, 250)
   }
@@ -88,7 +88,7 @@ export async function try_rejoin_on_reload(code: string) {
   net.is_reconnecting = true
   net.reconnect_code = code
   net.reconnect_attempt = 0
-  net.reconnect_deadline_ms = Date.now() + RECONNECT_WINDOW_MS
+  net.reconnect_deadline_ms = Date.now() + LOST_HOME_MS
   try {
     await connect()
     if (!net.is_reconnecting || net.is_other_tab || net.is_leaving) return
@@ -239,7 +239,7 @@ function handle_close(code: number) {
   if (net.is_other_tab) return
   if (NO_RETRY_CODES.has(code)) {
     stop_reconnect()
-    if (code === 4000) {
+    if (code === CLOSE_OTHER_TAB) {
       net.is_other_tab = true
       net.on_other_tab()
       forget_room()
@@ -280,9 +280,9 @@ function handle_close(code: number) {
 
 // wifi that is off closes nothing: he would stand still without a word
 setInterval(() => {
-  if (!party.is_playing || net.is_reconnecting || !net.socket || performance.now() - net.heard_ms < SILENT_MS) return
+  if (!party.is_playing || net.is_reconnecting || !net.socket || performance.now() - net.heard_ms < LOST_AFTER_MS) return
   disconnect()
-  handle_close(CLOSE_SILENT)
+  handle_close(CLOSE_LOST)
 }, 1000)
 
 // ---- what the server says
@@ -335,7 +335,7 @@ function receive(data: string | ArrayBuffer) {
       disconnect()
       forget_room()
       net.is_leaving = false
-      void come_home(CLOSED[1001])
+      void come_home(CLOSED[CLOSE_STOPPING])
       return
     }
     if (message.watching) {
