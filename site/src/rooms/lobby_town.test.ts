@@ -131,14 +131,82 @@ describe('lobby town', () => {
     assert.equal(a.close_code, null)
     assert.equal(b.close_code, null)
 
-    // rate limit closes spammy sender with 1008 while keeping room open
-    const spammer = game.connect('d')
+    // soft rate limit: 20 messages in 1s does NOT close the socket; newest position is flushed when window rolls over
+    const burst = game.connect('d')
+    await game.say(burst, { t: 'join', code: a.room.code })
+    a.bytes.length = 0
+    for (let i = 0; i < 20; i += 1) {
+      await game.lobby.message(burst, encode_town_pos(0, 100 + i, 200, 0, i < 19, false))
+    }
+    assert.equal(burst.close_code, null)
+    assert.equal(a.bytes.length, 15)
+    game.pass(1000)
+    assert.equal(a.bytes.length, 16)
+    const last = a.bytes.at(-1)!
+    assert.equal(new DataView(last.buffer).getUint16(2, true), 119)
+    assert.equal((last[6]! & 4) !== 0, false)
+
+    // hard spam limit (>100/s) closes only the bad sender with 1008
+    game.lobby.disconnect(burst)
+    const spammer = game.connect('e')
     await game.say(spammer, { t: 'join', code: a.room.code })
-    for (let i = 0; i < 16; i += 1) {
+    for (let i = 0; i < 101; i += 1) {
       await game.lobby.message(spammer, encode_town_pos(0, 100 + i, 200, 0, true, false))
     }
     assert.equal(spammer.close_code, 1008)
     assert.equal(a.close_code, null)
+  })
+
+  test('refresh updates numbers and offers, ready warns about a Guild helper, and spent gold skips helper safely', async () => {
+    const game = open_lobby()
+    const acc = make_town_account('a', 100)
+    const acc_b = make_town_account('b', 100)
+    const a = game.connect('a', acc.account)
+    const b = game.connect('b', acc_b.account)
+    await game.say(a, { t: 'new' })
+    await game.say(b, { t: 'join', code: a.room.code })
+    await game.say(a, { t: 'hero', id: 'iron_delver' })
+    const initial_gold = a.room.my_offers!.gold
+    assert.equal(initial_gold, 100)
+
+    // hire a helper in the room while having 100 gold
+    const offer = a.room.my_offers!.offers[0]!
+    await game.say(a, { t: 'helper_add', plate: offer.plate })
+    assert.equal(a.room.helpers!.length, 1)
+
+    // player shops in town, spending all gold so they can no longer afford the room helper
+    acc.buy_sword(100)
+    await game.say(a, { t: 'refresh' })
+    assert.equal(a.room.my_offers!.gold, 0)
+    // chosen room avatar is preserved on refresh
+    assert.equal(a.room.seats[0]!.hero, 'iron_delver')
+
+    // ready up: helper cannot be paid -> helper_skip with why='gold', never negative gold
+    await game.say(a, { t: 'ready', on: true })
+    await game.say(b, { t: 'ready', on: true })
+    game.pass(3000)
+    await loaded()
+    await loaded()
+    assert.equal(a.room.is_playing, true)
+    const skip = a.messages.find((m) => m.t === 'helper_skip')
+    assert.ok(skip, 'expected helper_skip when payer spent gold in town')
+    assert.equal(skip.why, 'gold')
+    assert.ok(acc.gold >= 0)
+
+    // second room: town-hired helper in save word 52 warns player on Ready
+    const g2 = open_lobby()
+    const w = make_save(100, 0)
+    w[52] = 1 // first Guild offer hired in town
+    const h_acc: Account = {
+      id: 'h1',
+      load_hero: async () => ({ name: 'Hero h1', avatar_id: 'moss_scout', level: 0, deepest_floor: 0, save_words: w.slice() }),
+    }
+    const h1 = g2.connect('h1', h_acc)
+    await g2.say(h1, { t: 'new' })
+    await g2.say(h1, { t: 'ready', on: true })
+    const notice = h1.messages.find((m) => m.t === 'notice')
+    assert.ok(notice, 'expected Guild helper notice on Ready')
+    assert.ok(notice.text.includes('Guild'))
   })
 
   test('in_guild flag updates room state only on change and newcomer sees existing positions', async () => {

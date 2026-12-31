@@ -15,7 +15,6 @@ export interface PartyOptions {
   // x, y and facing after a walk past the walls
   walk_local?: (x: number, y: number, dx: number, dy: number, ms: number) => number[] | null
   on_start?: () => void
-  on_town_room?: () => void
   on_rejoin_start?: () => void
   on_other_tab?: () => void
   on_end?: () => Promise<void>
@@ -33,6 +32,9 @@ export const net = {
   is_leaving: false,
   is_other_tab: false,
   is_reconnecting: false,
+  is_reconnecting_town: false,
+  // true when try_rejoin_on_reload froze local saves at frame 1 before knowing if the room is in town
+  needs_reload_on_town: false,
   reconnect_code: '',
   reconnect_attempt: 0,
   reconnect_deadline_ms: 0,
@@ -83,12 +85,15 @@ export const trip = {
 // the room, and who is in it
 export const party = {
   on_party_start: () => {},
-  on_town_room: () => {},
   // the last { t: 'room' } of the server, null outside of a room
   room: null as RoomMessage | null,
   heroes: [] as { id: string; label: string }[],
   // true while fighting together inside the real dungeon (dialog is closed)
   is_playing: false,
+  // true while waiting for reloadFromAccount after a trip (busy dialog must stay open)
+  is_reloading: false,
+  // true when I am inside the Guild Hall (room bar shrinks to one line)
+  is_in_guild: false,
   // true when I died or went home early while friends are still in the dungeon
   can_watch: false,
   is_watching: false,

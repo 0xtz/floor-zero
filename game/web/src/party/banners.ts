@@ -14,18 +14,23 @@ playing_bar.innerHTML =
   '<div class="party_bar_top">' +
   '<span class="party_bar_label">Room <button class="party_code_btn" type="button" title="Copy room link"><span class="party_code"></span></button></span>' +
   '<span class="party_bar_count" hidden></span>' +
+  '<button class="party_button party_helpers_btn" type="button" hidden>Helpers</button>' +
   '<button class="party_button party_watch_btn" type="button" hidden>Watch</button>' +
   '<button class="party_button party_leave_btn" type="button">Leave</button>' +
   '</div>' +
+  '<p class="party_bar_notice" hidden></p>' +
   '<ul class="party_bar_members"></ul>'
 document.body.append(playing_bar)
 const playing_label_el = playing_bar.querySelector('.party_bar_label')!
 const playing_code_el = playing_bar.querySelector('.party_code')!
 const playing_count_el = playing_bar.querySelector<HTMLElement>('.party_bar_count')!
+const playing_notice_el = playing_bar.querySelector<HTMLElement>('.party_bar_notice')!
 export const playing_copy_btn = playing_bar.querySelector<HTMLButtonElement>('.party_code_btn')!
+export const playing_helpers_btn = playing_bar.querySelector<HTMLButtonElement>('.party_helpers_btn')!
 export const playing_watch_btn = playing_bar.querySelector<HTMLButtonElement>('.party_watch_btn')!
 export const playing_leave_btn = playing_bar.querySelector<HTMLButtonElement>('.party_leave_btn')!
 const playing_members_el = playing_bar.querySelector<HTMLUListElement>('.party_bar_members')!
+let last_bar_key = ''
 
 // banner shown to a player who lies fallen and can be helped up by a friend
 export const down_banner = document.createElement('div')
@@ -76,30 +81,55 @@ export function show_party_toast(text: string) {
   }, TOAST_SHOW_MS)
 }
 
+export function reset_playing_bar_cache() {
+  last_bar_key = ''
+}
+
 export function update_playing_bar(is_seat_in_guild?: (seat: number) => boolean) {
   const room = party.room
   if (!playing_label_el || !room) return
-  playing_code_el.textContent = room.code
   const is_in_trip = party.is_playing
-  const show_watch = !is_in_trip && party.can_watch && room.is_playing
-  playing_watch_btn.hidden = !show_watch && !party.is_watching
-  playing_watch_btn.textContent = party.is_watching ? 'Town' : 'Watch'
+  const in_guild_me = party.is_in_guild && !is_in_trip
+  const show_helpers = !room.is_playing && !is_in_trip && !in_guild_me
+  const show_watch = !in_guild_me && ((!is_in_trip && party.can_watch && room.is_playing) || party.is_watching)
+  const show_count = !in_guild_me && !room.is_playing && room.count > 0
+  const show_members = !in_guild_me && !(is_in_trip && !party.is_watching)
+  const notice = net.is_reconnecting_town ? 'Connection lost · Reconnecting...' : ''
+  const sorted = room.seats.slice().sort((a, b) => a.seat - b.seat)
+  const helpers = room.helpers ?? []
+  const seat_parts = sorted.map(seat => {
+    const in_guild = seat.is_in_guild || is_seat_in_guild?.(seat.seat) === true
+    const status = room.is_playing
+      ? seat.is_in_trip ? 'in dungeon' : in_guild ? 'in the Guild' : 'in town'
+      : seat.is_ready ? 'ready' : in_guild ? 'in the Guild' : ''
+    return { seat, in_guild, status }
+  })
+  const key = [
+    room.code, room.me, room.is_playing ? 1 : 0, is_in_trip ? 1 : 0, in_guild_me ? 1 : 0,
+    party.is_watching ? 1 : 0, show_helpers ? 1 : 0, show_watch ? 1 : 0,
+    show_count ? room.count : 0, show_members ? 1 : 0, notice,
+    ...seat_parts.map(p => `${p.seat.seat}:${p.seat.name}:${p.status}:${p.in_guild ? 1 : 0}`),
+    ...helpers.map(h => `h:${h.id}:${h.name}:${h.role}:${h.owner_name}`),
+  ].join('|')
+  // avoid rebuilding DOM 20 times a second when nothing changed
+  if (key === last_bar_key) return
+  last_bar_key = key
 
-  const show_count = !room.is_playing && room.count > 0
+  playing_bar.classList.toggle('is_in_guild', in_guild_me)
+  playing_code_el.textContent = room.code
+  playing_helpers_btn.hidden = !show_helpers
+  playing_watch_btn.hidden = !show_watch
+  playing_watch_btn.textContent = party.is_watching ? 'Town' : 'Watch'
   playing_count_el.hidden = !show_count
   if (show_count) playing_count_el.textContent = `Going in ${room.count}`
+  playing_notice_el.hidden = !notice
+  if (notice) playing_notice_el.textContent = notice
 
-  const members = room.seats
-    .slice()
-    .sort((a, b) => a.seat - b.seat)
-    .map(seat => {
+  if (show_members) {
+    const items: HTMLLIElement[] = seat_parts.map(({ seat, in_guild, status }) => {
       const li = document.createElement('li')
       li.className = 'party_bar_member'
       if (seat.seat === room.me) li.classList.add('is_me')
-      const in_guild = seat.is_in_guild || is_seat_in_guild?.(seat.seat) === true
-      const status = room.is_playing
-        ? seat.is_in_trip ? 'in dungeon' : in_guild ? 'in the Guild' : 'in town'
-        : seat.is_ready ? 'ready' : in_guild ? 'in the Guild' : ''
       if (seat.is_ready && !room.is_playing) li.classList.add('is_ready')
       if (in_guild) li.classList.add('is_guild')
       const name_el = document.createElement('bdi')
@@ -114,8 +144,23 @@ export function update_playing_bar(is_seat_in_guild?: (seat: number) => boolean)
       }
       return li
     })
-  playing_members_el.replaceChildren(...members)
-  playing_members_el.hidden = is_in_trip && !party.is_watching
+    if (!room.is_playing) {
+      for (const h of helpers) {
+        const li = document.createElement('li')
+        li.className = 'party_bar_member is_helper'
+        const name_el = document.createElement('bdi')
+        name_el.className = 'party_bar_name'
+        name_el.textContent = h.name
+        const tag = document.createElement('span')
+        tag.className = 'party_bar_state'
+        tag.textContent = `${h.role} · ${h.owner_name}`
+        li.append(name_el, tag)
+        items.push(li)
+      }
+    }
+    playing_members_el.replaceChildren(...items)
+  }
+  playing_members_el.hidden = !show_members
 }
 
 export function update_party_banners() {
@@ -150,6 +195,7 @@ export function update_party_banners() {
 
 export function stop_reconnect() {
   net.is_reconnecting = false
+  net.is_reconnecting_town = false
   net.reconnect_code = ''
   net.reconnect_attempt = 0
   net.reconnect_deadline_ms = 0
@@ -157,10 +203,11 @@ export function stop_reconnect() {
   if (net.reconnect_timer) { clearTimeout(net.reconnect_timer); net.reconnect_timer = null }
   if (net.reconnect_tick_timer) { clearInterval(net.reconnect_tick_timer); net.reconnect_tick_timer = null }
   lost_banner.hidden = true
+  update_playing_bar()
 }
 
 export function update_lost_banner() {
-  if (!net.is_reconnecting) {
+  if (!net.is_reconnecting || net.is_reconnecting_town) {
     lost_banner.hidden = true
     return
   }

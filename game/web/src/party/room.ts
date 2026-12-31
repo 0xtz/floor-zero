@@ -1,14 +1,19 @@
 // the room: who is here, which hero I take, and hiring a helper
 import { MAX_PARTY_FIGHTERS } from '../../../../site/src/shared/blood_numbers.ts'
 import { type RoomHelper, type RoomMessage, type Seat } from '../../../../site/src/shared/party_protocol.ts'
-import { party_toast, playing_bar, stop_reconnect, update_playing_bar } from './banners.ts'
+import { party_toast, playing_bar, reset_playing_bar_cache, stop_reconnect, update_playing_bar } from './banners.ts'
 import { save_rejoin_code } from './rejoin_code.ts'
 import { net, party } from './state.ts'
 import { is_seat_in_guild, remove_missing_town_seats, reset_town_sender } from './town.ts'
 import {
   dialog, heroes_el, offer_list_el, offers_el, offers_gold_el,
-  set_room_in_address, show_picture,
+  set_room_in_address, show_picture, show_view, view,
 } from './window.ts'
+
+let on_town_reload: () => void = () => {}
+export function set_town_reload_handler(fn: () => void) {
+  on_town_reload = fn
+}
 
 export function show_room(next: RoomMessage) {
   const is_new_room = !party.room
@@ -23,7 +28,28 @@ export function show_room(next: RoomMessage) {
   remove_missing_town_seats(new Set(next.seats.map(({ seat }) => seat)))
   for (const el of dialog.querySelectorAll('.party_code')) el.textContent = party.room.code
 
+  // keep the busy dialog open until reloadFromAccount finishes after a trip
+  if (party.is_reloading) {
+    update_playing_bar(is_seat_in_guild)
+    return
+  }
+
+  // reloaded while in a town room: try_rejoin_on_reload froze saves at frame 1, so reload cleanly via on_end
+  if (net.needs_reload_on_town && !next.is_playing) {
+    net.needs_reload_on_town = false
+    stop_reconnect()
+    update_playing_bar(is_seat_in_guild)
+    on_town_reload()
+    return
+  }
+
+  if (net.is_reconnecting_town) {
+    stop_reconnect()
+    reset_town_sender()
+  }
+
   if (party.room.is_playing) {
+    net.needs_reload_on_town = false
     const me_seat = party.room.seats.find(({ seat }) => seat === party.room!.me)
     const should_play = party.is_playing || me_seat?.is_in_trip === true
     if (should_play) {
@@ -39,12 +65,10 @@ export function show_room(next: RoomMessage) {
     return
   }
 
-  // in town with the room: close the window so everyone walks in town together
+  // in town with the room: never release in_party here (only on_end after reloadFromAccount does)
   party.is_playing = false
   party.can_watch = false
   party.is_watching = false
-  party.is_picking_helper = false
-  party.on_town_room()
   if (is_new_room || was_playing) reset_town_sender()
   const sorted = [...party.room.seats].sort((a, b) => a.seat - b.seat)
   party.names = sorted.map(({ name }) => name)
@@ -52,7 +76,23 @@ export function show_room(next: RoomMessage) {
   document.body.append(party_toast)
   playing_bar.hidden = false
   update_playing_bar(is_seat_in_guild)
+  if (dialog.open && view === 'room') {
+    show_room_dialog()
+    return
+  }
+  party.is_picking_helper = false
   if (dialog.open) dialog.close()
+}
+
+export function open_helpers_dialog() {
+  if (!party.room || party.is_playing || party.room.is_playing || party.is_reloading) return
+  party.is_picking_helper = false
+  show_room_dialog()
+  show_view('room')
+}
+
+export function clear_room_bar() {
+  reset_playing_bar_cache()
 }
 
 export function show_room_dialog() {

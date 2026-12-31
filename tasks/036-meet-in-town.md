@@ -78,3 +78,22 @@ Friends who make or join a room stand together in the town first, see each other
 - `docker build -f Dockerfile.rooms .`: succeeded (1.4 s).
 - Headless Chrome E2E (throwaway Postgres `fz036-pg` on `127.0.0.1:55436`, removed afterwards; server on `127.0.0.1:8126`): solo guest enters floor 1 alone; 3 browsers create/join room in town, walk smoothly and see each other's names; Alice enters Guild Hall and Bob sees `"in the Guild"` with Alice hidden from town; DB lock `in_party_since` stays 0 in town and becomes 3/2 only when a trip starts; early exit returns Alice to town while Bob stays in dungeon; all returning brings everyone back into the same room (`PBRGP`, locks = 0) and trip 2 starts cleanly. Screenshots saved in `/tmp/fz036/`.
 - Open points: the room bar in the top-right corner slightly overlaps the leftmost Guild helper's `RANK E` label inside the Guild Hall (`04-alice-in-guild.png`); pre-existing `localStorage` vs direct `/api/stats` conflict was noted during the first E2E script run (normal in-game Guild shopping updates both together).
+
+## Changed when the parent checked it
+0. Merged `main` (step 035) into `t3/036-friends-meet-in-town` (`b9ef5d9`), keeping 035's `party_game.ts` (`read_state_packet`, `to_send_players`/`to_send_packets`, `Math.max(0, ...)`, `state.place`, `state.is_died_text`) and adding only `on_player_done` and `is_player_active`. Moved `PartyGameOptions` and `seats_of` to `party_player.ts` so `party_game.ts` stays at 498 lines.
+1. Removed `on_town_room` from `window.ts`, `state.ts`, `create_party.ts`, and `room.ts`. Only `on_end` sets `in_party = false` after `reloadFromAccount()` succeeds. Added `party.is_reloading` so `show_room` never closes the busy dialog mid-reload, and `net.needs_reload_on_town` so reloading while in a town room also reloads cleanly via `on_end`. Verified with a 2 s delayed `GET /api/stats` E2E test (`dialog_locked = true`, `POSTs during reload = 0`).
+2. Restored the Helpers window via a `Helpers` button on the room bar (only before a trip, hidden inside the Guild). Removed the old `Ready` button and Leave button from that dialog (renamed to `Helpers · Room CODE`, with `Close` / `Esc` returning to town without leaving the room). Shown hired helpers directly in the room bar.
+3. Added `{ t: 'refresh' }` (bumped `PARTY_VERSION = 6`) and `refresh_member` / `refresh_room` in `lobby.ts`. Fresh hero numbers and offers are reloaded when opening `Helpers` (after flushing save), when pressing `Ready`, and after a trip ends (`on_empty`). Verified spent gold skips an unaffordable room helper cleanly (`helper_skip`, `why: 'gold'`, never negative gold).
+4. When pressing `Ready` with a Guild-hired helper in save word 52 (`& 7`), the server sends a private notice: `"Your helper from the Guild stays home, you get the gold back. For the party use Helpers."`
+5. Changed `TOWN_POS` rate limiting in `lobby.ts` to soft-drop above 15/s (keeping the newest position in `pending_town_pos` and flushing it on `advance()` so the final stopping place always arrives) and close with `1008` only above 100/s.
+6. Added key-based caching (`last_bar_key`) to `update_playing_bar` and removed the per-tick `update_playing_bar()` call in `trip.ts` so the DOM is never rebuilt when nothing changed.
+7. Added quiet town reconnect (`net.is_reconnecting_town`) on unexpected close in town: hero keeps walking, saves are not paused, bar shows `"Connection lost · Reconnecting..."`, no blocking modal.
+8. Added `.is_in_guild` compact mode to `.party_playing_bar`, collapsing it to one small line (`Room CODE  LEAVE`) inside the Guild Hall so helper plates stay uncovered.
+9. Updated `site/src/components/about/friends.tsx`: removed `"Rooms are not open everywhere yet"` and described hiring helpers from the `Helpers` button on the room bar.
+
+### Review check results
+- `bun run --cwd site build` & `typecheck`: passed
+- `bun run --cwd site test`: 85 pass, 0 fail (including soft/hard `TOWN_POS` rate limits, `refresh`, Guild helper warning, and unaffordable helper skip in `lobby_town.test.ts`)
+- `bun run --cwd site test:game`: passed
+- `docker build -f Dockerfile.rooms .`: succeeded
+- Headless Chrome E2E (`e2e_review.mjs` on `127.0.0.1:8126`, throwaway Postgres `fz036-pg` on `127.0.0.1:55436`, removed): passed all 8 checks, screenshots in `/tmp/fz036/review-*.png`.

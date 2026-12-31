@@ -4,12 +4,12 @@ import {
   MSG_TOWN_POS, PARTY_VERSION, type ServerMessage,
 } from '../../../../site/src/shared/party_protocol.ts'
 import {
-  down_banner, party_toast, playing_bar, playing_copy_btn, playing_leave_btn, playing_watch_btn,
-  show_party_toast, stop_reconnect, update_lost_banner, update_party_banners, update_playing_bar, watch_banner,
+  down_banner, party_toast, playing_bar, playing_copy_btn, playing_helpers_btn, playing_leave_btn, playing_watch_btn,
+  reset_playing_bar_cache, show_party_toast, stop_reconnect, update_lost_banner, update_party_banners, update_playing_bar, watch_banner,
 } from './banners.ts'
 import { CLOSED, REFUSALS, send } from './messages.ts'
 import { save_rejoin_code } from './rejoin_code.ts'
-import { show_room } from './room.ts'
+import { open_helpers_dialog, set_town_reload_handler, show_room } from './room.ts'
 import { net, party, trip } from './state.ts'
 import { clear_town_friends, is_seat_in_guild, receive_town_pos } from './town.ts'
 import { receive_binary } from './trip.ts'
@@ -82,19 +82,40 @@ function toggle_watch() {
   update_party_banners()
 }
 
+async function open_helpers() {
+  if (!party.room || party.is_playing || party.room.is_playing || party.is_reloading) return
+  if (!net.is_reconnecting_town) {
+    net.save()
+    const is_saved = await net.account.sendLastSave()
+    if (!is_saved) {
+      show_party_toast('Could not save your hero. Try again.')
+      return
+    }
+    send({ t: 'refresh' })
+  }
+  open_helpers_dialog()
+}
+
+set_town_reload_handler(() => { void come_home('', true) })
 playing_copy_btn.addEventListener('click', () => { void copy_room_link() })
+playing_helpers_btn.addEventListener('click', () => { void open_helpers() })
 playing_watch_btn.addEventListener('click', () => { toggle_watch() })
 playing_leave_btn.addEventListener('click', () => { leave_party() })
 
-function start_reconnect(code: string) {
+function start_reconnect(code: string, is_town = false) {
   if (net.is_other_tab || net.is_leaving || net.version_mismatch) return
   if (!net.is_reconnecting) {
     net.is_reconnecting = true
+    net.is_reconnecting_town = is_town
     net.reconnect_code = code
     net.reconnect_attempt = 0
     net.reconnect_deadline_ms = Date.now() + LOST_HOME_MS
-    if (net.reconnect_tick_timer) clearInterval(net.reconnect_tick_timer)
-    net.reconnect_tick_timer = setInterval(update_lost_banner, 250)
+    if (!is_town) {
+      if (net.reconnect_tick_timer) clearInterval(net.reconnect_tick_timer)
+      net.reconnect_tick_timer = setInterval(update_lost_banner, 250)
+    } else {
+      update_playing_bar(is_seat_in_guild)
+    }
   }
   schedule_reconnect()
 }
@@ -103,9 +124,16 @@ function schedule_reconnect() {
   if (!net.is_reconnecting || net.is_other_tab || net.is_leaving) return
   const now = Date.now()
   if (now >= net.reconnect_deadline_ms) {
+    const was_town = net.is_reconnecting_town
+    const old_code = net.reconnect_code
     stop_reconnect()
     forget_room()
-    void come_home('The connection was lost. Your hero went home with what he had.')
+    if (was_town) {
+      code_input.value = old_code
+      show_friends('The connection was lost. Press Join to go back in.')
+    } else {
+      void come_home('The connection was lost. Your hero went home with what he had.')
+    }
     return
   }
   const delay = RECONNECT_DELAYS_MS[Math.min(net.reconnect_attempt, RECONNECT_DELAYS_MS.length - 1)]
@@ -123,9 +151,16 @@ function schedule_reconnect() {
 export async function try_reconnect() {
   if (!net.is_reconnecting || net.is_other_tab || net.is_leaving) return
   if (Date.now() >= net.reconnect_deadline_ms) {
+    const was_town = net.is_reconnecting_town
+    const old_code = net.reconnect_code
     stop_reconnect()
     forget_room()
-    void come_home('The connection was lost. Your hero went home with what he had.')
+    if (was_town) {
+      code_input.value = old_code
+      show_friends('The connection was lost. Press Join to go back in.')
+    } else {
+      void come_home('The connection was lost. Your hero went home with what he had.')
+    }
     return
   }
   net.reconnect_next_ms = 0
@@ -141,9 +176,11 @@ export async function try_reconnect() {
 
 export async function try_rejoin_on_reload(code: string) {
   net.on_rejoin_start()
+  net.needs_reload_on_town = true
   show_busy('Rejoining your room...', false)
   save_rejoin_code(code)
   net.is_reconnecting = true
+  net.is_reconnecting_town = false
   net.reconnect_code = code
   net.reconnect_attempt = 0
   net.reconnect_deadline_ms = Date.now() + LOST_HOME_MS
@@ -156,6 +193,7 @@ export async function try_rejoin_on_reload(code: string) {
     // wait for account state to know if the user is signed out
     if (net.account.getState() === 'guest') {
       stop_reconnect()
+      net.needs_reload_on_town = false
       save_rejoin_code('')
       return show_login(code)
     }
@@ -240,8 +278,12 @@ export function disconnect() {
 export function forget_room() {
   stop_reconnect()
   clear_town_friends()
+  reset_playing_bar_cache()
+  net.needs_reload_on_town = false
   party.room = null
   party.is_playing = false
+  party.is_reloading = false
+  party.is_in_guild = false
   party.can_watch = false
   party.is_watching = false
   party.is_picking_helper = false
@@ -283,9 +325,14 @@ function leave_party() {
 // the server saves him first, then he is loaded here. keeps the room open when `stay_in_room` is true
 async function come_home(text = '', stay_in_room = false) {
   const mine = ++net.attempt
+  party.is_reloading = true
   // no button: nothing moves in town before he is here, and who still hits with Space would press it
   show_busy(`${text || 'Saving your hero...'} You can move again in a moment.`, false)
-  await net.on_party_end()
+  try {
+    await net.on_party_end()
+  } finally {
+    if (mine === net.attempt) party.is_reloading = false
+  }
   if (mine !== net.attempt) return
   if (text && !stay_in_room) show_friends(text)
   else {
@@ -333,7 +380,12 @@ function handle_close(code: number) {
   }
   if (party.is_playing && !party.is_watching) {
     trip.is_still = true
-    start_reconnect(party.room.code)
+    start_reconnect(party.room.code, false)
+    return
+  }
+  if (!party.is_playing && !party.is_watching && !party.is_reloading) {
+    // quiet reconnect in town: keep walking without opening a modal or pausing saves
+    start_reconnect(party.room.code, true)
     return
   }
   const was_playing = party.is_playing
@@ -383,9 +435,14 @@ function receive(data: string | ArrayBuffer) {
   if (message.t === 'no') {
     net.attempt++
     if (net.is_reconnecting && (message.why === 'code' || message.why === 'full')) {
+      const was_town = net.is_reconnecting_town
       stop_reconnect()
       forget_room()
-      void come_home('The trip ended while you were away. Your hero is back in town with what he had.')
+      if (was_town) {
+        show_friends(REFUSALS[message.why]?.(message) ?? 'The room is gone.')
+      } else {
+        void come_home('The trip ended while you were away. Your hero is back in town with what he had.')
+      }
       return
     }
     show_friends(REFUSALS[message.why]?.(message) ?? 'That did not work. Try again.')
@@ -438,7 +495,7 @@ function receive(data: string | ArrayBuffer) {
     if (still_in_room) {
       party.is_playing = false
       party.is_watching = false
-      party.can_watch = false
+      party.can_watch = party.room?.is_playing === true
       trip.last_tick_state = null
       trip.has_pos = false
       trip.state_history = []

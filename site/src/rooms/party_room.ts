@@ -38,6 +38,8 @@ export interface Member {
   offers: PlayerOffers | null
   // last validated town picture sent to friends in the same room (picture only)
   town_pos?: Uint8Array | null
+  // newest town position kept when dropping excess packets above the soft rate limit
+  pending_town_pos?: Uint8Array | null
   is_in_guild?: boolean
   pos_window_ms?: number
   pos_count?: number

@@ -3,10 +3,11 @@
 import { DOOR_AWAY, IS_GUILD_ROOM } from '../../../../site/src/shared/blood_numbers.ts'
 import type { Point } from '../types.ts'
 import { enter, toggle_ready, try_reconnect, try_rejoin_on_reload } from './connection.ts'
+import { update_playing_bar } from './banners.ts'
 import { CODE, IS_GATE, gate, has_rooms } from './gate.ts'
 import { read_rejoin_code } from './rejoin_code.ts'
 import { type PartyOptions, net, party, trip } from './state.ts'
-import { get_town_friends, send_my_town_pos } from './town.ts'
+import { get_town_friends, is_seat_in_guild, send_my_town_pos } from './town.ts'
 import { get_friend_names, get_party_overlays, tick_party } from './trip.ts'
 import { NO_CODE, code_input, dialog, is_busy_with, set_room_in_address, show_busy, show_friends } from './window.ts'
 
@@ -26,7 +27,6 @@ export function create_party(options: PartyOptions) {
   if (options.apply_state) trip.apply_party_state = options.apply_state
   if (options.walk_local) trip.walk_local = options.walk_local
   if (options.on_start) party.on_party_start = options.on_start
-  if (options.on_town_room) party.on_town_room = options.on_town_room
   if (options.on_rejoin_start) net.on_rejoin_start = options.on_rejoin_start
   if (options.on_other_tab) net.on_other_tab = options.on_other_tab
   if (options.on_end) net.on_party_end = options.on_end
@@ -96,17 +96,21 @@ export function create_party(options: PartyOptions) {
       else if (!is_away && is_busy_with(STILL_AWAY)) dialog.close()
       const [hero_x, hero_y, facing] = state
       const is_in_guild = state[9] === IS_GUILD_ROOM
+      if (party.is_in_guild !== is_in_guild) {
+        party.is_in_guild = is_in_guild
+        if (party.room) update_playing_bar(is_seat_in_guild)
+      }
       Object.assign(gate, { hero_x, hero_y, x: state[7], y: state[8], is_town: state[9] === IS_GATE })
       if (!gate.is_town) { gate.is_off = false; gate.let_in_until = 0 }
       else if (Math.hypot(hero_x - gate.x, hero_y - gate.y) > DOOR_AWAY) gate.is_off = true
-      if (party.room) {
-        if (!party.room.is_playing) {
+      if (party.room && !party.is_reloading) {
+        if (!party.room.is_playing && !net.is_reconnecting_town) {
           const me = party.room.seats.find(({ seat }) => seat === party.room!.me)
           if (me?.is_ready && (is_in_guild || !gate.is_town || Math.hypot(hero_x - gate.x, hero_y - gate.y) > GATE_READY_LEAVE_PX)) {
             void toggle_ready(false)
           }
         }
-        if (state[10] === 0 && !net.account.isInParty()) {
+        if (state[10] === 0 && !net.account.isInParty() && !net.is_reconnecting_town) {
           send_my_town_pos(hero_x, hero_y, facing, is_in_guild)
         }
       }

@@ -9,9 +9,6 @@ export function FriendsBand() {
       <p>
         2 or 3 friends can go down together. Everybody needs an account. There are at most {RULES.MAX_PARTY_FIGHTERS} fighters, helpers included.
       </p>
-      <p>
-        <strong>Rooms are not open everywhere yet.</strong> If the game does not ask you at the dungeon gate, you play alone for now.
-      </p>
 
       <h3 className="about_sub">Start a room</h3>
       <ol className="about_list">
@@ -26,7 +23,7 @@ export function FriendsBand() {
         <li>After the trip everyone is back in town in the same room and can go again. If you die or leave early, you stand in town and can watch the others from the bar.</li>
       </ol>
       <p>
-        Nobody is the boss of the room. Nobody can throw out another player. Whoever has the code can come in. In the room, every player can put helpers from their own Guild offers on an empty place. They pay for it when the countdown ends. If a friend comes and the room is full, the helper hired last leaves and the gold comes back. A helper follows the player who paid, and leaves when that player goes home or falls.
+        Nobody is the boss of the room. Nobody can throw out another player. Whoever has the code can come in. Before a trip, use the Helpers button on the room bar to put helpers from your own Guild offers on an empty place (or to change your hero for the room). You pay when the countdown ends. A helper hired inside the Guild stays home when a party trip starts and you get the gold back. If a friend comes and the room is full, the helper hired last leaves and the gold comes back. A helper follows the player who paid, and leaves when that player goes home or falls.
       </p>
 
       <h3 className="about_sub">In the dungeon</h3>

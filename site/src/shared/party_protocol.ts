@@ -5,7 +5,7 @@ import {
   TOWN_COLS, TOWN_ROWS, TOWN_TILE,
 } from './blood_numbers'
 
-export const PARTY_VERSION = 5
+export const PARTY_VERSION = 6
 
 export const MIN_PLAYERS = 2
 export const CODE_LENGTH = 5
@@ -55,6 +55,7 @@ export type ServerMessage =
 export type ClientMessage =
   | { t: 'new' }
   | { t: 'leave' }
+  | { t: 'refresh' }
   | { t: 'join'; code: string }
   | { t: 'ready'; on: boolean }
   | { t: 'hero'; id: string }

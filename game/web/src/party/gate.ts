@@ -53,7 +53,7 @@ const ACTIONS: Record<string, (() => void) | undefined> = {
     render_offers(true)
     find('[data-do="open_hire"]')?.focus()
   },
-  ready: () => send({ t: 'ready', on: !party.room!.seats.find(({ seat }) => seat === party.room!.me)!.is_ready }),
+  ready: undefined,
   reload: () => location.reload(),
   close: () => dialog.close(),
 }

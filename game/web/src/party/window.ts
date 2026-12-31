@@ -39,7 +39,7 @@ const HTML = `
   </section>
   <section class="party_panel is_wide" data-view="room">
     <div class="party_top">
-      <h1 class="party_title">Room <span class="party_code"></span></h1>
+      <h1 class="party_title">Helpers · Room <span class="party_code"></span></h1>
       <button class="party_button" type="button" data-do="copy">Copy link</button>
     </div>
     <ol class="party_places"></ol>
@@ -57,8 +57,7 @@ const HTML = `
     </fieldset>
     <p class="party_status" role="status"></p>
     <div class="party_row">
-      <button class="party_button is_primary" type="button" data-do="ready">Ready</button>
-      <button class="party_button is_quiet" type="button" data-do="close">Leave</button>
+      <button class="party_button is_primary" type="button" data-do="close">Close</button>
     </div>
   </section>
   <section class="party_panel" data-view="reload">
@@ -96,7 +95,6 @@ const views = [...dialog.querySelectorAll<HTMLElement>('[data-view]')]
 export const code_input = find<HTMLInputElement>('#party_code')
 export const message_el = find('.party_message')
 export const status_el = find('.party_status')
-export const ready_button = find('[data-do="ready"]')
 export const heroes_el = find('.party_heroes > div')
 export const offers_el = find('.party_offers')
 export const offer_list_el = find('.party_offer_list')
@@ -108,8 +106,8 @@ export function show_view(name: string) {
   if (view === name && dialog.open) return
   view = name
   for (const el of views) el.hidden = el.dataset.view !== name
-  // escape goes back to town, but must not throw anybody out of a room or override other-tab lock
-  dialog.closedBy = name === 'room' || name === 'other_tab' || name === 'reload' ? 'none' : 'closerequest'
+  // escape returns to town from the helpers window, but must not override other-tab/reload lock
+  dialog.closedBy = name === 'other_tab' || name === 'reload' ? 'none' : 'closerequest'
   if (!dialog.open) dialog.showModal()
   const first = name === 'friends' && code_input.value ? code_input : find(`[data-view="${name}"] :is(.is_primary, .is_quiet)`)
   first?.focus()

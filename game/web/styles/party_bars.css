@@ -110,6 +110,25 @@
   color: var(--color_copper);
 }
 
+.party_bar_member.is_helper .party_bar_name {
+  color: var(--color_muted);
+}
+
+.party_bar_notice {
+  margin: 0;
+  color: var(--color_rivet);
+  font-size: 11px;
+}
+
+.party_bar_notice[hidden] {
+  display: none;
+}
+
+/* inside the Guild Hall shrink to one compact line so helper plates stay uncovered */
+.party_playing_bar.is_in_guild {
+  padding: 4px 8px;
+}
+
 /* friend name tag drawn over their head in their hero color (mine is never shown) */
 .map_name {
   position: absolute;
