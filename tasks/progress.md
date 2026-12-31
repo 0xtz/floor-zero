@@ -200,3 +200,8 @@ Free hero switching. Skills not decided, so not changed.
 - [~] `025-monster-rush` - 1 floor in 8 wakes up: 2 s warning, 20 s of monsters, double stones and a crystal. No monsters come out at the south entrance any more
   - Task file: `tasks/025-monster-rush.md`
   - Validation: 196 Blood tests, 90 site tests, web tests, types and build pass. Alone the bot needs potions, floor 7 is the hardest (18%), running always works. The user has not played it yet
+- [~] `035-party-speed` - the party server makes less garbage and never skips a step (user, 2026-12-31)
+  - Task file: `tasks/035-party-speed.md`
+- [~] `036-meet-in-town` - friends stand together in the town first, and go down together with X at the gate (user, 2026-12-31)
+  - Task file: `tasks/036-meet-in-town.md`
+  - Validation: 85 site tests, web tests, types, builds and two browser tests with 2 players pass. The user has not played it yet

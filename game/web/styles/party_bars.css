@@ -1,16 +1,16 @@
 /* over the game with friends: names, lying down, watching, connection lost */
 
-/* compact bar shown while fighting in a party dungeon */
+/* compact bar shown in a party room (in town and in the dungeon) */
 .party_playing_bar {
   position: fixed;
   /* under the buttons of the HUD */
   top: 62px;
   right: 14px;
   z-index: 40;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 10px;
+  display: grid;
+  gap: 4px;
+  max-width: 300px;
+  padding: 6px 10px;
   background: rgb(16 25 28 / 0.88);
   border: 1px solid var(--color_copper);
   color: var(--color_text);
@@ -21,14 +21,112 @@
   display: none;
 }
 
+.party_bar_top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.party_code_btn {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--color_gold);
+  font: inherit;
+  cursor: pointer;
+}
+
+.party_code_btn:hover {
+  text-decoration: underline;
+}
+
+.party_bar_count {
+  color: var(--color_gold);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.party_bar_count[hidden] {
+  display: none;
+}
+
 .party_playing_bar .party_code {
   color: var(--color_gold);
 }
 
 .party_playing_bar .party_button {
-  min-height: 28px;
-  padding: 2px 10px;
+  min-height: 26px;
+  padding: 2px 8px;
   font-size: 11px;
+}
+
+.party_playing_bar .party_button[hidden] {
+  display: none;
+}
+
+.party_bar_members {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.party_bar_members[hidden] {
+  display: none;
+}
+
+.party_bar_member {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.party_bar_name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color_text);
+}
+
+.party_bar_member.is_me .party_bar_name {
+  color: var(--color_gold);
+}
+
+.party_bar_state {
+  color: var(--color_muted);
+  white-space: nowrap;
+}
+
+.party_bar_member.is_ready .party_bar_state {
+  color: var(--color_hp);
+  font-weight: 700;
+}
+
+.party_bar_member.is_guild .party_bar_state {
+  color: var(--color_copper);
+}
+
+.party_bar_member.is_helper .party_bar_name {
+  color: var(--color_muted);
+}
+
+.party_bar_notice {
+  margin: 0;
+  color: var(--color_rivet);
+  font-size: 11px;
+}
+
+.party_bar_notice[hidden] {
+  display: none;
+}
+
+/* inside the Guild Hall shrink to one compact line so helper plates stay uncovered */
+.party_playing_bar.is_in_guild {
+  padding: 4px 8px;
 }
 
 /* friend name tag drawn over their head in their hero color (mine is never shown) */

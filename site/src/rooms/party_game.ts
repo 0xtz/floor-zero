@@ -2,35 +2,29 @@
 // Browsers send only keys; this class steps the party 20 times a second, sends each player their own state,
 // and saves heroes to the database on every new floor and when each player finishes, leaves, or disconnects.
 import { PARTY_HEARTBEAT_MS } from '../lib/party-lock'
-import { PARTY_PLACES_AT } from '../shared/blood_numbers'
 import { PLACE_DOWN, PLACE_HOME } from '../shared/game_exports'
 import { CLOSE_BAD_MESSAGE, CLOSE_LOST, LOST_AFTER_MS, LOST_HOME_MS, STEP_MS } from '../shared/party_protocol'
-import { type PartyHelperInput, type SkippedHelper, hire_helpers } from './hire_helpers'
+import { type SkippedHelper, hire_helpers } from './hire_helpers'
 import { send } from './lobby_messages'
-import { type DungeonState, PartyDungeon } from './party_dungeon'
+import { PartyDungeon } from './party_dungeon'
 import { words_or_fresh } from './party_offers'
-import { type PartyPlayerInput, type PartyPlayerState, new_player } from './party_player'
+import { type PartyGameOptions, type PartyPlayerInput, type PartyPlayerState, new_player, seats_of } from './party_player'
 import { PartySaves } from './party_saves'
-import { PARTY_FLOOR_OFFSET, decode_party_keys, encode_party_state } from './party_wire'
+import { decode_party_keys } from './party_wire'
 import { MAX_CATCHUP_STEPS, MAX_CLIENT_MSG_BYTES, type RoomSocket } from './room'
 
 // input rate limit: up to 60 key messages/second with a short burst allowance
 const RATE_WINDOW_MS = 1000
 const MAX_MSGS_PER_WINDOW = 60
 
-export interface PartyGameOptions {
-  seed?: number
-  now?: () => number
-  on_empty?: () => void
-  refresh_locks?: (account_ids: string[]) => Promise<void>
-  helpers?: readonly PartyHelperInput[]
-}
+export type { PartyGameOptions }
 
 export class PartyGame {
   private readonly dungeon: PartyDungeon
   private readonly saves: PartySaves<PartyPlayerState>
   private readonly now_fn: () => number
   private readonly on_empty?: () => void
+  private readonly on_player_done?: () => void
   private readonly refresh_locks?: (account_ids: string[]) => Promise<void>
   private readonly players_by_socket = new Map<RoomSocket, PartyPlayerState>()
   private readonly players: PartyPlayerState[] = []
@@ -48,6 +42,7 @@ export class PartyGame {
     }
     this.now_fn = options.now ?? (() => performance.now())
     this.on_empty = options.on_empty
+    this.on_player_done = options.on_player_done
     this.refresh_locks = options.refresh_locks
     this.last_time_ms = this.now_fn()
     this.last_heartbeat_ms = this.last_time_ms
@@ -108,15 +103,14 @@ export class PartyGame {
     return this.players.some((p) => p.account_id === account_id && !p.is_done)
   }
 
+  // true while the player is still inside the running dungeon (not home, dead, or watching)
+  is_player_active(account_id: string): boolean {
+    if (this.dungeon.is_closed || this.is_finished) return false
+    return this.players.some((p) => p.account_id === account_id && !p.is_done && !p.is_watching)
+  }
+
   get_seats() {
-    return this.players.map((p) => ({
-      seat: p.seat,
-      name: p.name,
-      hero: p.avatar_id,
-      level: p.level,
-      floor: p.deepest_floor,
-      is_ready: true,
-    }))
+    return seats_of(this.players)
   }
 
   get has_pending_saves(): boolean {
@@ -249,13 +243,13 @@ export class PartyGame {
     if (this.dungeon.is_closed) return
     const player = this.players.find((p) => p.account_id === account_id && !p.is_done && p.is_connected)
     if (!player) return
-    const state = this.dungeon.read_state(player.who)
-    if (state) this.send_state(player, state)
+    const state = this.dungeon.read_state_packet(player.who, this.tick_count, player.last_seq)
+    if (state) this.send_packet(player, state.packet)
   }
 
-  private send_state(player: PartyPlayerState, { floats, text }: DungeonState): void {
+  private send_packet(player: PartyPlayerState, packet: Uint8Array): void {
     try {
-      player.socket.send(encode_party_state(player.who, this.tick_count, player.last_seq, floats, text))
+      player.socket.send(packet)
     } catch {
       this.remove_player(player.socket)
     }
@@ -299,9 +293,14 @@ export class PartyGame {
     this.last_time_ms = now_ms
     this.accumulator_ms += elapsed
 
-    let steps = Math.floor(this.accumulator_ms / STEP_MS)
+    let steps = Math.max(0, Math.floor(this.accumulator_ms / STEP_MS))
     if (steps === 0) {
-      return 0
+      // fire up to 1 ms early so timer jitter never skips a tick and stalls for 100 ms;
+      // accumulator_ms goes slightly negative so the long-run rate stays exactly 20 Hz
+      if (this.accumulator_ms < STEP_MS - 1) {
+        return 0
+      }
+      steps = 1
     }
     if (steps > MAX_CATCHUP_STEPS) {
       steps = MAX_CATCHUP_STEPS
@@ -408,68 +407,76 @@ export class PartyGame {
 
   private broadcast_and_check_saves(): void {
     let current_floor = this.last_floor
-    const newly_dead: PartyPlayerState[] = []
-    const states = new Map<PartyPlayerState, DungeonState>()
+    let any_home = false
+    let newly_dead: PartyPlayerState[] | null = null
+    const to_send_players: PartyPlayerState[] = []
+    const to_send_packets: Uint8Array[] = []
 
     for (const p of this.players) {
       if (p.is_done && !p.is_watching) {
         continue
       }
-      const state = this.dungeon.read_state(p.who)
+      const state = this.dungeon.read_state_packet(p.who, this.tick_count, p.last_seq)
       if (!state) {
         continue
       }
-      const { floats, text } = state
 
-      const floor = Math.round(floats[PARTY_FLOOR_OFFSET] ?? 0)
-      if (floor > current_floor) {
-        current_floor = floor
+      if (state.floor > current_floor) {
+        current_floor = state.floor
       }
 
       if (p.is_watching) {
-        states.set(p, state)
+        to_send_players.push(p)
+        to_send_packets.push(state.packet)
         continue
       }
 
-      const place = Math.round(floats[PARTY_PLACES_AT + p.who * 2] ?? 0)
       const was_down = p.was_down
       // who was helped up is not dead when he goes home later
-      p.was_down = place === PLACE_DOWN
+      p.was_down = state.place === PLACE_DOWN
 
-      if (place === PLACE_HOME) {
-        const is_dead = was_down || new TextDecoder().decode(text).startsWith('You died.')
+      if (state.place === PLACE_HOME) {
+        any_home = true
+        const is_dead = was_down || state.is_died_text
         p.is_done = true
         p.is_lost = false
         p.lost_since_ms = null
         this.saves.queue(p)
         if (is_dead) {
+          newly_dead ??= []
           newly_dead.push(p)
-          states.set(p, state)
+          to_send_players.push(p)
+          to_send_packets.push(state.packet)
         } else if (p.is_connected) {
           send(p.socket, { t: 'done', why: 'home' })
         }
         continue
       }
 
-      states.set(p, state)
+      to_send_players.push(p)
+      to_send_packets.push(state.packet)
     }
 
     const active = this.active_count
     // dead players watch from the room while at least one friend is still down there
-    for (const p of newly_dead) {
-      if (active > 0 && p.is_connected) {
-        p.is_watching = true
-        send(p.socket, { t: 'done', why: 'dead', watching: true })
-      } else if (p.is_connected) {
-        send(p.socket, { t: 'done', why: 'dead' })
+    if (newly_dead) {
+      for (const p of newly_dead) {
+        if (active > 0 && p.is_connected) {
+          p.is_watching = true
+          send(p.socket, { t: 'done', why: 'dead', watching: true })
+        } else if (p.is_connected) {
+          send(p.socket, { t: 'done', why: 'dead' })
+        }
       }
     }
 
     if (active === 0) {
       this.finish_watchers()
     } else {
-      for (const [p, state] of states) {
-        if ((!p.is_done || p.is_watching) && p.is_connected) this.send_state(p, state)
+      if (any_home) this.on_player_done?.()
+      for (let i = 0; i < to_send_players.length; i += 1) {
+        const p = to_send_players[i]!
+        if ((!p.is_done || p.is_watching) && p.is_connected) this.send_packet(p, to_send_packets[i]!)
       }
     }
 

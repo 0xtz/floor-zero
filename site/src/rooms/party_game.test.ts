@@ -481,4 +481,19 @@ describe('party_game', () => {
     assert.ok(growth_mb < 30, `JS heap grew too much: ${growth_mb.toFixed(1)} MB`)
     console.log(`30m fake-clock party heap delta: ${growth_mb.toFixed(2)} MB (start=${(heap_start / 1048576).toFixed(1)} MB, end=${(heap_end / 1048576).toFixed(1)} MB)`)
   })
+
+  test('a step 1 ms early is taken back later: two ticks right behind each other give no extra time', () => {
+    let now = 1000
+    const game = new PartyGame(
+      wasm_module,
+      [{ account_id: 'u1', seat: 1, socket: new FakeSocket(), name: 'A', avatar_id: 'explorer', save_words: make_save(2), save_hero: async () => {}, unlock_account: () => {} }],
+      { now: () => now, seed: 42 },
+    )
+    now += 49.5
+    assert.equal(game.advance(now), 1)
+    now += 0.1
+    assert.equal(game.advance(now), 0)
+    now += 50
+    assert.equal(game.advance(now), 1)
+  })
 })

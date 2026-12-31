@@ -4,6 +4,7 @@ import { CODE_LENGTH, CODE_SIGNS } from '../../../../site/src/shared/party_proto
 import { ask_rooms, disconnect, enter, forget_room } from './connection.ts'
 import { send } from './messages.ts'
 import { render_offers } from './room.ts'
+import { toggle_ready } from './room_bar.ts'
 import { net, party } from './state.ts'
 import { code_input, dialog, find, heroes_el, message_el, offer_list_el, show_friends, show_login, show_view, status_el } from './window.ts'
 
@@ -53,7 +54,6 @@ const ACTIONS: Record<string, (() => void) | undefined> = {
     render_offers(true)
     find('[data-do="open_hire"]')?.focus()
   },
-  ready: () => send({ t: 'ready', on: !party.room!.seats.find(({ seat }) => seat === party.room!.me)!.is_ready }),
   reload: () => location.reload(),
   close: () => dialog.close(),
 }
@@ -89,9 +89,9 @@ find('.party_form').addEventListener('submit', e => {
 })
 // for browsers without closedBy
 dialog.addEventListener('cancel', e => { if (party.room || net.is_other_tab) e.preventDefault() })
-// however it was closed (except when transitioning into the dungeon), that is leaving
+// however it was closed (except when standing in a room in town or fighting in a dungeon), that is leaving
 dialog.addEventListener('close', () => {
-  if (party.is_playing) return
+  if (party.is_playing || party.room) return
   net.attempt++
   disconnect()
   forget_room()
@@ -114,6 +114,10 @@ function ask_at_gate(e: KeyboardEvent | PointerEvent) {
   if (!is_key && !is_tap) return
   e.preventDefault()
   e.stopImmediatePropagation()
+  if (party.room && !party.is_playing) {
+    void toggle_ready()
+    return
+  }
   is_by_button = false
   ACTIONS.friends?.()
 }
@@ -140,6 +144,7 @@ function catch_gate_button(e: PointerEvent) {
   if (e.target !== button && !is_hit) return
   e.stopImmediatePropagation()
   if (e.type !== 'click') return
+  if (party.room) return void toggle_ready()
   is_by_button = true
   show_view('gate')
 }

@@ -1,12 +1,27 @@
 // one party in the compiled game: opens it, and turns the calls of surface.wasm into words, texts and answers
 import crypto from 'node:crypto'
-import { PARTY_HEADER } from '../shared/blood_numbers'
-import { type GameExports, SAVE_CAP, STATE_CAP, TEXT_CAP } from '../shared/game_exports'
+import { MOST_FIGHTERS, PARTY_HEADER, PARTY_PLACES_AT } from '../shared/blood_numbers'
+import { type GameExports, PLACE_HOME, SAVE_CAP, STATE_CAP, TEXT_CAP } from '../shared/game_exports'
+import { PARTY_STATE_HEADER_BYTES } from '../shared/party_protocol'
 import { look_index_for } from './party_offers'
+import { PARTY_FLOOR_OFFSET, write_party_state_header } from './party_wire'
 import { open_exports } from './room'
 
-// what one player sees
-export interface DungeonState { floats: Float32Array; text: Uint8Array }
+// what one player sees, packed into a shared slot buffer so stepping allocates nothing
+export interface StatePacket {
+  packet: Uint8Array
+  floor: number
+  place: number
+  is_died_text: boolean
+}
+
+const PACKET_SLOT_BYTES = PARTY_STATE_HEADER_BYTES + STATE_CAP * 4 + TEXT_CAP
+// one reusable buffer per fighter slot (single-threaded JS; ws.send copies synchronously)
+const packet_slots = Array.from({ length: MOST_FIGHTERS }, () => {
+  const buf = new Uint8Array(PACKET_SLOT_BYTES)
+  return { buf, view: new DataView(buf.buffer) }
+})
+const text_decoder = new TextDecoder()
 
 export class PartyDungeon {
   private readonly exports: GameExports
@@ -67,16 +82,34 @@ export class PartyDungeon {
     this.exports.read_surface_party_leave(this.handle, who)
   }
 
-  read_state(who: number): DungeonState | null {
+  read_state_packet(who: number, tick: number, last_seq: number): StatePacket | null {
+    const slot = packet_slots[who]
+    if (!slot) {
+      return null
+    }
     const e = this.exports
     const count = e.read_surface_party_state(this.handle, who, this.state_ptr, STATE_CAP, this.text_ptr, TEXT_CAP) >>> 0
     if (count < PARTY_HEADER) {
       return null
     }
     // new views after every call, the memory may have grown
-    const floats = new Float32Array(e.memory.buffer, this.state_ptr, count).slice()
+    const floats = new Float32Array(e.memory.buffer, this.state_ptr, count)
     const text_len = Math.min(TEXT_CAP, Math.round(floats[0] ?? 0))
-    return { floats, text: new Uint8Array(e.memory.buffer, this.text_ptr, text_len).slice() }
+    const floor = Math.round(floats[PARTY_FLOOR_OFFSET] ?? 0)
+    const place = Math.round(floats[PARTY_PLACES_AT + who * 2] ?? 0)
+    const float_byte_len = count * 4
+    const total = PARTY_STATE_HEADER_BYTES + float_byte_len + text_len
+    write_party_state_header(slot.view, who, tick, last_seq, count, text_len)
+    slot.buf.set(new Uint8Array(e.memory.buffer, this.state_ptr, float_byte_len), PARTY_STATE_HEADER_BYTES)
+    let is_died_text = false
+    if (text_len > 0) {
+      const text_bytes = new Uint8Array(e.memory.buffer, this.text_ptr, text_len)
+      slot.buf.set(text_bytes, PARTY_STATE_HEADER_BYTES + float_byte_len)
+      if (place === PLACE_HOME) {
+        is_died_text = text_decoder.decode(text_bytes).startsWith('You died.')
+      }
+    }
+    return { packet: slot.buf.subarray(0, total), floor, place, is_died_text }
   }
 
   read_save(who: number): number[] | null {

@@ -28,7 +28,7 @@ export function parse_message(raw: string): ClientMessage | null {
     return null
   }
   const { t, code, id, on, plate } = value as Record<string, unknown>
-  const has_extra = Object.keys(value).length !== (t === 'new' || t === 'leave' ? 1 : 2)
+  const has_extra = Object.keys(value).length !== (t === 'new' || t === 'leave' || t === 'refresh' ? 1 : 2)
   if (has_extra) {
     return null
   }
@@ -36,6 +36,9 @@ export function parse_message(raw: string): ClientMessage | null {
     return { t }
   }
   if (t === 'leave') {
+    return { t }
+  }
+  if (t === 'refresh') {
     return { t }
   }
   if (t === 'join' && typeof code === 'string') {

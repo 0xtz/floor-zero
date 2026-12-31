@@ -1,0 +1,146 @@
+{
+  "timezone": "Africa/Casablanca (GMT+1)",
+  "bio": "Building Floor Zero for fun 🇲🇦 A browser dungeon RPG written in Blood + WebAssembly. No game engine, no audio files.",
+  "posts": [
+    {
+      "id": "1A",
+      "date": "2026-12-31",
+      "time_gmt1": "14:30",
+      "pin": true,
+      "media": "marketing/week-1/media/day1_a_intro.mp4",
+      "text": "Who else loves dungeon RPGs where you start at level 0 with nothing?\n\nBuilding one for fun in the browser with Blood + WebAssembly 🇲🇦\n\nHow you play unlocks your skills. Take hits for Tough Skin, attack for Power Strike, run for Quick Feet. 10 floors to the boss.",
+      "chars": 262,
+      "compose_url": "https://x.com/intent/post?text=Who%20else%20loves%20dungeon%20RPGs%20where%20you%20start%20at%20level%200%20with%20nothing%3F%0A%0ABuilding%20one%20for%20fun%20in%20the%20browser%20with%20Blood%20%2B%20WebAssembly%20%F0%9F%87%B2%F0%9F%87%A6%0A%0AHow%20you%20play%20unlocks%20your%20skills.%20Take%20hits%20for%20Tough%20Skin%2C%20attack%20for%20Power%20Strike%2C%20run%20for%20Quick%20Feet.%2010%20floors%20to%20the%20boss."
+    },
+    {
+      "id": "1B",
+      "date": "2026-12-31",
+      "time_gmt1": "20:30",
+      "pin": false,
+      "media": "marketing/week-1/media/day1_b_stack.png",
+      "text": "I skipped Unity and Godot for my browser RPG.\n\nThe whole dungeon simulation and UI are written in Blood, compiled to one 1.2 MB WebAssembly file, with a thin JS canvas layer on top. One Bun server runs the site, saves, and co-op rooms.",
+      "chars": 235,
+      "compose_url": "https://x.com/intent/post?text=I%20skipped%20Unity%20and%20Godot%20for%20my%20browser%20RPG.%0A%0AThe%20whole%20dungeon%20simulation%20and%20UI%20are%20written%20in%20Blood%2C%20compiled%20to%20one%201.2%20MB%20WebAssembly%20file%2C%20with%20a%20thin%20JS%20canvas%20layer%20on%20top.%20One%20Bun%20server%20runs%20the%20site%2C%20saves%2C%20and%20co-op%20rooms."
+    },
+    {
+      "id": "2A",
+      "date": "2027-01-01",
+      "time_gmt1": "14:00",
+      "pin": false,
+      "media": "marketing/week-1/media/day2_a_loop.mp4",
+      "text": "The loop in Floor Zero is simple: go down a floor, kill monsters, grab magic stones, sell them at the Guild, and buy better gear.\n\nIf you die down there you keep your level, gold, and gear, and lose everything from that trip.",
+      "chars": 225,
+      "compose_url": "https://x.com/intent/post?text=The%20loop%20in%20Floor%20Zero%20is%20simple%3A%20go%20down%20a%20floor%2C%20kill%20monsters%2C%20grab%20magic%20stones%2C%20sell%20them%20at%20the%20Guild%2C%20and%20buy%20better%20gear.%0A%0AIf%20you%20die%20down%20there%20you%20keep%20your%20level%2C%20gold%2C%20and%20gear%2C%20and%20lose%20everything%20from%20that%20trip."
+    },
+    {
+      "id": "2B",
+      "date": "2027-01-01",
+      "time_gmt1": "20:00",
+      "pin": false,
+      "media": "marketing/week-1/media/day2_b_audio.mp4",
+      "text": "Every sound effect and music track in Floor Zero is generated in 383 lines of JS, with zero audio files.\n\nFootsteps, sword swings, and Power Strike are wave sweeps, filters, and envelopes stored as plain objects.",
+      "chars": 212,
+      "compose_url": "https://x.com/intent/post?text=Every%20sound%20effect%20and%20music%20track%20in%20Floor%20Zero%20is%20generated%20in%20383%20lines%20of%20JS%2C%20with%20zero%20audio%20files.%0A%0AFootsteps%2C%20sword%20swings%2C%20and%20Power%20Strike%20are%20wave%20sweeps%2C%20filters%2C%20and%20envelopes%20stored%20as%20plain%20objects."
+    },
+    {
+      "id": "3A",
+      "date": "2027-01-02",
+      "time_gmt1": "14:00",
+      "pin": false,
+      "media": "RECORD REAL GAMEPLAY: 12s clip of 2 browser windows fighting together in co-op with colored name tags",
+      "text": "Co-op in Floor Zero takes a room code and up to 3 friends.\n\nWhen a friend goes down in the dungeon, you can pick them up before the timer runs out. Miss it and they go back to town with the normal death penalty.",
+      "chars": 211,
+      "compose_url": "https://x.com/intent/post?text=Co-op%20in%20Floor%20Zero%20takes%20a%20room%20code%20and%20up%20to%203%20friends.%0A%0AWhen%20a%20friend%20goes%20down%20in%20the%20dungeon%2C%20you%20can%20pick%20them%20up%20before%20the%20timer%20runs%20out.%20Miss%20it%20and%20they%20go%20back%20to%20town%20with%20the%20normal%20death%20penalty."
+    },
+    {
+      "id": "3B",
+      "date": "2027-01-02",
+      "time_gmt1": "20:00",
+      "pin": false,
+      "media": "marketing/week-1/media/day3_b_wasm_server.png",
+      "text": "Co-op rooms run the exact same surface.wasm on my Bun server at 20 Hz.\n\nBrowsers send 12-byte key packets instead of position, damage, or loot. Mean step time is 4.1 microseconds, and there is only one copy of the game rules to maintain.",
+      "chars": 237,
+      "compose_url": "https://x.com/intent/post?text=Co-op%20rooms%20run%20the%20exact%20same%20surface.wasm%20on%20my%20Bun%20server%20at%2020%20Hz.%0A%0ABrowsers%20send%2012-byte%20key%20packets%20instead%20of%20position%2C%20damage%2C%20or%20loot.%20Mean%20step%20time%20is%204.1%20microseconds%2C%20and%20there%20is%20only%20one%20copy%20of%20the%20game%20rules%20to%20maintain."
+    },
+    {
+      "id": "4A",
+      "date": "2027-01-03",
+      "time_gmt1": "14:00",
+      "pin": false,
+      "media": "marketing/week-1/media/day4_a_monsters.png",
+      "text": "10 floors of monsters in Floor Zero 🇲🇦\n\nFloor 1 starts with Cave Slimes and Bone Rats. Floor 5 hits you with the Horn Brute mini-boss. Floor 6 is a safe campfire. Floor 10 is the Deep Wraith.\n\nWhich one looks like it ends the most runs?",
+      "chars": 236,
+      "compose_url": "https://x.com/intent/post?text=10%20floors%20of%20monsters%20in%20Floor%20Zero%20%F0%9F%87%B2%F0%9F%87%A6%0A%0AFloor%201%20starts%20with%20Cave%20Slimes%20and%20Bone%20Rats.%20Floor%205%20hits%20you%20with%20the%20Horn%20Brute%20mini-boss.%20Floor%206%20is%20a%20safe%20campfire.%20Floor%2010%20is%20the%20Deep%20Wraith.%0A%0AWhich%20one%20looks%20like%20it%20ends%20the%20most%20runs%3F"
+    },
+    {
+      "id": "4B",
+      "date": "2027-01-03",
+      "time_gmt1": "20:00",
+      "pin": false,
+      "media": "marketing/week-1/media/day4_b_webp_perf.png",
+      "text": "Spent a day cutting load weight on the browser build:\n\n- Switched every sprite sheet to lossless WebP\n- Turned on Brotli\n- Streamed WASM instantiation\n- Deferred non-critical preloads\n\nEvery monster sprite stayed pixel-identical and shrank about 30%.",
+      "chars": 250,
+      "compose_url": "https://x.com/intent/post?text=Spent%20a%20day%20cutting%20load%20weight%20on%20the%20browser%20build%3A%0A%0A-%20Switched%20every%20sprite%20sheet%20to%20lossless%20WebP%0A-%20Turned%20on%20Brotli%0A-%20Streamed%20WASM%20instantiation%0A-%20Deferred%20non-critical%20preloads%0A%0AEvery%20monster%20sprite%20stayed%20pixel-identical%20and%20shrank%20about%2030%25."
+    },
+    {
+      "id": "5A",
+      "date": "2027-01-04",
+      "time_gmt1": "14:00",
+      "pin": false,
+      "media": "marketing/week-1/media/day5_a_helpers.mp4",
+      "text": "In Floor Zero you walk into the Guild Hall, talk to Mumble, and hire NPC helpers for one hunt.\n\nFour roles: Shield, Scout, Mage, and Healer, ranked F to S. They make a tough floor easier, and they still cannot carry an AFK player.",
+      "chars": 230,
+      "compose_url": "https://x.com/intent/post?text=In%20Floor%20Zero%20you%20walk%20into%20the%20Guild%20Hall%2C%20talk%20to%20Mumble%2C%20and%20hire%20NPC%20helpers%20for%20one%20hunt.%0A%0AFour%20roles%3A%20Shield%2C%20Scout%2C%20Mage%2C%20and%20Healer%2C%20ranked%20F%20to%20S.%20They%20make%20a%20tough%20floor%20easier%2C%20and%20they%20still%20cannot%20carry%20an%20AFK%20player."
+    },
+    {
+      "id": "5B",
+      "date": "2027-01-04",
+      "time_gmt1": "20:00",
+      "pin": false,
+      "media": "marketing/week-1/media/day5_b_bot_balance.png",
+      "text": "I run bot fights to balance my RPG helpers.\n\nCutting Shield HP nearly in half still let bosses die 2 levels early. Blocking the first hit and forcing the boss to walk bought too much free damage.\n\nFix: bosses now switch off the shield every second attack.",
+      "chars": 255,
+      "compose_url": "https://x.com/intent/post?text=I%20run%20bot%20fights%20to%20balance%20my%20RPG%20helpers.%0A%0ACutting%20Shield%20HP%20nearly%20in%20half%20still%20let%20bosses%20die%202%20levels%20early.%20Blocking%20the%20first%20hit%20and%20forcing%20the%20boss%20to%20walk%20bought%20too%20much%20free%20damage.%0A%0AFix%3A%20bosses%20now%20switch%20off%20the%20shield%20every%20second%20attack."
+    },
+    {
+      "id": "6A",
+      "date": "2027-01-05",
+      "time_gmt1": "14:00",
+      "pin": false,
+      "media": "RECORD REAL GAMEPLAY: 12s clip walking around dungeon walls in co-op with 100ms Chrome DevTools throttling",
+      "text": "How browser co-op stays responsive at 100 ms lag:\n\nYour hero walks locally with the same Blood wall code. When the server packet lands, under 4 px off is ignored, 4 to 60 px slides over 100 ms, and over 60 px snaps. Friends and monsters render 100 ms behind.",
+      "chars": 258,
+      "compose_url": "https://x.com/intent/post?text=How%20browser%20co-op%20stays%20responsive%20at%20100%20ms%20lag%3A%0A%0AYour%20hero%20walks%20locally%20with%20the%20same%20Blood%20wall%20code.%20When%20the%20server%20packet%20lands%2C%20under%204%20px%20off%20is%20ignored%2C%204%20to%2060%20px%20slides%20over%20100%20ms%2C%20and%20over%2060%20px%20snaps.%20Friends%20and%20monsters%20render%20100%20ms%20behind."
+    },
+    {
+      "id": "6B",
+      "date": "2027-01-05",
+      "time_gmt1": "20:00",
+      "pin": false,
+      "media": "marketing/week-1/media/day6_b_replay.png",
+      "text": "Before merging a refactor in Floor Zero, I replay 40 full runs against the previous WASM build.\n\n800,000 game ticks checked in 3 seconds. If solo play drifts by one frame after a multiplayer change, the test fails.",
+      "chars": 214,
+      "compose_url": "https://x.com/intent/post?text=Before%20merging%20a%20refactor%20in%20Floor%20Zero%2C%20I%20replay%2040%20full%20runs%20against%20the%20previous%20WASM%20build.%0A%0A800%2C000%20game%20ticks%20checked%20in%203%20seconds.%20If%20solo%20play%20drifts%20by%20one%20frame%20after%20a%20multiplayer%20change%2C%20the%20test%20fails."
+    },
+    {
+      "id": "7A",
+      "date": "2027-01-06",
+      "time_gmt1": "14:00",
+      "pin": false,
+      "media": "marketing/week-1/media/day7_a_fang_blade.png",
+      "text": "Every monster kill in Floor Zero has a 1-in-60 chance to drop a fang.\n\nYou can craft it into the Fang Blade, or push to Floor 6 and rest by the campfire before the harder half of the dungeon starts.",
+      "chars": 198,
+      "compose_url": "https://x.com/intent/post?text=Every%20monster%20kill%20in%20Floor%20Zero%20has%20a%201-in-60%20chance%20to%20drop%20a%20fang.%0A%0AYou%20can%20craft%20it%20into%20the%20Fang%20Blade%2C%20or%20push%20to%20Floor%206%20and%20rest%20by%20the%20campfire%20before%20the%20harder%20half%20of%20the%20dungeon%20starts."
+    },
+    {
+      "id": "7B",
+      "date": "2027-01-06",
+      "time_gmt1": "20:00",
+      "pin": false,
+      "media": "marketing/week-1/media/day7_b_chrome_bugs.png",
+      "text": "Two multiplayer bugs I only caught running two Chrome windows against Docker Postgres tonight 🇲🇦\n\n1. A second tab could overwrite a live co-op hero. Fixed with a 409 lock on /api/stats.\n2. dialog.close() fires async and killed the WebSocket on entry.",
+      "chars": 250,
+      "compose_url": "https://x.com/intent/post?text=Two%20multiplayer%20bugs%20I%20only%20caught%20running%20two%20Chrome%20windows%20against%20Docker%20Postgres%20tonight%20%F0%9F%87%B2%F0%9F%87%A6%0A%0A1.%20A%20second%20tab%20could%20overwrite%20a%20live%20co-op%20hero.%20Fixed%20with%20a%20409%20lock%20on%20/api/stats.%0A2.%20dialog.close%28%29%20fires%20async%20and%20killed%20the%20WebSocket%20on%20entry."
+    }
+  ]
+}

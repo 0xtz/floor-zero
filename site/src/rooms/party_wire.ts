@@ -1,7 +1,9 @@
 // the bytes of a party trip on the server: what the keys say, and packing the state
 import { PARTY_HEADER } from '../shared/blood_numbers'
 import {
-  ALLOWED_PARTY_KEYS_MASK, MSG_PARTY_KEYS, MSG_PARTY_STATE, PARTY_CLIENT_MSG_BYTES, PARTY_STATE_HEADER_BYTES,
+  ALLOWED_PARTY_KEYS_MASK, MSG_PARTY_KEYS, MSG_PARTY_STATE, MSG_TOWN_POS, PARTY_CLIENT_MSG_BYTES,
+  PARTY_STATE_HEADER_BYTES, TOWN_HEIGHT_PX, TOWN_POS_BYTES, TOWN_POS_FACING_MASK, TOWN_POS_FLAGS_MASK,
+  TOWN_POS_IN_GUILD, TOWN_POS_WALKING, TOWN_WIDTH_PX,
 } from '../shared/party_protocol'
 
 export const PARTY_SAVE_WORDS = 65
@@ -39,6 +41,23 @@ export function decode_party_keys(raw: Uint8Array | ArrayBuffer | string): Decod
   return { dx: dx_raw - 1, dy: dy_raw - 1, held, seq }
 }
 
+export function write_party_state_header(
+  view: DataView,
+  who: number,
+  tick: number,
+  last_seq: number,
+  float_count: number,
+  text_len: number,
+): void {
+  view.setUint8(0, MSG_PARTY_STATE)
+  view.setUint8(1, who & 0xff)
+  view.setUint16(2, tick & 0xffff, true)
+  view.setUint32(4, last_seq >>> 0, true)
+  view.setUint16(8, float_count & 0xffff, true)
+  view.setUint16(10, text_len & 0xffff, true)
+  view.setUint32(12, 0, true)
+}
+
 export function encode_party_state(
   who: number,
   tick: number,
@@ -49,17 +68,53 @@ export function encode_party_state(
   const total = PARTY_STATE_HEADER_BYTES + floats.length * 4 + text.byteLength
   const buf = new Uint8Array(new ArrayBuffer(total))
   const view = new DataView(buf.buffer)
-  view.setUint8(0, MSG_PARTY_STATE)
-  view.setUint8(1, who & 0xff)
-  view.setUint16(2, tick & 0xffff, true)
-  view.setUint32(4, last_seq >>> 0, true)
-  view.setUint16(8, floats.length & 0xffff, true)
-  view.setUint16(10, text.byteLength & 0xffff, true)
-  view.setUint32(12, 0, true)
+  write_party_state_header(view, who, tick, last_seq, floats.length, text.byteLength)
   const float_bytes = new Uint8Array(floats.buffer, floats.byteOffset, floats.byteLength)
   buf.set(float_bytes, PARTY_STATE_HEADER_BYTES)
   if (text.byteLength > 0) {
     buf.set(text, PARTY_STATE_HEADER_BYTES + floats.length * 4)
   }
   return buf
+}
+
+export interface DecodedTownPos {
+  x: number
+  y: number
+  facing: number
+  is_walking: boolean
+  is_in_guild: boolean
+}
+
+// returns null if the town picture message is invalid, out of bounds, or has unknown flags
+export function decode_town_pos(raw: Uint8Array | ArrayBuffer | string): DecodedTownPos | null {
+  if (typeof raw === 'string') {
+    return null
+  }
+  const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw)
+  if (bytes.byteLength !== TOWN_POS_BYTES) {
+    return null
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const type = view.getUint8(0)
+  const seat = view.getUint8(1)
+  const x = view.getUint16(2, true)
+  const y = view.getUint16(4, true)
+  const flags = view.getUint8(6)
+  const reserved = view.getUint8(7)
+  if (type !== MSG_TOWN_POS || seat !== 0 || reserved !== 0) {
+    return null
+  }
+  if ((flags & ~TOWN_POS_FLAGS_MASK) !== 0) {
+    return null
+  }
+  if (x > TOWN_WIDTH_PX || y > TOWN_HEIGHT_PX) {
+    return null
+  }
+  return {
+    x,
+    y,
+    facing: flags & TOWN_POS_FACING_MASK,
+    is_walking: (flags & TOWN_POS_WALKING) !== 0,
+    is_in_guild: (flags & TOWN_POS_IN_GUILD) !== 0,
+  }
 }
