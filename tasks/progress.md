@@ -81,6 +81,10 @@ special items, X and C keys).
   - Depends on: `014` merged
   - Update: Built and merged, not online yet, waits for the user's test. Save is 53 words, game and server must go online together. The `?helper=` address is gone
   - Validation: Game without a helper equal in 800,000 steps, 142 Blood tests, 15 rules broken on purpose were all caught, the whole way in Chrome at 100% and 200%, checked again by the parent
+- [ ] `016-helper-balance` - Bots prove that helpers help and never win alone
+  - Owner: `Antigravity / Gemini Neon, medium`
+  - Depends on: `015` merged
+  - Update: Measured. A player who only stands or runs never wins, damage and gold are fine. But with a shield the bosses fall 2 to 5 levels too early, and smaller numbers cannot fix that. Being tried: a shield draws only every second attack of a boss
 - [~] `027-zoom-setting` - Zoom in closer from the settings window, asked by the user 2026-12-31
   - Owner: `Antigravity / Gemini Helium, medium`
   - Depends on: nothing, runs beside `014`
