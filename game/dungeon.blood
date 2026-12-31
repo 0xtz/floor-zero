@@ -18,8 +18,9 @@ const SPAWN_APART: f32 = 110.0
 const NEAR_SPAWN_MAX: f32 = 460.0
 const FLOOR_SPAWN_MIN: f32 = 220.0
 const FLOOR_SPAWN_MAX: f32 = 360.0
-// keep floor-crack ambushes clear of the south exit so fights do not accidentally push players out
-const EXIT_SPAWN_CLEAR: f32 = 220.0
+// keep floor-crack ambushes clear of the south entrance so neither the arch nor the hotbar hides them
+const EXIT_SPAWN_CLEAR: f32 = 300.0
+const SOUTH_SPAWN_MAX_Y: f32 = 1080.0
 // stagger between cracks in the same pack
 const PACK_GAP_MS: u32 = 240u32
 const FOE_REACH: f32 = 39.0
@@ -603,6 +604,10 @@ fn sees(room: str, a: Walker, b: Walker) -> bool {
     true
 }
 
+fn is_clear_of_entrance(at: Walker) -> bool {
+    at.y <= SOUTH_SPAWN_MAX_Y && distance(at, Walker { x: EXIT_X, y: EXIT_Y }) >= EXIT_SPAWN_CLEAR
+}
+
 fn is_spawn_free(d: Dungeon, at: Walker) -> bool {
     for i in 0u64..d.fighters.len() {
         // only heroes count: a helper near the stone circle must not keep the boss away
@@ -668,18 +673,18 @@ fn spawn(mut d: Dungeon, floor: u32, is_rush: bool = false) {
     let near_walls: Vec<Walker> = []
     for i in 0u64..CAVE_SPAWN_COUNT {
         let at = CAVE_SPAWNS[i]
-        if distance(at, hero) <= NEAR_SPAWN_MAX && is_spawn_free(d, at) && sees(room, hero, at) { near_walls.push(at) }
+        if distance(at, hero) <= NEAR_SPAWN_MAX && is_clear_of_entrance(at) && is_spawn_free(d, at) && sees(room, hero, at) { near_walls.push(at) }
     }
     if near_walls.len() > 0u64 {
         add_foe(mut d, floor, kind, near_walls[roll(mut d, near_walls.len())], alert, is_rush)
         return
     }
     // 2. open a visible floor crack within reach so nobody searches across the room
-    for _ in 0u32..24u32 {
+    for _ in 0u32..36u32 {
         let dir = FLOOR_DIRS[roll(mut d, 16u64)]
         let range = FLOOR_SPAWN_MIN + roll(mut d, (FLOOR_SPAWN_MAX - FLOOR_SPAWN_MIN + 1.0).to_u64()).to_f32()
         let at = Walker { x: hero.x + dir.0 * range, y: hero.y + dir.1 * range, facing: FACE_UP }
-        if distance(at, Walker { x: EXIT_X, y: EXIT_Y }) < EXIT_SPAWN_CLEAR { continue }
+        if !is_clear_of_entrance(at) { continue }
         if feet_fit(room, at.x, at.y) && sees(room, hero, at) && is_spawn_free(d, at) {
             add_foe(mut d, floor, kind, at, alert, is_rush)
             return
@@ -688,7 +693,7 @@ fn spawn(mut d: Dungeon, floor: u32, is_rush: bool = false) {
     // 3. fallback to any free wall crack (cramped corners or blocked sight)
     for _ in 0u32..20u32 {
         let at = CAVE_SPAWNS[roll(mut d, CAVE_SPAWN_COUNT)]
-        if is_spawn_free(d, at) {
+        if is_clear_of_entrance(at) && is_spawn_free(d, at) {
             add_foe(mut d, floor, kind, at, alert, is_rush)
             return
         }
@@ -2329,4 +2334,25 @@ test "monster rush warns, spawns 70 percent HP without advancing wave, ends with
     assert after.crystals == 1u32 && after.value == worth * 2u32 + SHOP[CRYSTAL].amount
     // surviving again never fires
     assert rush_step(mut d, 2u32, 50u32) == RUSH_EVENT_NONE
+}
+
+test "no monster spawns in or close to the south entrance on any floor" {
+    for floor in 1u32..=DEEP_CAVES_FLOORS {
+        if floor == DEEP_CAVES_SAFE { continue }
+        let room = dungeon_room(floor)
+        for seed in 1u64..=30u64 {
+            let d = Dungeon { luck: seed * 4999u64 + floor.to_u64() * 31u64, fighters: [Fighter { hero: Walker { x: EXIT_X, y: EXIT_Y, facing: FACE_UP } }] }
+            // normal wave spawn + rush spawn
+            spawn(mut d, floor, false)
+            if !is_boss_floor(floor) { spawn(mut d, floor, true) }
+            assert d.foes.len() >= 1u64
+            for f in d.foes {
+                assert feet_fit(room, f.at.x, f.at.y)
+                assert is_clear_of_entrance(f.at)
+            }
+        }
+    }
+    // every fixed wall crack and boss spawn is also clear of the south entrance
+    for i in 0u64..CAVE_SPAWN_COUNT { assert is_clear_of_entrance(CAVE_SPAWNS[i]) }
+    assert is_clear_of_entrance(BOSS_SPAWN)
 }
