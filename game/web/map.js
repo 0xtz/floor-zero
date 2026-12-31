@@ -94,7 +94,9 @@ const CRACK_AT = [[0, -CRACK_AWAY], [0, 0], [-CRACK_AWAY, 0], [CRACK_AWAY, 0]]
 const IN_GUILD = 4
 const RECEPTION = 1
 // what X does at each of them
-const PLACES = [, 'Sell', 'Shop', 'Read', 'Look']
+const PLACES = [, 'Sell', 'Shop', 'Read']
+// behind them the plates of the helpers for hire: there the prompt says who it is
+const FIRST_PLATE = 4
 // Mumble stands behind the reception: the front of its desk hides his feet
 const MUMBLE = { x: 1008, y: 402, scale: 1.32 }
 const MUMBLE_WAITS = 0, MUMBLE_WAVES = 1, MUMBLE_TALKS = 2 // rows of his sheet
@@ -113,12 +115,15 @@ const HEAL = 8
 const PROP_OWNER_STEP = 100
 const PROP_SIZE = 5
 const HELPER_SIZE = 8 // numbers of each helper, behind the props
+const OFFER_SIZE = 5 // numbers of each helper for hire, only inside the Guild
+const RANKS = 'FEDCBAS'
 // what a helper does, a sum of these: see read_surface_tick
 const WALKS = 1
 const GUARDS = 2
 const DASHES = 4
 const IS_DOWN = 8
 const IS_HIT = 16
+const IS_ANGRY = 32
 const FACE_PX = 36 // width of a face under my bars, same as .map_face in style.css
 const FACE_ART_PX = 26 // how much of the hero picture it shows
 const FLASH_MS = 450
@@ -201,6 +206,8 @@ const make_person = root => ({
 // the whole map has my colors, so the skills and shots in it are mine. each helper has a root with his own
 const me = make_person(world)
 const helpers = []
+// those for hire, on the rug in the Guild
+const offers = []
 const slash = make(world, 'map_slash')
 // a face for each helper, under my own bars
 const faces = make(box, 'map_faces')
@@ -391,13 +398,35 @@ function draw_helper(i, now, [x, y, facing, look, swing_ms, hp, does, time]) {
   const is_down = (does & IS_DOWN) > 0
   const dash = does & DASHES ? time : 0
   // before he moves: a dash begins where he stood
-  draw_skills(helper, now, Math.round(x), Math.round(y), 0, does & GUARDS ? time : 0, 0, dash)
+  draw_skills(helper, now, Math.round(x), Math.round(y), 0, does & GUARDS ? time : 0, does & IS_ANGRY, dash)
   move_person(helper, x, y, (does & WALKS) > 0)
   draw_person(helper, { facing, swing_ms, safe_ms: does & IS_HIT ? SAFE_MS : 0, fall_ms: is_down ? time : 0, dash })
   helper.bar.hidden = is_down
   helper.bar.style.transform = `translate(${Math.round(x)}px, ${Math.round(y) - HERO_PX - 12}px)`
   helper.fill.style.width = helper.face_fill.style.width = `${hp * 100}%`
   helper.face.classList.toggle('is_down', is_down)
+}
+
+// one for hire stands on his plate and looks at the player. a sign over him says how good he is, or that he comes along
+function draw_offer(i, [x, y, look, rank, is_hired]) {
+  offers[i] ??= (() => {
+    const root = make(null, 'map_helper')
+    me.shadow.before(root)
+    const person = { ...make_person(root), x, y, sign: make(root, 'map_sign'), title: '' }
+    person.guard.hidden = person.rage.hidden = person.trail.hidden = true
+    return person
+  })()
+  const offer = offers[i]
+  const name = game.look(look)
+  if (offer.name !== name) {
+    dress(offer, name)
+    offer.title = game.look_name(look)
+  }
+  draw_person(offer, { facing: 0 })
+  offer.sign.style.transform = `translate(${x}px, ${y - HERO_PX - 12}px)`
+  offer.sign.classList.toggle('is_hired', is_hired === 1)
+  const text = is_hired ? 'Hired' : `Rank ${RANKS[rank]}`
+  if (offer.sign.textContent !== text) offer.sign.textContent = text
 }
 
 // centers the room when it fits on screen, otherwise follows the hero within room edges
@@ -595,10 +624,14 @@ function draw(now, state, wants_to_walk) {
   heal_spot.style.transform = `translate(${heal_x}px, ${heal_y}px)`
   guild_spot.hidden = guild_x === 0 || is_in_guild
   if (floor === 0 && !is_in_guild && Math.hypot(x - guild_x + 102, y - guild_y) < GUILD_LOAD_PX) load_guild()
+  const offer_count = is_in_guild ? (state.length - HEADER) / OFFER_SIZE : 0
+  for (let i = 0; i < offer_count; i++) draw_offer(i, state.slice(HEADER + i * OFFER_SIZE, HEADER + (i + 1) * OFFER_SIZE))
+  for (const { root } of offers.splice(offer_count)) root.remove()
   prompt.style.transform = guild_spot.style.transform = `translate(${guild_x}px, ${guild_y}px)`
   prompt.hidden = scene !== SCENE_AT_DOOR
-  const prompt_word = is_in_guild ? PLACES[stairs_x] : 'Enter'
+  const prompt_word = !is_in_guild ? 'Enter' : offers[stairs_x - FIRST_PLATE]?.title ?? PLACES[stairs_x]
   if (!prompt.hidden && prompt_text.textContent !== prompt_word) prompt_text.textContent = prompt_word
+  prompt.classList.toggle('is_under', is_in_guild && stairs_x >= FIRST_PLATE)
   draw_mumble(clock - drawn_at, stairs_x, y)
   drawn_at = clock
   // the prompt takes the place of the name
@@ -630,7 +663,7 @@ function draw(now, state, wants_to_walk) {
 
   const props_at = stones_at + stone_count * 3
   const helpers_at = props_at + prop_count * PROP_SIZE
-  const helper_count = (state.length - helpers_at) / HELPER_SIZE
+  const helper_count = is_in_guild ? 0 : (state.length - helpers_at) / HELPER_SIZE
   // before props so draw_prop has each helper's colors and position
   for (let i = 0; i < helper_count; i++) draw_helper(i, now, state.slice(helpers_at + i * HELPER_SIZE, helpers_at + (i + 1) * HELPER_SIZE))
   for (const { root, face } of helpers.splice(helper_count)) { root.remove(); face.remove() }
@@ -757,7 +790,7 @@ box.addEventListener('pointerdown', e => {
   }
 })
 
-// next_game = { room(), hero(), look(i), monsters(), map(), walk_to(x, y), tick(dx, dy, actions, ms), sync() }, the calls into blood
+// next_game = { room(), hero(), look(i), look_name(i), monsters(), map(), walk_to(x, y), tick(dx, dy, actions, ms), sync() }, the calls into blood
 export function update_map(slot, next_game) {
   if (!slot?.visible) {
     if (!box.hidden) hidden_at = performance.now()

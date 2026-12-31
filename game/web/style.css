@@ -552,6 +552,27 @@ body {
   background: #3a1512;
 }
 
+/* over a helper for hire: his rank, or that he comes along */
+.map_sign {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1000;
+  width: max-content;
+  margin: -8px 0 0;
+  translate: -50% 0;
+  padding: 2px 6px;
+  background: rgb(13 20 21 / 0.88);
+  color: var(--color_text);
+  font: 700 10px var(--font_display);
+}
+
+.map_sign.is_hired {
+  background: #11241c;
+  color: #62d18c;
+  box-shadow: 0 0 0 1px #3c8c5e;
+}
+
 .map_hp_fill {
   height: 100%;
   background: #d9503c;
@@ -790,6 +811,11 @@ body {
   color: var(--color_text);
   font: 700 12px var(--font_display);
   cursor: pointer;
+}
+
+/* at a plate: under my feet, or it hides who stands there */
+.map_prompt.is_under {
+  margin-top: -36px;
 }
 
 .map_prompt b {

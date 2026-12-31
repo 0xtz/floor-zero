@@ -180,13 +180,6 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
     cloudSync.onSave(words)
   }
   const LOOK_IDS = Object.keys(AVATARS)
-  // only for testing: ?helper=iron_delver,moss_scout&helper_level=3 gives me these two, at most 3. 015 removes it.
-  // before the hero is loaded, so they come in with him
-  const testParams = new URLSearchParams(location.search)
-  for (const look of testParams.get('helper')?.split(',') ?? []) {
-    if (!LOOK_IDS.includes(look)) console.warn('helper: nobody is called', look)
-    else if (!guard(() => e.read_surface_helper(handle, LOOK_IDS.indexOf(look), Number(testParams.get('helper_level'))))) console.warn('helper: too many, or no such level:', look)
-  }
   loadGame()
 
   // the settings window is drawn by blood, the volumes live in audio.js and the hero in the account
@@ -272,6 +265,10 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
     },
     hero: () => cloudSync.getAvatarId(),
     look: i => LOOK_IDS[i],
+    look_name(i) {
+      const n = e.read_surface_look_name(i, savePtr, SAVE_CAP * 4) >>> 0
+      return decoder.decode(new Uint8Array(e.memory.buffer, savePtr, n))
+    },
     monsters: () => readArt().slice(2, 4),
     map: () => readArt()[4],
     tick(dx, dy, held, ms) {

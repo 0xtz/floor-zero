@@ -15,6 +15,9 @@ export function words_equal(a, b) {
   return true
 }
 
+// only says which helpers wait in the Guild. every hero gets it on his first visit
+const OFFER_WORD = 50
+
 // a brand new hero: level 0, no xp, stones, gold, items or play counters
 export function is_fresh_hero(words) {
   if (!Array.isArray(words) || words.length < 13) return true
@@ -25,7 +28,7 @@ export function is_fresh_hero(words) {
     if ((words[i] ?? 0) !== 0) return false
   }
   for (let i = 18; i < words.length; i++) {
-    if ((words[i] ?? 0) !== 0) return false
+    if (i !== OFFER_WORD && (words[i] ?? 0) !== 0) return false
   }
   return true
 }
