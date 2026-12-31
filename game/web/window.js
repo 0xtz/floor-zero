@@ -183,7 +183,10 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
     onSync?.()
     return true
   }
+  let inParty = false
   function saveGame() {
+    // while in a party the server owns the hero and saves on each floor and trip end
+    if (inParty) return
     const words = readCurrentWords()
     if (!words) return
     const text = JSON.stringify(words)
@@ -255,7 +258,44 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
     onFreshHero: () => applyWords(FRESH_SAVE),
     getLocalWords: () => loadedWords ?? readCurrentWords(),
   })
-  const party = create_party({ account: cloudSync, save: saveGame })
+  const STATE_CAP = 1100
+  const TEXT_CAP = 1000
+  let partyStatePtr = 0
+  let partyTextPtr = 0
+  function applyPartyState(floats, textBytes) {
+    if (dead) return 0
+    partyStatePtr ||= guard(() => alloc(STATE_CAP * 4))
+    partyTextPtr ||= guard(() => alloc(TEXT_CAP))
+    if (floats.length > STATE_CAP || textBytes.byteLength > TEXT_CAP) return 0
+    new Float32Array(e.memory.buffer, partyStatePtr, floats.length).set(floats)
+    if (textBytes.byteLength > 0) new Uint8Array(e.memory.buffer, partyTextPtr, textBytes.byteLength).set(textBytes)
+    const keys = guard(() => e.read_surface_party_apply(handle, partyStatePtr, floats.length, partyTextPtr, textBytes.byteLength))
+    if (keys >= 0 && hasStepped) onSync?.()
+    // a window closed or opened with the mouse, the server has to hear it too
+    return Math.max(0, keys)
+  }
+  function walkLocal(x, y, dx, dy, ms) {
+    if (dead) return null
+    partyStatePtr ||= guard(() => alloc(STATE_CAP * 4))
+    const ok = !!guard(() => e.read_surface_party_walk(handle, x, y, dx, dy, ms, partyStatePtr, 3))
+    if (!ok) return null
+    return [...new Float32Array(e.memory.buffer, partyStatePtr, 3)]
+  }
+  const party = create_party({
+    account: cloudSync,
+    save: saveGame,
+    apply_state: applyPartyState,
+    walk_local: walkLocal,
+    on_start: () => {
+      inParty = true
+      cloudSync.pauseSaves()
+    },
+    // until the hero of the account is here nothing moves and nothing is saved: what the game shows is the server's trip
+    on_end: async () => {
+      if (await cloudSync.reloadFromAccount()) inParty = false
+      else location.reload()
+    },
+  })
   showSettings()
   // image names: hero, town background, this floor's monster, the one from the floor above, this floor's map. borrows the save buffer, which is only used inside one call
   function readArt() {
@@ -285,16 +325,21 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
     },
     monsters: () => readArt().slice(2, 4),
     map: () => readArt()[4],
-    tick(dx, dy, held, ms) {
+    friend_names: () => party.friend_names(),
+    tick(dx, dy, actions, ms) {
+      if (party.is_playing()) {
+        const state = party.tick(dx, dy, actions, ms)
+        if (state) return state
+      }
       tickPtr ||= guard(() => alloc(TICK_CAP * 4))
       ;[dx, dy] = party.at_gate(dx, dy, ms)
-      const wait = cloudSync.isWaiting() || party.is_open()
+      const wait = cloudSync.isWaiting() || party.is_open() || inParty
       const n = guard(() => e.read_surface_tick(
         handle,
         wait ? 0 : dx,
         wait ? 0 : dy,
         // a touch screen stays one, or its town buttons go away
-        wait ? held & IS_TOUCH : held,
+        wait ? actions & IS_TOUCH : actions,
         wait ? 0 : ms,
         tickPtr,
         TICK_CAP,
@@ -412,6 +457,8 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
       e.blood_free(headerPtr, HEADER_BYTES)
       e.blood_free(savePtr, SAVE_CAP * 4)
       if (tickPtr) e.blood_free(tickPtr, TICK_CAP * 4)
+      if (partyStatePtr) e.blood_free(partyStatePtr, STATE_CAP * 4)
+      if (partyTextPtr) e.blood_free(partyTextPtr, TEXT_CAP)
       for (const plane of Object.values(planes)) {
         if (plane.ptr) {
           e.blood_free(plane.ptr, plane.cap * plane.stride)

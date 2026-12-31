@@ -494,3 +494,53 @@
   border-color: #f3c45d;
   color: #f3c45d;
 }
+
+/* compact bar shown while fighting in a party dungeon */
+.party_playing_bar {
+  position: fixed;
+  /* under the buttons of the HUD */
+  top: 62px;
+  right: 14px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  background: rgb(16 25 28 / 0.88);
+  border: 1px solid var(--color_copper);
+  color: var(--color_text);
+  font: 700 12px var(--font_body);
+}
+
+.party_playing_bar[hidden] {
+  display: none;
+}
+
+.party_playing_bar .party_code {
+  color: var(--color_gold);
+}
+
+.party_playing_bar .party_button {
+  min-height: 28px;
+  padding: 2px 10px;
+  font-size: 11px;
+}
+
+/* friend name tag drawn over their head in their hero color (mine is never shown) */
+.map_name {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: 160px;
+  overflow: hidden;
+  padding: 1px 6px;
+  background: rgb(16 25 28 / 0.82);
+  border: 1px solid var(--hero, #f3c45d);
+  color: var(--hero_light, var(--hero, #f3c45d));
+  font: 700 11px/1.2 var(--font_body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(-50%, -100%);
+  unicode-bidi: isolate;
+}

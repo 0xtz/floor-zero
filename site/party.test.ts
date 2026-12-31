@@ -5,7 +5,7 @@ import net from 'node:net'
 import { after, before, describe, test } from 'node:test'
 import { start_server } from './server'
 import { CLOSE_BAD_MESSAGE, CLOSE_STOPPING } from './src/rooms/lobby'
-import { MSG_STATE } from './src/rooms/room'
+import { MSG_PARTY_STATE } from './src/rooms/party_game'
 
 // a site with logins and heroes but without a database: the cookie is the id of the account
 const FAKE_SITE = `{
@@ -24,7 +24,7 @@ describe('/ws/party of site/server.ts', () => {
   let started: Awaited<ReturnType<typeof start_server>>
   let port = 0
   before(async () => {
-    started = await start_server({ port: 0, room_test: false, site_app: new Function(`return ${FAKE_SITE}`)() })
+    started = await start_server({ port: 0, room_test: false, save_hero: async () => {}, site_app: new Function(`return ${FAKE_SITE}`)() })
     port = started.server.port!
   })
   after(() => started.stop())
@@ -117,7 +117,7 @@ describe('/ws/party of site/server.ts', () => {
   })
 
   test('who never answers a ping is dropped, who answers stays', async () => {
-    const quick = await start_server({ port: 0, room_test: false, ping_ms: 50, site_app: new Function(`return ${FAKE_SITE}`)() })
+    const quick = await start_server({ port: 0, room_test: false, ping_ms: 50, save_hero: async () => {}, site_app: new Function(`return ${FAKE_SITE}`)() })
     const quick_port = quick.server.port!
     const dead = net.connect(quick_port, '127.0.0.1')
     try {
@@ -153,7 +153,7 @@ describe('/ws/party of site/server.ts', () => {
   })
 
   test('the program stops within a second with players in a room, and tells them', async () => {
-    const proc = spawn('bun', ['-e', `import { run_server } from './server.ts'; await run_server({ port: 0, site_app: ${FAKE_SITE} })`], {
+    const proc = spawn('bun', ['-e', `import { run_server } from './server.ts'; await run_server({ port: 0, save_hero: async () => {}, site_app: ${FAKE_SITE} })`], {
       cwd: import.meta.dirname,
       stdio: ['ignore', 'pipe', 'inherit'],
     })
@@ -169,7 +169,7 @@ describe('/ws/party of site/server.ts', () => {
       const { code } = await clients[0].wait_for(is_room_of(1))
       say(clients[1], { t: 'join', code })
       for (const client of clients) say(client, { t: 'ready', on: true })
-      await clients[1].wait_for((message) => message.t === 'bytes' && message.data[0] === MSG_STATE)
+      await clients[1].wait_for((message) => message.t === 'bytes' && message.data[0] === MSG_PARTY_STATE)
 
       const exited = new Promise((resolve) => proc.once('exit', resolve))
       const started_at = performance.now()

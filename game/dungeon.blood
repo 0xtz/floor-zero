@@ -28,6 +28,9 @@ const FOE_HIT_REACH: f32 = 53.0
 const FOE_GAP: f32 = 30.0
 const WINDUP_MS: u32 = 450u32
 const REST_MS: u32 = 700u32
+// bosses recover faster between swings and cleave nearby standing heroes so jump-dodge (1350 ms) and parties must respect windups
+const BOSS_REST_MS: u32 = 400u32
+const BOSS_CLEAVE_REACH: f32 = 82.0
 const DYING_MS: u32 = 600u32
 const HURT_MS: u32 = 200u32
 // with nobody left to fight the next monster comes this soon, on every floor
@@ -147,6 +150,8 @@ const SPREAD_COS: f32 = 0.9659
 const SPREAD_SIN: f32 = 0.2588
 // loaded from a save: becomes the whole wait of the hero's skill as soon as time passes, see `pass_waits`
 const WHOLE_WAIT: u32 = 4294967295u32
+// shared wait for healing potions (small and big). blue potion is not affected
+const POTION_WAIT_MS: u32 = 8000u32
 
 // one floor in this many has a chest
 const CHEST_ODDS: u64 = 4u64
@@ -235,6 +240,8 @@ pub struct Foe {
     skip_shield: bool = false
     // spawned as part of a dungeon pack: chases the nearest living hero instead of wandering behind walls
     is_pack: bool = false
+    // HP this monster spawned with (0 = use monster_of(floor, kind).max_hp, for hand-built test foes)
+    max_hp: u32 = 0u32
 }
 
 // a magic stone on the floor. `kind` is the Foe.kind of the monster that dropped it
@@ -291,6 +298,8 @@ pub struct Fighter {
     dash_y: f32 = 0.0
     dash_damage: u32 = 0u32
     dash_bit: u32 = 0u32
+    // time left until this fighter can drink another healing potion (shared between small and big)
+    potion_ms: u32 = 0u32
     // time since the hero died, 0 = alive
     fall_ms: u32 = 0u32
     // the hero stepped away from the stairs / exit, so they do not trigger on spawn
@@ -565,7 +574,8 @@ fn spawn_pack_alert(d: Dungeon, anchor: u64) -> bool {
 }
 
 fn add_foe(mut d: Dungeon, floor: u32, kind: u32, at: Walker, is_pack: bool) {
-    d.foes.push(Foe { kind, at, hp: scaled_max_hp(d, floor, kind), state: FOE_EMERGE, is_pack })
+    let max_hp = scaled_max_hp(d, floor, kind)
+    d.foes.push(Foe { kind, at, hp: max_hp, max_hp, state: FOE_EMERGE, is_pack })
     d.spawned += 1u32
     d.wave_spawned += 1u32
 }
@@ -805,8 +815,16 @@ fn helper_acts(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, ms: u32,
         return true
     }
     let a = d.fighters[i]
-    // catch up smoothly before FOLLOW_LOST when the hero dashes away from a fight
-    if distance(a.hero, hero) > LEAD_REACH + 20.0 { return false }
+    let hero_far = distance(a.hero, hero)
+    // catch up smoothly before FOLLOW_LOST when the hero dashes away or puts a wall between us.
+    // only raycast when leading or far away; otherwise follow() does it right after
+    let can_see_hero = if !is_led || hero_far <= FOLLOW_STOP { true } else { can_walk_to(room, a.hero, hero) }
+    if is_led && can_see_hero {
+        a.last_seen = hero
+        a.is_searching = true
+        d.fighters[i] = a
+    }
+    if hero_far > LEAD_REACH + 20.0 || hero_far > FOLLOW_FAR && !can_see_hero { return false }
     let step = walk_speed(a.speed) * role.walk * ms.to_f32() / 1000.0
     let prey = if is_led { find_prey(d, hero, a.hero, room, a.role == MAGE) } else { d.foes.len() }
     if prey < d.foes.len() {
@@ -821,11 +839,7 @@ fn helper_acts(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, ms: u32,
         }
         if a.role == MAGE {
             // do not drift off-screen while kiting: catch up to the hero before FOLLOW_LOST
-            if distance(a.hero, hero) > FOLLOW_FAR { return false }
-            if can_walk_to(room, a.hero, hero) {
-                a.last_seen = hero
-                a.is_searching = true
-            }
+            if hero_far > FOLLOW_FAR { return false }
             let way_x = if far > 1.0 { (foe.x - a.hero.x) / far } else { 1.0 }
             let way_y = if far > 1.0 { (foe.y - a.hero.y) / far } else { 0.0 }
             if far < MAGE_KEEP {
@@ -1046,8 +1060,11 @@ fn follow(mut a: Fighter, hero: Walker, place: Walker, room: str, step: f32, ms:
     if distance(old, a.last_seen) < SEARCH_REACH { a.is_searching = false }
     let target = if !a.is_searching || can_walk_to(room, old, place) { place } else { a.last_seen }
     chase(mut a.hero, mut a.path, room, target, if far > FOLLOW_FAR { step * FOLLOW_FASTER * ROLES[a.role.to_u64()].walk } else { step }, ms)
-    // only his own steps: walking after someone who runs away is not being stuck
-    a.behind -= far - distance(a.hero, hero)
+    // only his own steps: walking after someone who runs away is not being stuck.
+    // around a wall, getting closer to the corner or target counts too
+    let toward_hero = far - distance(a.hero, hero)
+    let toward_target = if !is_seen { distance(old, target) - distance(a.hero, target) } else { toward_hero }
+    a.behind -= if toward_target > toward_hero { toward_target } else { toward_hero }
     a.hero.facing = old.facing
     face(mut a.hero, a.hero.x - old.x, a.hero.y - old.y)
 }
@@ -1174,7 +1191,8 @@ fn think(mut d: Dungeon, mut f: Foe, room: str, floor: u32, ms: u32) -> bool {
             }
         }
         _ => {
-            if f.state_ms >= REST_MS { set_state(mut f, FOE_CHASE) }
+            let rest = if is_boss_floor(floor) { BOSS_REST_MS } else { REST_MS }
+            if f.state_ms >= rest { set_state(mut f, FOE_CHASE) }
         }
     }
     false
@@ -1200,9 +1218,22 @@ fn move_foes(mut d: Dungeon, room: str, floor: u32, ms: u32) -> [u32; 4] {
         let cold = if f.chill_ms < ms { f.chill_ms } else { ms }
         let own_ms = ms - cold + f.chill_ms / 2u32 - (f.chill_ms - cold) / 2u32
         f.chill_ms -= cold
+        let was_windup = f.state == FOE_WINDUP
         if think(mut d, mut f, room, floor, own_ms) {
             hits[f.target] = monster_of(floor, f.kind).attack
             d.fighters[f.target].safe_ms = SAFE_MS
+        }
+        // boss swings cleave every standing hero within reach even if the primary target jumped or guarded
+        if is_boss_floor(floor) && was_windup && f.state == FOE_REST {
+            let atk = monster_of(floor, f.kind).attack
+            for j in 0u64..d.fighters.len() {
+                let b = d.fighters[j]
+                if j == f.target || b.is_helper || is_in_air(b) || is_guarded(b) || is_down(b) || b.safe_ms > 0u32 { continue }
+                if distance(f.at, b.hero) < BOSS_CLEAVE_REACH {
+                    hits[j] = atk
+                    d.fighters[j].safe_ms = SAFE_MS
+                }
+            }
         }
         // keep some room between them, or they look like one monster
         for j in 0u64..d.foes.len() {
