@@ -387,6 +387,7 @@ export interface Heard {
   foes: { state: number; state_ms: number; hp: number }[]
   dash?: number
   stairs_state?: number
+  rush_state?: number
   heals?: number
   chills?: number
   shots?: number
