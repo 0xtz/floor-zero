@@ -257,6 +257,9 @@ let toast_timer = null
 function show_party_toast(text) {
   party_toast.textContent = text
   party_toast.hidden = false
+  // an open window covers everything outside of it
+  if (dialog.open) dialog.append(party_toast)
+  else document.body.append(party_toast)
   if (toast_timer) clearTimeout(toast_timer)
   toast_timer = setTimeout(() => {
     toast_timer = null
@@ -963,6 +966,8 @@ function build_heroes() {
 function start_playing() {
   stop_reconnect()
   heard_ms = performance.now()
+  // who stayed behind is told while the room closes
+  document.body.append(party_toast)
   if (is_playing) {
     save_rejoin_code(room.code)
     set_room_in_address(room.code)

@@ -90,3 +90,7 @@ Empty places in the room can be filled with helpers.
 - Pre-existing UI quirk visible in screenshots: `STATS +10` clips slightly on the right inside Blood's button when 10+ unspent points exist; 1–2 pre-existing 404 console errors appear on `/game/index.html`.
 - Real human playtest with 2 friends and a helper in a room has not been run yet.
 - Note: `PARTY_HEADER` stayed `62` (binary state layout unchanged); `PARTY_VERSION` moved `3 -> 4` for the new JSON room messages.
+
+## Changed when the parent checked it
+- The messages in the room ("Carol took Iron Delver's place") were drawn behind the open window. Now on top of it.
+- Checked: 185 Blood tests (alone: next to other heavy work three old bot tests hit their 30 s limit), 75 server, 4 web, solo replay equal, bots, three Chromes with a throwaway database.
