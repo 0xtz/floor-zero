@@ -20,10 +20,12 @@ Go back: `vercel rollback` in `site/`, or "Instant Rollback" on the Vercel page.
 ## Good to know
 - **The local game and the online game use the same database.** Before a table is changed: `pg_dump`, and only add.
   Backups are in `~/floor-zero-backups`, outside of git
-- Tables are not changed by a release. Do that first, by hand: better-auth's own tables, then `site/db/schema.sql`
+- Tables are not changed by a release. Do that first: `bun run --cwd site db:migrate`. It runs `site/db/schema.sql`, only adds, and is safe to run twice.
+  A new, empty database first needs better-auth's own tables
 - Login tries are counted in the table `rateLimit`: 3 in 10 seconds for each visitor. Vercel sets `x-forwarded-for` itself,
   a visitor cannot fake it (tried)
-- `/api/rooms` says if there are party rooms, where they are, and gives a ticket for them. Without `HAS_ROOMS` nobody is asked at the gate
+- `/api/rooms` says if there are party rooms, where they are, and gives a ticket for them. There are always party rooms: when a Vercel variable for them is missing,
+  it writes an error to the log and nobody is asked at the gate, but playing alone still works
 - Neon Free sleeps after 5 minutes, so the first login may be slower
 
 ## Party rooms on Railway (step 031)
@@ -49,37 +51,33 @@ Make the secret once, and never put it in git: `openssl rand -hex 32`
 - Healthcheck path: `/health`. It does not ask the database
 - Networking: make a public domain. That is `ROOMS_URL`
 
-**Vercel, variables** (Production)
-- `HAS_ROOMS`: `1`
+**Vercel, variables** (Production, next to the ones under Settings)
 - `ROOMS_URL`: `https://<the domain of Railway>`, with `https://`
 - `ROOMS_SECRET`: the same one as on Railway
 
-**In this order:** the lock column below, Railway, look at `https://<railway>/health` (`ok`), the Vercel variables, `./run.sh vercel --prod`
-(variables only count from the next release). To switch the rooms off: remove `HAS_ROOMS` and release again.
+**Release, in this order**
+1. Backup: `pg_dump` into `~/floor-zero-backups`
+2. `bun run --cwd site db:migrate`. It takes `DATABASE_URL`, from `site/.env` when it is not set, and first prints which database that is
+3. Railway: release, then look at `https://<railway>/health` (`ok`)
+4. Vercel: `./run.sh vercel --prod`. Changed variables only count from this release on
+
+The database comes first, because Vercel learns only from it that a hero is in a party (`in_party_since`) or was in one (`party_saved_at`).
+Railway comes before Vercel, so that the trips are already marked when the site starts to look.
 
 **Every release with a new `surface.wasm` goes to both.** The party server tells the browser which one it runs. When it is not the same, the player reads
 "Please reload" and gets no party, until both are updated.
 
-**Not solved yet:** a tab that was open with the old hero during a trip can save over the trip when it is over. While the trip runs it cannot.
-`server.ts` alone remembers this in memory, but Vercel does not see that memory. It needs one more column in `hero_stats`. The hero from before is in `hero_save_history`.
+**A tab with the hero from before a trip cannot save over the trip** (step 032). Each save of the party server writes `hero_stats.party_saved_at`.
+A browser sends which hero its save is based on, and when that is older the site answers 409 and the tab loads the hero from the account.
 
 **On this computer:** `./run.sh serve` starts both, the party server on port 8082 (`ROOMS_PORT`) with a new secret each time.
 After `./run.sh build` start it again. `bun server.ts` alone (`./run.sh online`) has site and rooms in one, without any of these variables.
 
 ## Party server (step 022, owner steps by hand)
 Before running a party server on Railway (or rolling deploys):
-1. **Add the lock column to the real database** (safe to run twice, after a `pg_dump` backup). With the rooms on Railway this has to be there **before** `HAS_ROOMS` is set: it is the only way Vercel knows that a hero is in a party. Without it another tab can save over him:
-   ```sql
-   ALTER TABLE hero_stats ADD COLUMN IF NOT EXISTS in_party_since TIMESTAMPTZ;
-   ```
-   (Also included in `site/db/schema.sql`.)
+1. **The columns `in_party_since` and `party_saved_at` must be in the real database**: `bun run --cwd site db:migrate`, after a backup. Without them another tab can save over a hero in a party.
 2. **Railway shutdown grace period:** set Railway to wait at least **10 seconds** after `SIGTERM` before `SIGKILL` (`RAILWAY_DEPLOYMENT_DRAINING_SECONDS=10` or service shutdown timeout >= 10 s). On `SIGTERM`, `site/server.ts` stops accepting new rooms, sends every party hero home, saves all of them, tells everyone "The game was updated", and exits within 9 seconds (`SHUTDOWN_TIMEOUT_MS = 9_000`, `STOP_MAX_MS = 7_500`).
 3. **Crash recovery:** while a party runs, the server refreshes `in_party_since = NOW()` every 5 seconds. If the server dies with `kill -9`, heartbeats stop and the lock automatically expires **15 seconds** after the last heartbeat, so nobody is locked forever. Heroes keep what was saved on the last new floor.
 
 ## Titles and floor records (step 024, owner steps by hand)
-After a `pg_dump` backup, add the 2 new nullable columns to the real database (safe to run twice). The site and game still work fully before these columns are added (login, save, load, and board all fall back gracefully):
-```sql
-ALTER TABLE hero_stats ADD COLUMN IF NOT EXISTS chosen_title INTEGER;
-ALTER TABLE hero_stats ADD COLUMN IF NOT EXISTS best_floor10_tenths INTEGER;
-```
-(Also included in `site/db/schema.sql`.)
+The columns `chosen_title` and `best_floor10_tenths` also come with `db:migrate`. The site and game still work before they are there.

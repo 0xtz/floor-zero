@@ -36,7 +36,7 @@ const PARTY_COL_RETRY_MS = 60_000
 // shared across server.ts and the bundled site app in the same Bun process
 const global_for_party = globalThis as {
   __floor_zero_party_accounts?: Set<string>
-  __floor_zero_party_saves?: Map<string, string>
+  __floor_zero_party_saved_col?: boolean
   __floor_zero_party_col?: { ok: boolean | null; retry_at: number; warned: boolean }
   __floor_zero_title_cols?: { ok: boolean | null; retry_at: number; warned: boolean }
 }
@@ -114,6 +114,21 @@ export async function ensure_party_col(): Promise<boolean> {
       return false
     }
     throw error
+  }
+}
+
+// the same for hero_stats.party_saved_at. any other error is thrown: then nothing is saved and it is tried again,
+// better than a save that nobody guards
+async function ensure_party_saved_col(): Promise<boolean> {
+  if (global_for_party.__floor_zero_party_saved_col) return true
+  try {
+    await get_db_pool().query('SELECT party_saved_at FROM hero_stats LIMIT 0')
+    global_for_party.__floor_zero_party_saved_col = true
+    return true
+  } catch (error) {
+    if (!is_undefined_column(error)) throw error
+    console.error('db:party_saved_col', 'hero_stats.party_saved_at is missing, an old tab can save over a party trip. run: bun run --cwd site db:migrate')
+    return false
   }
 }
 
@@ -231,18 +246,10 @@ export function mark_in_party(user_id: string): boolean {
   return true
 }
 
-// when a party last saved this account, as postgres writes the time.
-// ponytail: one line for each account that ever played in a party, in memory. a column if there are ever many or a restart matters
-function party_saves(): Map<string, string> {
-  global_for_party.__floor_zero_party_saves ??= new Map<string, string>()
-  return global_for_party.__floor_zero_party_saves
-}
-
-// a browser that loaded the hero before his trip must not save over it. postgres always writes the time in the same way,
-// so the texts compare like the times
-export function is_older_than_party(user_id: string, based_on: unknown): boolean {
-  const saved_at = party_saves().get(user_id)
-  return saved_at !== undefined && (typeof based_on !== 'string' || based_on < saved_at)
+// a browser that loaded the hero before his trip must not save over it. based_on is the updated_at it loaded,
+// party_saved_at is when a party last saved him. postgres always writes the time in the same way, so the texts compare like the times
+export function is_older_than_party(party_saved_at: string | null | undefined, based_on: unknown): boolean {
+  return typeof party_saved_at === 'string' && (typeof based_on !== 'string' || based_on < party_saved_at)
 }
 
 export function unmark_in_party(user_id: string): void {
@@ -348,29 +355,39 @@ export function read_save_stats(words: readonly number[]): {
 // a lost connection already fails the query. without a listener it would also stop the server
 function ignore_error(): void {}
 
-// saves the hero, and first puts the one he replaces into the history: all of it or nothing
+// saves the hero, and first puts the one he replaces into the history: all of it or nothing.
+// null = not saved: this save began with the hero from before a party trip (never for the party itself)
 export async function write_hero(
   user_id: string,
   save_words: number[],
   values: unknown[],
-  options?: {
+  options: {
+    // from the party server, or else what the browser says its hero is based on
+    from: 'party' | { based_on: unknown }
     clear_party_lock?: boolean
     keep_party_lock?: boolean
     chosen_title?: number | null
     best_floor10_tenths?: number | null
   },
-): Promise<HeroStatsRow> {
-  const use_party_col = Boolean(options?.clear_party_lock || options?.keep_party_lock)
+): Promise<HeroStatsRow | null> {
+  const use_party_col = Boolean(options.clear_party_lock || options.keep_party_lock)
     && await ensure_party_col().catch(() => false)
+  const use_saved_col = await ensure_party_saved_col()
   const use_title_cols = await ensure_title_cols().catch(() => false)
   const query_values = [...values]
   let insert_col = use_party_col ? ', in_party_since' : ''
-  let insert_val = use_party_col ? (options?.keep_party_lock ? ', NOW()' : ', NULL') : ''
-  let update_col = use_party_col ? (options?.keep_party_lock ? ',\n         in_party_since = NOW()' : ',\n         in_party_since = NULL') : ''
+  let insert_val = use_party_col ? (options.keep_party_lock ? ', NOW()' : ', NULL') : ''
+  let update_col = use_party_col ? (options.keep_party_lock ? ',\n         in_party_since = NOW()' : ',\n         in_party_since = NULL') : ''
+  if (use_saved_col && options.from === 'party') {
+    // the same NOW() as updated_at, so who loads this hero may save him
+    insert_col += ', party_saved_at'
+    insert_val += ', NOW()'
+    update_col += ',\n         party_saved_at = NOW()'
+  }
   if (use_title_cols) {
     const title_param = query_values.length + 1
     const time_param = query_values.length + 2
-    query_values.push(options?.chosen_title ?? null, options?.best_floor10_tenths ?? null)
+    query_values.push(options.chosen_title ?? null, options.best_floor10_tenths ?? null)
     insert_col += ', chosen_title, best_floor10_tenths'
     insert_val += `, $${title_param}, $${time_param}`
     update_col += `,\n         chosen_title = EXCLUDED.chosen_title,\n         best_floor10_tenths = CASE WHEN hero_stats.best_floor10_tenths IS NULL THEN EXCLUDED.best_floor10_tenths WHEN EXCLUDED.best_floor10_tenths IS NULL THEN hero_stats.best_floor10_tenths ELSE LEAST(hero_stats.best_floor10_tenths, EXCLUDED.best_floor10_tenths) END`
@@ -384,6 +401,18 @@ export async function write_hero(
     await client.query('BEGIN')
     // saves of one hero wait for each other, also when he has no row yet
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [user_id])
+    if (use_saved_col && options.from !== 'party') {
+      // looked at behind the lock, so no party save can come in between
+      const saved = await client.query<{ party_saved_at: string | null }>(
+        'SELECT party_saved_at::text FROM hero_stats WHERE user_id = $1',
+        [user_id],
+      )
+      if (is_older_than_party(saved.rows[0]?.party_saved_at, options.from.based_on)) {
+        await client.query('ROLLBACK')
+        is_done = true
+        return null
+      }
+    }
     const kept = await client.query(
       `INSERT INTO hero_save_history (user_id, replaced_hour, saved_at, save_words)
        SELECT user_id, date_trunc('hour', NOW(), 'UTC'), updated_at, save_words
@@ -469,7 +498,7 @@ export async function save_hero_words(
   }
   const { level, xp, gold, skills, deepest_floor, chosen_title, best_floor10_tenths } = read_save_stats(save_words)
   const clean_name = (hero_name.trim() || 'Adventurer').slice(0, 48)
-  const row = await write_hero(
+  await write_hero(
     user_id,
     save_words,
     [
@@ -484,7 +513,6 @@ export async function save_hero_words(
       skills,
       save_words,
     ],
-    { clear_party_lock: is_final, keep_party_lock: !is_final, chosen_title, best_floor10_tenths },
+    { from: 'party', clear_party_lock: is_final, keep_party_lock: !is_final, chosen_title, best_floor10_tenths },
   )
-  party_saves().set(user_id, row.updated_at)
 }

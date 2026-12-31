@@ -1025,8 +1025,9 @@ function storage_with(words: Words, marker: Marker | null = null) {
   runner.close()
 }
 
-// 22. a second tab that did not see the trip: its save is refused, and it takes the hero of the account
-{
+// 22. a second tab that did not see the trip: its save is refused, and it takes the hero of the account.
+// the first tab took him before this one saves, or after, or it is another computer
+for (const first_tab of ['before', 'after', 'elsewhere']) {
   const storage = make_storage()
   const timers = make_timers()
   const trip_hero = make_save({ level: 3, gold: 90 })
@@ -1052,9 +1053,13 @@ function storage_with(words: Words, marker: Marker | null = null) {
   await runner.boot()
   row = { ...row, save_words: trip_hero, updated_at: 'T5' }
   local = make_save({ level: 2, gold: 1 })
-  runner.on_save(local)
   // the first tab writes this when it takes the hero
-  write_marker(storage, { user_id: 'alice', synced: true, updated_at: 'T5' })
+  const take_in_first_tab = () => write_marker(storage, { user_id: 'alice', synced: true, updated_at: 'T5' })
+  if (first_tab === 'before') take_in_first_tab()
+  runner.on_save(local)
+  // closed now, the next visit must not take him for the newer one
+  if (first_tab !== 'after') assert.equal(read_marker(storage)?.updated_at, 'T1')
+  if (first_tab === 'after') take_in_first_tab()
   timers.run_next()
   await flush_microtasks()
   await flush_microtasks()

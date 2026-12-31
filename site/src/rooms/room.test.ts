@@ -114,6 +114,8 @@ function start_test_server(room_test: boolean): Promise<{ proc: ServerProc; port
       }
     }
     clean_env.PORT = '0'
+    // empty and not left out, or bun reads the real one from site/.env
+    clean_env.DATABASE_URL = ''
     if (room_test) {
       clean_env.ROOM_TEST = '1'
     }

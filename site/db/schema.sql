@@ -1,4 +1,4 @@
--- hero stats for the Guild board.
+-- hero stats for the Guild board. db/migrate.ts runs this file: only CREATE ... IF NOT EXISTS and ADD COLUMN IF NOT EXISTS here.
 -- the types are worked out from the queries in src/routes/api/stats.ts.
 -- better-auth makes its own tables (user, session, rateLimit, ...). they come first: hero_stats points at "user".
 CREATE TABLE IF NOT EXISTS hero_stats (
@@ -30,6 +30,9 @@ CREATE TABLE IF NOT EXISTS hero_save_history (
 -- when a party server locked this hero; NULL means not in a party.
 -- safe to run twice, and older servers keep working without it.
 ALTER TABLE hero_stats ADD COLUMN IF NOT EXISTS in_party_since TIMESTAMPTZ;
+
+-- when a party server last saved this hero. a browser that loaded him before that may not save over it.
+ALTER TABLE hero_stats ADD COLUMN IF NOT EXISTS party_saved_at TIMESTAMPTZ;
 
 -- chosen title (1..6, NULL = none) and best solo floor 10 time in tenths of a second (NULL = none).
 -- safe to run twice, and the server works before these columns are added.

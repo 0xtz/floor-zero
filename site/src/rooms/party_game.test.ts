@@ -294,12 +294,10 @@ describe('party_game', () => {
   })
 
   test('a browser that loaded the hero before the trip may not save over it', () => {
-    const saves = ((globalThis as any).__floor_zero_party_saves ??= new Map())
-    assert.equal(is_older_than_party('solo', undefined), false)
-    saves.set('p', '2026-12-31 12:00:05.5+00')
-    for (const based_on of [undefined, null, 7, '2026-12-31 12:00:05+00', '2026-12-31 12:00:05.49+00', '2026-12-30 23:00:00+00']) assert.equal(is_older_than_party('p', based_on), true, String(based_on))
-    for (const based_on of ['2026-12-31 12:00:05.5+00', '2026-12-31 12:00:05.51+00', '2026-12-31 12:00:06+00']) assert.equal(is_older_than_party('p', based_on), false, based_on)
-    saves.delete('p')
+    assert.equal(is_older_than_party(null, undefined), false)
+    const saved_at = '2026-12-31 12:00:05.5+00'
+    for (const based_on of [undefined, null, 7, '2026-12-31 12:00:05+00', '2026-12-31 12:00:05.49+00', '2026-12-30 23:00:00+00']) assert.equal(is_older_than_party(saved_at, based_on), true, String(based_on))
+    for (const based_on of ['2026-12-31 12:00:05.5+00', '2026-12-31 12:00:05.51+00', '2026-12-31 12:00:06+00']) assert.equal(is_older_than_party(saved_at, based_on), false, based_on)
   })
 
   test('dead hero watches until the last friend leaves, ignores keys, and is saved once', async () => {

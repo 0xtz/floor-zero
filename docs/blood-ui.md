@@ -169,7 +169,7 @@ Who saves the hero around a trip:
 - The server reads him from the database when the countdown ends, not when he joins. From then on the account is locked: `POST /api/stats` answers 409, `GET` says `in_party`.
 - The server writes him on each new floor, and when he goes home, falls or is gone. It tries again until it works, and only then unlocks the account. Stopping the server waits for it too.
 - The browser waits for `in_party` to end and then always takes the hero of the account (`reload_from_account` in `sync_choice.ts`). Until then the game stands still.
-- Each save of a browser says which hero it began with (`based_on`, the `updated_at` it loaded). Older than the last party save: 409, and that tab loads the account again. The server remembers this in memory, so only until it restarts.
+- Each save of a browser says which hero it began with (`based_on`, the `updated_at` it loaded). Older than the last party save (`hero_stats.party_saved_at`): 409, and that tab loads the account again.
 
 #### Party WebSocket wire format (step 020–023)
 - `hello` (server -> browser, JSON): `{ t: 'hello', version: 4, heroes: [...] }`. A browser with another `PARTY_VERSION` shows "Please reload" and disconnects.

@@ -15,7 +15,7 @@ Railway runs only the party server (`/ws/party`). Replaces the "everything on Ra
   "the game was updated, reload" when they differ, instead of a broken party.
 
 ## Variables
-- Vercel: `HAS_ROOMS=1`, `ROOMS_URL`, `ROOMS_SECRET`
+- Vercel: `ROOMS_URL`, `ROOMS_SECRET`
 - Railway: `DATABASE_URL`, `ROOMS_SECRET` (the same one), `ROOMS_ORIGINS`
 - `ROOMS_SECRET`: new, 32 random bytes, never in git
 
@@ -35,5 +35,4 @@ Moving anything else off Vercel. A second room server (rooms live in memory: one
 - [x] (added by the user) plain `./run.sh serve` also starts the party server on 8082, so the gate hint and parties work locally
 
 ## Open
-- A tab that still has the old hero can save over the trip after it is over (tried: Vercel answers 200). `server.ts` alone
-  remembers party saves in memory, Vercel cannot see that. It needs a new column in `hero_stats`, for example `party_saved_at`
+- Nothing. The old tab that could save over a trip, and `HAS_ROOMS`: done in 032
