@@ -148,6 +148,8 @@ pub struct Model {
     party_windows: u32 = 0u32
     // kill goal sent by the server while in a party (0 = solo, compute from s.dungeon)
     party_needed: u32 = 0u32
+    // in the browser: the server runs this trip
+    is_in_party: bool = false
     // a Refresh is on its way, see `on`
     is_refreshing: bool = false
 }
@@ -673,8 +675,17 @@ priv fn use_shop(mut s: Model, dx: i32, dy: i32, held: u32, ms: u32) {
     s.ui_rev += 1u32
 }
 
-// a monster hits the hero; at 0 hp the trip is lost and the hero falls, see `fall`
-priv fn take_hit(mut s: Model, strength: u32) {
+priv fn lose_trip(mut s: Model) {
+    s.trip_xp = 0u32
+    s.trip_stones = 0u32
+    s.trip_stones_value = 0u32
+    s.trip_fangs = 0u32
+    s.trip_fangs_value = 0u32
+}
+
+// a monster hits the hero; at 0 hp the trip is lost and the hero falls, see `fall`.
+// in a party `keep_trip` keeps the trip while lying there so a friend can help him up
+priv fn take_hit(mut s: Model, strength: u32, keep_trip: bool = false) {
     let had_skill = has_tough_skin(s)
     let block = if had_skill { s.hero_defense + 2u32 } else { s.hero_defense }
     let damage = damage_dealt(strength, block)
@@ -683,12 +694,10 @@ priv fn take_hit(mut s: Model, strength: u32) {
     s.hero_hp = hp_after_hit(s.hero_hp, damage)
     s.ui_rev += 1u32
     if s.hero_hp == 0u32 {
-        s.message = "You died. Lost ${trip_text(s)}"
-        s.trip_xp = 0u32
-        s.trip_stones = 0u32
-        s.trip_stones_value = 0u32
-        s.trip_fangs = 0u32
-        s.trip_fangs_value = 0u32
+        if !keep_trip {
+            s.message = "You died. Lost ${trip_text(s)}"
+            lose_trip(mut s)
+        }
         s.dungeon.fighters[s.me].fall_ms = 1u32
         end_skills(mut s.dungeon.fighters[s.me])
     }
@@ -1394,9 +1403,9 @@ priv fn tick(mut s: Model, dx: i32, dy: i32, held: u32, real_ms: u32) {
 }
 
 // pause and windows, and the keys for them. false while the hero has to stand still
-priv fn use_windows(mut s: Model, held: u32) -> bool {
+priv fn use_windows(mut s: Model, held: u32, allow_pause: bool = true) -> bool {
     if held & TAPS_ESCAPE != 0u32 {
-        if s.show_victory { s.show_victory = false } else if s.is_at_guild { s.is_at_guild = false } else if s.show_settings { s.show_settings = false } else if s.show_stats { s.show_stats = false } else { s.is_paused = !s.is_paused }
+        if s.show_victory { s.show_victory = false } else if s.is_at_guild { s.is_at_guild = false } else if s.show_settings { s.show_settings = false } else if s.show_stats { s.show_stats = false } else if allow_pause { s.is_paused = !s.is_paused } else { return true }
         s.ui_rev += 1u32
         return false
     }
@@ -1696,6 +1705,7 @@ priv fn read_save(mut s: Model, data: [u32]) -> bool {
     s.dungeon.fighters[s.me].potion_ms = if data[5] == 0u32 { WHOLE_WAIT } else { 0u32 }
     s.party_windows = 0u32
     s.party_needed = 0u32
+    s.is_in_party = false
     end_hunt(mut s.dungeon)
     // bits nobody could have are left out: without offers nobody is hired, and only who is hired can have fallen
     s.offers = if has_offers && data[OLD_50_SAVE_WORDS] <= MOST_OFFER_NUMBER { data[OLD_50_SAVE_WORDS] } else { 0u32 }
@@ -3226,7 +3236,7 @@ priv fn top_buttons(s: Model, mut v: ui.View<Msg>) {
             }
         } else {
             if s.is_touch { pixel_button(mut v, "town_btn", "Town", 88.0, is_cleared_now(s) && s.floor == LAST_FLOOR, Msg.GoTown) }
-            if has_deeper { pixel_button(mut v, "deeper_btn", "Go Deeper", 132.0, true, Msg.GoDeeper) }
+            if has_deeper && !s.is_in_party { pixel_button(mut v, "deeper_btn", "Go Deeper", 132.0, true, Msg.GoDeeper) }
         }
     })
 }

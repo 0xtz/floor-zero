@@ -291,6 +291,54 @@ describe('party_game', () => {
     saves.delete('p')
   })
 
+  test('dead hero watches until the last friend leaves, ignores keys, and is saved once', async () => {
+    const { game, sockets, saves, unlocked, pass } = open_two(undefined, [make_save(0), make_save(6)])
+    // send player 0 walking toward monsters until he falls and times out (20 s) or wait max 60 s
+    let saw_watching = false
+    for (let i = 0; i < 1200 && !saw_watching; i += 1) {
+      game.handle_message(sockets[0]!, encode_party_keys(0, -1, 0, i + 1))
+      game.handle_message(sockets[1]!, encode_party_keys(0, 1, 1, i + 1))
+      pass(STEP_MS)
+      saw_watching = sockets[0]!.json.some((m) => m.t === 'done' && m.why === 'dead' && m.watching === true)
+    }
+    assert.equal(saw_watching, true, 'player 0 should fall, time out, and watch')
+    await new Promise((resolve) => setImmediate(resolve))
+    const saves_at_death = saves[0]!.length
+    const bytes_before = sockets[0]!.bytes.length
+    assert.equal(unlocked[0], 1)
+    // valid key press while watching is ignored and keeps the socket open
+    assert.equal(game.handle_message(sockets[0]!, encode_party_keys(1, 0, 1, 9999)), true)
+    assert.equal(sockets[0]!.close_code, null)
+    pass(STEP_MS)
+    assert.ok(sockets[0]!.bytes.length > bytes_before)
+    // watcher receives live floor view (watch_who = 1)
+    const watch_floats = read_latest_floats(sockets[0]!)
+    assert.equal(Math.round(watch_floats[60]!), 1)
+    // when the last friend leaves, watcher gets final done and is not saved again
+    game.remove_player(sockets[1]!)
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(sockets[0]!.json.some((m) => m.t === 'done' && m.why === 'dead' && !m.watching), true)
+    assert.equal(saves[0]!.length, saves_at_death)
+  })
+
+  test('who was helped up and goes home later is home, not dead', async () => {
+    // the scroll, see the test above
+    const weak = make_save(0)
+    weak[36] = 1
+    const { game, sockets, saves, pass } = open_two(undefined, [weak, make_save(14)])
+    const place = () => read_latest_floats(sockets[0]!)[39]
+    const until = (wanted: number) => { for (let i = 0; i < 2400 && place() !== wanted; i += 1) pass(STEP_MS); assert.equal(place(), wanted) }
+    pass(STEP_MS)
+    // both stay in the doorway: the monsters come, and the friend is near enough to help
+    until(2)
+    until(1)
+    game.handle_message(sockets[0]!, encode_party_keys(0, 0, 512, 1))
+    pass(STEP_MS)
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.deepEqual(sockets[0]!.json.filter(({ t }) => t === 'done'), [{ t: 'done', why: 'home' }])
+    assert.equal(saves[0]!.length, 1)
+  })
+
   test('30 minutes of fake clock (36,000 steps) keeps wasm memory bounded', () => {
     let now = 1000
     const s1 = new FakeSocket()

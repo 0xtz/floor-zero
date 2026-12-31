@@ -544,3 +544,80 @@
   transform: translate(-50%, -100%);
   unicode-bidi: isolate;
 }
+
+/* banner for the player lying on the floor waiting for a friend */
+.party_down_banner {
+  position: fixed;
+  left: 50%;
+  top: 56px;
+  z-index: 45;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  min-width: 260px;
+  padding: 10px 16px;
+  background: rgb(16 25 28 / 0.92);
+  border: 2px solid #d9503c;
+  color: var(--color_text);
+  font: 700 13px/1.3 var(--font_body);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.party_down_banner[hidden] {
+  display: none;
+}
+
+.party_down_banner.is_helping {
+  border-color: #62d18c;
+}
+
+.party_down_banner.is_urgent .party_down_time {
+  color: #ff6b57;
+}
+
+.party_down_title,
+.party_down_time {
+  margin: 0;
+}
+
+.party_down_time {
+  color: var(--color_gold);
+  font-size: 16px;
+}
+
+.party_revive_bar {
+  width: 220px;
+  height: 10px;
+  box-sizing: border-box;
+  border: 1px solid #62d18c;
+  background: #11241c;
+}
+
+.party_revive_bar[hidden] {
+  display: none;
+}
+
+.party_revive_fill {
+  height: 100%;
+  background: #62d18c;
+}
+
+/* banner shown while dead and watching friends */
+.party_watch_banner {
+  position: fixed;
+  left: 50%;
+  top: 64px;
+  z-index: 45;
+  padding: 6px 14px;
+  background: rgb(16 25 28 / 0.9);
+  border: 2px solid var(--color_copper);
+  color: var(--color_gold);
+  font: 700 13px/1.3 var(--font_body);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.party_watch_banner[hidden] {
+  display: none;
+}

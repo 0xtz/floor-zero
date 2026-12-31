@@ -669,6 +669,58 @@ body {
   color: #f3c45d;
 }
 
+/* party wait text over open stairs: who is missing and seconds left */
+.map_stairs_wait {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1002;
+  padding: 3px 8px;
+  background: rgb(16 25 28 / 0.9);
+  border: 1px solid #f3c45d;
+  color: #f3c45d;
+  font: 700 12px/1.2 var(--font_body);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* countdown pill over a fallen friend */
+.map_down_badge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 2px 6px;
+  background: rgb(16 25 28 / 0.92);
+  border: 1px solid #d9503c;
+  color: #f3c45d;
+  font: 700 12px/1.2 var(--font_body);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.map_down_badge.is_helping {
+  border-color: #62d18c;
+  color: #62d18c;
+}
+
+.map_down_badge.is_urgent {
+  color: #ff6b57;
+}
+
+/* filling ring around a fallen friend while someone helps them up */
+.map_revive_ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background: conic-gradient(#62d18c calc(var(--part, 0) * 1turn), rgb(16 25 28 / 0.45) 0);
+  -webkit-mask: radial-gradient(circle, transparent 36px, #000 37px);
+  mask: radial-gradient(circle, transparent 36px, #000 37px);
+  pointer-events: none;
+}
+
 /* town north landmark: subtle interactive marker over the stone archway */
 .map_stairs.is_gate {
   width: 68px;
