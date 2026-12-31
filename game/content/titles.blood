@@ -2,7 +2,7 @@
 namespace preview
 
 // titles earned for special deeds. only a name, no strength.
-// same order as TITLE_NAMES in site/src/lib/save-hero.ts, web/account.test.mjs checks it
+// same order as TITLE_NAMES in site/src/lib/titles.ts, web/src/same_numbers.test.ts checks it
 const TITLE_COUNT: u64 = 6u64
 const TITLE_SLIME_SWEEPER: u32 = 0u32
 const TITLE_UNTOUCHED: u32 = 1u32

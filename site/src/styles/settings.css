@@ -1,0 +1,280 @@
+/* the settings page */
+
+/* settings page */
+.settings_screen {
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: clamp(var(--space_md), 4vw, var(--space_xl));
+}
+
+.settings_inner {
+  width: 100%;
+  max-width: 80rem;
+  margin: 0 auto;
+}
+
+.settings_top {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--space_md);
+  margin-bottom: var(--space_lg);
+}
+
+.settings_title {
+  margin: var(--space_xs) 0 0;
+  font-family: var(--font_display);
+  font-size: clamp(1.5rem, 1.15rem + 1.4vw, 2.25rem);
+  line-height: 1.1;
+  color: var(--color_gold);
+}
+
+.settings_layout {
+  display: grid;
+  gap: var(--space_lg);
+}
+
+.settings_hero,
+.settings_groups {
+  min-width: 0;
+  background: var(--color_panel);
+  border: 2px solid var(--color_copper);
+  box-shadow: 0 6px 0 var(--color_shadow_soft);
+}
+
+.settings_hero {
+  padding: var(--space_md);
+}
+
+.settings_stage {
+  display: grid;
+  place-items: center;
+  height: 13rem;
+  border: 2px solid var(--color_rivet);
+}
+
+.settings_sprite {
+  --sprite_size: 192px;
+}
+
+.settings_hero_name {
+  margin: var(--space_md) 0 var(--space_sm);
+  font-family: var(--font_display);
+  font-size: 1.25rem;
+  line-height: 1.2;
+  color: var(--color_gold);
+  overflow-wrap: anywhere;
+}
+
+.settings_about {
+  margin-bottom: var(--space_md);
+  font-size: 0.875rem;
+}
+
+.settings_about h2 {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.settings_about p {
+  margin: var(--space_2xs) 0 var(--space_xs);
+}
+
+.settings_stats {
+  margin: 0 0 var(--space_sm);
+}
+
+.settings_stats > div {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 0;
+  border-top: 1px solid var(--color_rule_soft);
+  font-size: 0.875rem;
+}
+
+.settings_stats dt {
+  color: var(--color_muted);
+}
+
+.settings_stats dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+.settings_group {
+  display: grid;
+  gap: var(--space_sm);
+  padding: var(--space_lg);
+}
+
+.settings_group + .settings_group {
+  border-top: 2px solid var(--color_rule_soft);
+}
+
+.settings_group h2 {
+  margin: 0;
+  font-family: var(--font_display);
+  font-size: 1rem;
+  color: var(--color_text);
+}
+
+.settings_group_head,
+.settings_save_row,
+.settings_account_row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space_xs) var(--space_md);
+}
+
+.settings_status {
+  color: var(--color_hp);
+  font-size: 0.8125rem;
+}
+
+.settings_name_form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space_sm);
+}
+
+.settings_group button.btn_secondary_sm:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.settings_mute {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space_xs);
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.settings_mute input {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+}
+
+.settings_mute input,
+.settings_volume input {
+  accent-color: var(--color_gold);
+  cursor: pointer;
+}
+
+.settings_volume {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr) 3rem;
+  align-items: center;
+  gap: var(--space_sm);
+  min-height: 36px;
+  font-size: 0.875rem;
+}
+
+.settings_volume input {
+  width: 100%;
+  margin: 0;
+}
+
+.settings_mute input:focus-visible,
+.settings_volume input:focus-visible {
+  outline: 2px solid var(--color_hp);
+  outline-offset: 4px;
+}
+
+.settings_volume_value {
+  text-align: right;
+  color: var(--color_muted);
+}
+
+.settings_email {
+  min-width: 0;
+  color: var(--color_muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.avatar_grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space_sm);
+}
+
+.avatar_tile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: var(--space_xs);
+  padding: var(--space_xs);
+  background: var(--color_inset);
+  border: 2px solid var(--color_rule_soft);
+  color: var(--color_text);
+  font-family: var(--font_body);
+  cursor: pointer;
+}
+
+.avatar_tile:hover:enabled {
+  border-color: var(--color_rivet);
+}
+
+.avatar_tile:disabled {
+  cursor: default;
+}
+
+.avatar_tile.is_active,
+.avatar_tile.is_active:hover {
+  border-color: var(--color_gold);
+  color: var(--color_gold);
+}
+
+.avatar_tile:focus-visible {
+  outline: 2px solid var(--color_hp);
+  outline-offset: 2px;
+}
+
+.avatar_sprite {
+  width: 100%;
+  max-width: 96px;
+  aspect-ratio: 1;
+  background-repeat: no-repeat;
+  background-size: 400% 300%;
+  background-position: 0 0;
+  image-rendering: pixelated;
+}
+
+.avatar_tile_name {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.2;
+}
+
+@media (min-width: 800px) {
+  .settings_layout {
+    grid-template-columns: 22rem minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .avatar_grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .settings_stage {
+    height: 17rem;
+  }
+
+  .settings_sprite {
+    --sprite_size: 256px;
+  }
+
+  .avatar_sprite {
+    max-width: 128px;
+  }
+
+  .settings_hero {
+    position: sticky;
+    top: var(--space_lg);
+  }
+}

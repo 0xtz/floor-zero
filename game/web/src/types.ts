@@ -135,6 +135,6 @@ export interface Frame {
   nameBytes: number
   runBytes: Uint8Array<ArrayBuffer>
   runs: Run[]
-  // set by host.ts: the focus came from the mouse
+  // set by host/semantics.ts: the focus came from the mouse
   pointerFocus?: boolean
 }

@@ -1,0 +1,100 @@
+// draws monsters, and the cracks they come out of
+import { paint } from './art.ts'
+import { make, me, world } from './elements.ts'
+import { CRACK_AWAY, CRACK_MS, DYING, DYING_MS, EMERGE, LEAP_MS, REST, WINDUP, WINDUP_MS } from './rules.ts'
+import { foes, last_drawn, reduced_motion } from './state.ts'
+import type { Body } from './types.ts'
+
+// how big each monster is next to the hero, who is 41 wide and 64 tall on screen.
+// scale is the zoom of its art, wide and tall are its body in art pixels
+export const BODIES: Record<string, Body | undefined> = {
+  cave_slime: { scale: 1.09, wide: 34, tall: 27 },
+  bone_rat: { scale: 1.09, wide: 43, tall: 27 },
+  tunnel_goblin: { scale: 1.53, wide: 34, tall: 34 },
+  stone_golem: { scale: 1.74, wide: 58, tall: 52 },
+  deep_wraith: { scale: 1.96, wide: 48, tall: 57 },
+  low_level_slime: { scale: 0.71, wide: 59, tall: 48 },
+  kobold: { scale: 1.23, wide: 50, tall: 44 },
+  dungeon_lizard: { scale: 1.21, wide: 55, tall: 33 },
+  cave_bat: { scale: 0.66, wide: 89, tall: 79 },
+  crystal_beetle: { scale: 1.11, wide: 57, tall: 47 },
+  horn_brute: { scale: 2.07, wide: 54, tall: 56 },
+  killer_ant: { scale: 1.57, wide: 56, tall: 28 },
+  frog_shooter: { scale: 1.3, wide: 46, tall: 37 },
+  war_shadow: { scale: 1.64, wide: 45, tall: 45 },
+  silver_ape: { scale: 1.92, wide: 52, tall: 50 },
+}
+export const OTHER_BODY = { scale: 1.36, wide: 40, tall: 45 }
+const SHADOW_WIDE = 44 // same as .map_shadow in styles/people.css
+const LEAP_HEIGHT = 34
+const STONE_FALL_MS = 500
+// from the landing spot to the crack, by the way the monster comes out: down, up (the boss, out of the floor), right, left
+const CRACK_AT = [[0, -CRACK_AWAY], [0, 0], [-CRACK_AWAY, 0], [CRACK_AWAY, 0]]
+
+export function draw_foe(i: number, now: number, [kind, x, y, way, state, state_ms, hp]: number[]) {
+  foes[i] ??= (() => {
+    const el = make(world, 'map_foe')
+    const foe_shadow = make(world, 'map_shadow')
+    const bar = make(world, 'map_hp')
+    return { el, foe_shadow, bar, fill: make(bar, 'map_hp_fill'), crack: make(world, 'map_crack') }
+  })()
+  const { el, foe_shadow, bar, fill, crack } = foes[i]
+  const art = last_drawn.monsters[kind]
+  if (!art) return
+  if (foes[i].art !== art) { foes[i].art = art; paint(el, art, art.scale) }
+  const is_hurt = state % 20 >= 10
+  const is_chilled = state >= 20
+  const step = state % 10
+  const is_emerging = step === EMERGE
+  const is_cracking = is_emerging && state_ms < CRACK_MS
+  // 0 in the wall, 1 landed
+  const leap = is_emerging ? Math.min(1, Math.max(0, (state_ms - CRACK_MS) / LEAP_MS)) : 1
+  el.hidden = foe_shadow.hidden = is_cracking
+  crack.hidden = !is_emerging
+  if (is_emerging) draw_crack(crack, x, y, way, state_ms, leap)
+  // sheet rows: idle, attack, hurt, fall
+  let row = 0
+  let pose = Math.floor(now / 160 + i) % 4
+  if (step === DYING) { row = 3; pose = Math.min(3, Math.floor(state_ms / DYING_MS * 4)) }
+  else if (step === WINDUP) { row = 1; pose = Math.min(2, Math.floor(state_ms / WINDUP_MS * 3)) }
+  else if (step === REST && state_ms < 200) { row = 1; pose = 3 }
+  else if (is_hurt) { row = 2; pose = 1 }
+  else if (is_emerging) { row = 1; pose = 2 }
+  const cell = art.cell * art.scale
+  el.style.backgroundPosition = `${-pose * cell}px ${-row * cell}px`
+  const feet = art.feet * art.scale
+  const is_still = reduced_motion.matches
+  const [from_x, from_y] = is_still ? [0, 0] : CRACK_AT[way]
+  const is_rising = way === 1 && !is_still
+  // what is left of the boss under the floor
+  const sunk = is_rising ? art.tall * art.scale * (1 - leap) : 0
+  const up = is_rising || is_still ? 0 : LEAP_HEIGHT * Math.sin(Math.PI * leap)
+  const grown = is_rising || is_still ? 1 : 0.5 + leap / 2
+  el.style.transformOrigin = `50% ${feet}px`
+  el.style.transform = `translate(${x + from_x * (1 - leap) - cell / 2}px, ${y + from_y * (1 - leap) - feet + sunk - up}px) scale(${way === 2 ? -grown : grown}, ${grown})`
+  el.style.clipPath = sunk > 0 ? `inset(0 0 ${cell - feet + sunk}px)` : ''
+  el.style.opacity = String(is_still ? leap : 1)
+  // a big monster standing on the hero would hide him, so up close he is drawn on top
+  el.style.zIndex = String(Math.round(y > me.y - 1 && y < me.y + 30 ? me.y - 1 : y))
+  el.classList.toggle('is_hurt', is_hurt)
+  el.classList.toggle('is_winding', step === WINDUP)
+  el.classList.toggle('is_chilled', is_chilled)
+  foe_shadow.classList.toggle('is_chilled', is_chilled)
+  foe_shadow.style.transform = `translate(${x}px, ${y}px) scale(${art.wide * art.scale * 0.75 / SHADOW_WIDE * leap})`
+  bar.style.transform = `translate(${x}px, ${y - art.tall * art.scale - 14}px)`
+  bar.style.visibility = hp < 1 && step !== DYING ? '' : 'hidden'
+  fill.style.width = `${hp * 100}%`
+}
+
+// it grows in jumps while small stones fall, and closes again behind the monster
+function draw_crack(el: HTMLElement, x: number, y: number, way: number, state_ms: number, leap: number) {
+  const part = Math.min(1, state_ms / CRACK_MS)
+  const is_still = reduced_motion.matches
+  const shake = is_still || leap > 0 ? 0 : Math.sin(state_ms / 18) * part * 1.5
+  const next_class = `map_crack${way === 1 ? ' is_floor' : way > 1 ? ' is_side' : ''}`
+  if (el.className !== next_class) el.className = next_class
+  el.style.transform = `translate(${x + CRACK_AT[way][0] + shake}px, ${y + CRACK_AT[way][1]}px)`
+  el.style.opacity = String(1 - leap ** 3)
+  el.style.setProperty('--part', String(is_still ? 1 : 0.3 + 0.7 * Math.ceil(part * 4) / 4))
+  el.style.setProperty('--fall', String(is_still ? 0.5 : state_ms % STONE_FALL_MS / STONE_FALL_MS))
+}

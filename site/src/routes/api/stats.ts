@@ -2,16 +2,8 @@ import { createFileRoute } from '@tanstack/react-router'
 import { get_auth } from '../../lib/auth'
 import { VALID_AVATAR_IDS } from '../../lib/avatars'
 import { get_db_pool } from '../../lib/db'
-import {
-  ensure_title_cols,
-  is_in_party,
-  is_party_lock_fresh_db,
-  parse_save_words,
-  read_save_stats,
-  title_name_for,
-  write_hero,
-  type HeroStatsRow,
-} from '../../lib/save-hero'
+import { ensure_title_cols, parse_save_words, read_save_stats, title_name_for, write_hero, type HeroStatsRow } from '../../lib/save-hero'
+import { is_in_party, is_party_lock_fresh_db } from '../../lib/party-lock'
 
 export type { HeroStatsRow }
 
@@ -38,7 +30,7 @@ interface RawBoardRow {
 }
 
 const MAX_BODY_BYTES = 8 * 1024
-// the browser then loads the hero of the account again (sync_choice.ts)
+// the browser then loads the hero of the account again (save/sync_runner.ts)
 const old_hero_response = () => json_response({ error: 'Your hero went down with friends. Load him again.' }, 409)
 
 function parse_avatar_id(value: unknown): string | null {

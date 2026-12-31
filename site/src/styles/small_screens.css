@@ -1,0 +1,186 @@
+/* all of the above on small screens. must come after them */
+
+/* responsive breakpoints */
+@media (max-width: 960px) {
+  .loop_list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .town_layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .floor_row {
+    grid-template-columns: 4.5rem minmax(0, 1fr);
+  }
+
+  .floor_stats {
+    grid-column: 1 / -1;
+    padding-top: var(--space_sm);
+    border-top: 1px solid var(--color_rule_soft);
+  }
+
+  .footer_inner {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .footer_tech {
+    text-align: left;
+  }
+}
+
+@media (max-width: 720px) {
+  .skills_strip {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space_lg);
+  }
+
+  .skill_column {
+    padding-left: 0;
+    padding-top: var(--space_md);
+    border-left: 0;
+    border-top: 2px solid var(--color_copper);
+  }
+
+  .skill_column:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .gear_table,
+  .gear_table thead,
+  .gear_table tbody,
+  .gear_table tr,
+  .gear_table td {
+    display: block;
+    width: 100%;
+  }
+
+  .gear_table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .gear_table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'item price'
+      'effect price';
+    align-items: center;
+    gap: 2px var(--space_md);
+    padding: var(--space_sm) 0;
+    border-bottom: 1px solid var(--color_rule_soft);
+  }
+
+  .gear_table tbody td {
+    padding: 0;
+    border-bottom: 0;
+  }
+
+  .gear_item_cell {
+    grid-area: item;
+  }
+
+  .gear_effect_cell {
+    grid-area: effect;
+    padding-left: calc(40px + var(--space_sm));
+    font-size: 0.875rem;
+  }
+
+  .gear_price_cell {
+    grid-area: price;
+    font-size: 1rem;
+  }
+
+  .gear_price_cell::after {
+    content: ' g';
+    font-weight: 500;
+    color: var(--color_muted);
+  }
+}
+
+@media (max-height: 680px) {
+  .hero_walker {
+    --sprite_size: 96px;
+  }
+
+  .game_tagline {
+    margin-bottom: var(--space_md);
+  }
+
+  .controls_line {
+    margin-top: var(--space_md);
+  }
+}
+
+@media (max-width: 560px) {
+  .hero_walker {
+    --sprite_size: 96px;
+  }
+
+  .loop_list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space_lg);
+  }
+
+  .controls_line {
+    display: grid;
+    grid-template-columns: repeat(2, auto);
+    justify-content: center;
+    justify-items: start;
+    gap: var(--space_xs) var(--space_md);
+    padding: var(--space_sm) var(--space_md);
+    font-size: 0.75rem;
+  }
+
+  .controls_group {
+    gap: 4px;
+  }
+
+  .title_rule {
+    width: min(100%, 16rem);
+  }
+
+  .floor_row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space_sm);
+    padding: var(--space_md);
+  }
+
+  .floor_depth {
+    flex-direction: row;
+    align-items: baseline;
+    gap: var(--space_xs);
+  }
+
+  .floor_number {
+    font-size: 1.25rem;
+  }
+
+  .monster_boss {
+    --sprite_size: 76px;
+  }
+
+  .monster_sprite {
+    --sprite_size: 60px;
+  }
+
+  .town_pin {
+    font-size: 0.75rem;
+    padding: 2px 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .play_button,
+  .topbar_signin,
+  .btn_primary_sm,
+  .btn_secondary_sm,
+  .auth_submit {
+    transition: none;
+  }
+}

@@ -1,0 +1,63 @@
+/* home page: the last Play button, and the footer */
+
+/* 8. closing play band */
+.band_cta {
+  background: var(--color_bg_deep);
+}
+
+.cta_inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space_lg);
+  text-align: center;
+}
+
+.cta_heading {
+  margin: 0;
+  font-family: var(--font_display);
+  font-size: clamp(1.5rem, 1.1rem + 1.8vw, 2.5rem);
+  line-height: 1.15;
+  color: var(--color_text);
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+
+/* 8. footer */
+.site_footer {
+  padding: var(--space_xl) 0;
+  border-top: 2px solid var(--color_copper);
+  background: var(--color_bg);
+  font-size: 0.875rem;
+  color: var(--color_muted);
+}
+
+.footer_inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.3fr) minmax(0, 1.2fr);
+  gap: var(--space_md) var(--space_xl);
+  align-items: start;
+}
+
+.footer_title {
+  margin: 0 0 4px;
+  font-family: var(--font_display);
+  font-size: 1rem;
+  color: var(--color_gold);
+}
+
+.footer_note,
+.footer_controls,
+.footer_tech {
+  margin: 0;
+  line-height: 1.55;
+}
+
+.footer_tech {
+  text-align: right;
+  text-wrap: balance;
+}
+
+.footer_tech a {
+  color: inherit;
+}

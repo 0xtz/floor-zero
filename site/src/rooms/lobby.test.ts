@@ -2,25 +2,11 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, test } from 'node:test'
-import {
-  CLOSE_BAD_MESSAGE,
-  CLOSE_IDLE,
-  CLOSE_OTHER_TAB,
-  CLOSE_STOPPING,
-  CODE_SIGNS,
-  EMPTY_ROOM_MS,
-  IDLE_ROOM_MS,
-  Lobby,
-  MAX_ROOMS,
-  MAX_SOCKETS,
-  MAX_WRONG_CODES,
-  WRONG_CODES_MS,
-  parse_message,
-  type Account,
-  type PartyHero,
-} from './lobby'
+import { CLOSE_BAD_MESSAGE, CLOSE_IDLE, CLOSE_OTHER_TAB, CLOSE_STOPPING, CODE_SIGNS, EMPTY_ROOM_MS, IDLE_ROOM_MS, MAX_ROOMS, MAX_SOCKETS, MAX_WRONG_CODES, WRONG_CODES_MS, parse_message } from './lobby_messages'
+import { Lobby, type Account, type PartyHero } from './lobby'
 import { MAX_PLAYERS, STEP_MS, compile_surface_wasm, type RoomSocket } from './room'
-import { MSG_PARTY_STATE, PARTY_HEADER, PARTY_SAVE_WORDS, PARTY_STATE_HEADER_BYTES, PARTY_VERSION, encode_party_keys, read_party_offers } from './party_game'
+import { MSG_PARTY_STATE, PARTY_HEADER, PARTY_SAVE_WORDS, PARTY_STATE_HEADER_BYTES, PARTY_VERSION, encode_party_keys } from './party_wire'
+import { read_party_offers } from './party_offers'
 
 const SITE_DIR = path.resolve(import.meta.dirname, '..', '..')
 const wasm_module = compile_surface_wasm(

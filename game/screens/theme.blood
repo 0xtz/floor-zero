@@ -168,7 +168,7 @@ priv fn col_muted() -> ui.Color { ui.Color.from_rgb(0x9ca6a1u32, 1.0) }
 // below NARROW_WIDTH the title goes under the top bar and a message takes its place
 priv const PHONE_WIDTH: f32 = 760.0
 priv const NARROW_WIDTH: f32 = 980.0
-// the top right corner belongs to the profile button of the page (style.css)
+// the top right corner belongs to the profile button of the page (styles/page.css)
 priv const PROFILE_PLACE: f32 = 40.0
 
 priv fn range_row(mut v: ui.View<Msg>, key: str, label: str, filled: u32, text: str, width: f32, move less_msg: Msg, move more_msg: Msg) {

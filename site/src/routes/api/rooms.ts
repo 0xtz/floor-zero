@@ -2,7 +2,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { get_auth } from '../../lib/auth'
 import { make_ticket } from '../../rooms/ticket'
 
-// where the party rooms are, and a ticket for who is logged in. game/web/src/party.ts asks this before each connection.
+// where the party rooms are, and a ticket for who is logged in. game/web/src/party/connection.ts asks this before each connection.
 // on Vercel they are on the server at ROOMS_URL. server.ts has them itself and sets both variables.
 // has_rooms is only false when a variable is missing: then playing alone still works
 export const Route = createFileRoute('/api/rooms')({

@@ -1,0 +1,70 @@
+/* home page: how a run works */
+
+/* 2. how a run works: stepped horizontal path */
+.band_loop {
+  background: var(--color_bg_deep);
+}
+
+.loop_list {
+  list-style: none;
+  margin: var(--space_xl) 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space_xl) var(--space_lg);
+}
+
+.loop_step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space_sm);
+  padding-top: var(--space_md);
+  border-top: 2px solid var(--color_copper);
+  min-width: 0;
+}
+
+.loop_top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space_sm);
+}
+
+.loop_num {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: var(--color_rivet);
+  font-variant-numeric: tabular-nums;
+}
+
+.loop_art {
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+}
+
+.loop_step_title {
+  margin: 0 0 4px;
+  font-family: var(--font_display);
+  font-size: 1.0625rem;
+  line-height: 1.25;
+  color: var(--color_text);
+  overflow-wrap: break-word;
+}
+
+.loop_step_text {
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  color: var(--color_muted);
+  max-width: 30ch;
+}
+
+.loop_note {
+  margin: var(--space_xl) 0 0;
+  padding-left: var(--space_md);
+  border-left: 3px solid var(--color_rivet);
+  max-width: 60ch;
+  font-size: 0.9375rem;
+  color: var(--color_text);
+}

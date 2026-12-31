@@ -1,0 +1,114 @@
+/* home page: the table of gear and the skills */
+
+/* 5. gear at the guild: ledger table */
+.band_gear {
+  background: var(--color_bg);
+}
+
+.gear_table,
+.about_table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+
+.gear_table thead th,
+.about_table thead th {
+  padding: 0 var(--space_sm) var(--space_sm) 0;
+  border-bottom: 2px solid var(--color_copper);
+  text-align: left;
+  font-family: var(--font_body);
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--color_rivet);
+  white-space: nowrap;
+}
+
+.gear_table thead .gear_price_col {
+  padding-right: 0;
+  text-align: right;
+}
+
+.gear_table tbody td,
+.about_table tbody td,
+.about_table tbody th {
+  padding: var(--space_sm) var(--space_sm) var(--space_sm) 0;
+  border-bottom: 1px solid var(--color_rule_soft);
+  vertical-align: middle;
+}
+
+.gear_item_wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--space_sm);
+}
+
+.gear_name {
+  font-weight: 700;
+  color: var(--color_text);
+}
+
+.gear_effect_cell {
+  color: var(--color_muted);
+}
+
+.gear_price_cell {
+  padding-right: 0;
+  text-align: right;
+  font-weight: 700;
+  color: var(--color_gold);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.gear_note {
+  margin: var(--space_lg) 0 0;
+  max-width: 60ch;
+  font-size: 0.9375rem;
+  color: var(--color_muted);
+}
+
+/* 6. skills: open three-column strip separated by vertical hairlines */
+.band_skills {
+  background: var(--color_panel);
+}
+
+.skills_strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space_lg);
+}
+
+.skill_column {
+  padding-left: var(--space_lg);
+  border-left: 2px solid var(--color_copper);
+  min-width: 0;
+}
+
+.skill_column:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.skill_name {
+  margin: 0 0 var(--space_xs);
+  font-family: var(--font_display);
+  font-size: 1.1875rem;
+  line-height: 1.25;
+  color: var(--color_gold);
+  overflow-wrap: break-word;
+}
+
+.skill_unlock {
+  margin: 0 0 var(--space_xs);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: var(--color_hp);
+}
+
+.skill_effect {
+  margin: 0;
+  font-size: 0.9375rem;
+  color: var(--color_text);
+  max-width: 30ch;
+}

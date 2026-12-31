@@ -1,7 +1,9 @@
 // floor zero: the profile menu in the corner, and the hero's save in the account (/api/stats)
 // keeps Blood WASM pure and validates loaded save words inside Blood read_save
-import { toggle_settings, toggle_sheet } from './map.ts'
-import { create_sync_runner, hero_summary, type HeroChoice, type Profile, type SyncRunnerOptions, type Words } from './sync_choice.ts'
+import { toggle_settings, toggle_sheet } from './map/keys.ts'
+import { create_sync_runner, type SyncRunnerOptions } from './save/sync_runner.ts'
+import { hero_summary } from './save/hero_words.ts'
+import type { HeroChoice, Profile, Words } from './save/types.ts'
 
 // background and border behind each hero the player can choose, same as site/src/lib/avatars.ts
 export const AVATARS = {

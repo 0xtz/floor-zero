@@ -35,6 +35,7 @@ Town -> dungeon -> fight -> XP and magic stones -> sell at the Guild
 - Blood compiled to WebAssembly for the game rules. Browser code in TypeScript (game/web/src), built with bun
 - Read https://github.com/anomalyco/blood before coding, don't guess syntax
 - Text and buttons, plus pixel art sprites
+- Browser code in folders (game/web/src: host, render, map, party, save), the page they are drawn on in game/web/styles
 - Laptop only (keyboard, big screen). No phone testing, no phone features
 - Sounds and music are made in code (game/web/src/sound.ts), no audio files
 - Home page in site/ (TanStack Start), Play opens the game from game/web

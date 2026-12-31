@@ -1,0 +1,82 @@
+// keys and taps on the map
+import { box, guild_spot, prompt, world } from './elements.ts'
+import { MOVES, SCENE_AT_DOOR, SCENE_PAUSED, SCENE_SHOP } from './rules.ts'
+import { held, input, last_drawn, screen, tapped_moves } from './state.ts'
+
+// same bits as HOLDS_ in hero/tick.blood
+const SWING = 1
+// J and K for a right hand free of WASD, X and C for a left hand free of the arrows
+export const ACTIONS: Record<string, number | undefined> = { KeyJ: SWING, KeyX: SWING, KeyK: 2, KeyC: 2, Space: 4, KeyF: 128, KeyV: 32768, KeyZ: 65536 }
+// used once for each press, however long the key is down
+const USE = 2048
+const ESCAPE = 4096
+const SHEET = 8192
+const SETTINGS = 16384
+const TAPS: Record<string, number | undefined> = { KeyH: 8, KeyG: 16, KeyB: 64, KeyE: 256, KeyR: 512, KeyX: USE, Enter: USE, Escape: ESCAPE, KeyI: SHEET, KeyO: SETTINGS }
+
+export const error_dialog = document.getElementById('error') as HTMLDialogElement
+
+// the profile menu, see account.ts
+export const is_menu_open = () => document.querySelector(':popover-open') !== null
+export const toggle_sheet = () => { input.tapped |= SHEET }
+export const toggle_settings = () => { input.tapped |= SETTINGS }
+
+// the button reached with Tab, if any
+export const focused_button = () => input.is_tabbed ? document.activeElement!.closest<HTMLElement>('#access button, #access-overlay button, #profile_button') : null
+
+// capture, so the keys neither scroll the page nor press ui buttons while the dungeon is open.
+// just after it closes they are still swallowed: somebody mashing Space must not press a town button
+addEventListener('keydown', e => {
+  if (error_dialog.open || is_menu_open() || e.ctrlKey || e.metaKey || e.altKey) return
+  if (e.code === 'Tab' && last_drawn.scene !== SCENE_PAUSED) input.is_tabbed = true
+  if (!MOVES[e.code] && !ACTIONS[e.code] && !TAPS[e.code] && last_drawn.scene !== SCENE_PAUSED) return
+  if (box.hidden && performance.now() - screen.hidden_at > 600) return
+  const button = focused_button()
+  // Enter presses the button that has the focus, and is only a game key at the Guild
+  if (e.code === 'Enter' && last_drawn.scene !== SCENE_PAUSED && (button || last_drawn.scene !== SCENE_AT_DOOR && last_drawn.scene !== SCENE_SHOP)) return
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  if (box.hidden) return
+  if (last_drawn.scene === SCENE_PAUSED) {
+    if (e.code === 'Escape' && !e.repeat) input.tapped |= ESCAPE
+    return
+  }
+  input.is_touch = false
+  if (button && last_drawn.scene === SCENE_SHOP && e.code === 'KeyX') {
+    if (!e.repeat) button.click()
+    return
+  }
+  if (MOVES[e.code]) { button?.blur(); input.is_tabbed = false }
+  held.add(e.code)
+  if (e.repeat) return
+  input.tapped |= (ACTIONS[e.code] ?? 0) | (TAPS[e.code] ?? 0)
+  if (MOVES[e.code]) tapped_moves.add(e.code)
+}, { capture: true })
+addEventListener('pointerdown', e => {
+  input.is_tabbed = false
+  if (last_drawn.scene !== SCENE_PAUSED || box.hidden || error_dialog.open || (e.target as Element).closest('.profile_button, .profile_menu')) return
+  // a click anywhere goes on, and does nothing else
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  input.tapped |= ESCAPE
+}, { capture: true })
+addEventListener('keyup', e => { held.delete(e.code) }, { capture: true })
+addEventListener('blur', () => { held.clear(); tapped_moves.clear(); input.tapped = 0 })
+const hits_hud_button = (e: PointerEvent) => {
+  for (const btn of document.querySelectorAll('#access button, #access-overlay button')) {
+    const r = btn.getBoundingClientRect()
+    if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return true
+  }
+  return false
+}
+
+box.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || is_menu_open() || hits_hud_button(e)) return
+  if (last_drawn.floor > 0) input.tapped |= SWING
+  else if (e.target === prompt || (e.target as Element).parentElement === prompt || e.target === guild_spot) input.tapped |= USE
+  else if (last_drawn.is_in_guild) {
+    const { left, top, width } = world.getBoundingClientRect()
+    const zoom = width / screen.size.width
+    screen.game.walk_to((e.clientX - left) / zoom, (e.clientY - top) / zoom)
+  }
+})

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
-import { check_request_path } from './server'
+import { check_request_path } from './static_files'
 
 interface RawResponse {
   status: number

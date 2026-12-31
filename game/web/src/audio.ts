@@ -111,7 +111,7 @@ function unlock() {
   }
   if (audio.state !== 'running') audio.resume()
 }
-// capture on window and before map.ts, which stops the keys it uses
+// capture on window and before map/keys.ts, which stops the keys it uses
 addEventListener('pointerdown', unlock, { capture: true })
 addEventListener('pointerup', unlock, { capture: true })
 addEventListener('keydown', unlock, { capture: true })
