@@ -1,3 +1,4 @@
+import type { PartyHero } from '../rooms/lobby'
 import { get_db_pool } from './db'
 import { MIN_RECORD_TENTHS, TITLE_NAMES, title_name_for } from './titles'
 
@@ -424,6 +425,32 @@ export async function write_hero(
     client.off('error', ignore_error)
     // closing a failed connection also undoes the transaction
     client.release(!is_done)
+  }
+}
+
+// the hero as the party server needs him. null when there is no such account
+export async function load_party_hero(user_id: string): Promise<PartyHero | null> {
+  const result = await get_db_pool().query<{
+    name: string | null
+    avatar_id: string | null
+    level: number | null
+    deepest_floor: number | null
+    save_words: number[] | null
+  }>(
+    `SELECT u.name, h.avatar_id, h.level, h.deepest_floor, h.save_words
+     FROM "user" u LEFT JOIN hero_stats h ON h.user_id = u.id
+     WHERE u.id = $1`,
+    [user_id],
+  )
+  const row = result.rows[0]
+  if (!row) return null
+  // no hero_stats row yet: a new hero who was never saved
+  return {
+    name: row.name?.trim() || 'Adventurer',
+    avatar_id: row.avatar_id ?? '',
+    level: row.level ?? 0,
+    deepest_floor: row.deepest_floor ?? 0,
+    save_words: row.save_words,
   }
 }
 

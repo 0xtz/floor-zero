@@ -188,6 +188,7 @@ export class Lobby {
   private readonly module: WebAssembly.Module
   private readonly now: () => number
   private readonly refresh_locks?: (account_ids: string[]) => Promise<void>
+  private readonly wasm_version: string
   private readonly rooms = new Map<string, PartyRoom>()
   // every party that runs or still has somebody to save
   private readonly games = new Set<PartyGame>()
@@ -199,11 +200,12 @@ export class Lobby {
   constructor(
     module: WebAssembly.Module,
     now: () => number = () => performance.now(),
-    options?: { refresh_locks?: (account_ids: string[]) => Promise<void> },
+    options?: { refresh_locks?: (account_ids: string[]) => Promise<void>; wasm_version?: string },
   ) {
     this.module = module
     this.now = now
     this.refresh_locks = options?.refresh_locks
+    this.wasm_version = options?.wasm_version ?? ''
   }
 
   get room_count(): number {
@@ -229,7 +231,7 @@ export class Lobby {
       return
     }
     this.connections.set(socket, { account, room: null, member: null, is_loading: false, waiting_since_ms: this.now() })
-    send(socket, { t: 'hello', version: PARTY_VERSION, heroes: AVATAR_OPTIONS.map(({ id, label }) => ({ id, label })) })
+    send(socket, { t: 'hello', version: PARTY_VERSION, wasm: this.wasm_version, heroes: AVATAR_OPTIONS.map(({ id, label }) => ({ id, label })) })
   }
 
   heard(socket: RoomSocket): void {

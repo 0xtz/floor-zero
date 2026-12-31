@@ -56,7 +56,17 @@ function toBasisU64(basis: bigint | number | undefined | null, fallback: bigint)
 // The control names, ordering, values and clipped positions all come from Blood.
 // Every plane buffer grows lazily on demand via `blood_alloc` / `blood_free` so no
 // fixed item cap exists and unused planes allocate nothing.
+// the same as hash_bytes in site/server.ts. '' where the browser cannot count it (http from another computer)
+async function read_wasm_version(source: Response | BufferSource) {
+  if (!globalThis.crypto?.subtle) return ''
+  const bytes = source instanceof Response ? await source.clone().arrayBuffer() : source
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+  return Array.from(digest.subarray(0, 8), byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
 export async function openWindow(source: Response | BufferSource, width: number, height: number, reduced: boolean, onSync: (() => unknown) | null = null) {
+  // before the source is used up
+  const wasm_version = read_wasm_version(source).catch(() => '')
   let compiled: WebAssembly.WebAssemblyInstantiatedSource
   if (typeof Response !== 'undefined' && source instanceof Response) {
     if (typeof WebAssembly.instantiateStreaming === 'function') {
@@ -293,6 +303,7 @@ export async function openWindow(source: Response | BufferSource, width: number,
   }
   const party = create_party({
     account: cloudSync,
+    wasm_version,
     save: saveGame,
     apply_state: applyPartyState,
     walk_local: walkLocal,

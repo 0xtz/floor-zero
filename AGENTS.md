@@ -38,8 +38,8 @@ Town -> dungeon -> fight -> XP and magic stones -> sell at the Guild
 - Laptop only (keyboard, big screen). No phone testing, no phone features
 - Sounds and music are made in code (game/web/src/sound.ts), no audio files
 - Home page in site/ (TanStack Start), Play opens the game from game/web
-- `./run.sh build` builds the game, `./run.sh serve` starts home page and game on http://localhost:8080
-- One server program (Bun) for site, game, saves and party rooms
+- `./run.sh build` builds the game, `./run.sh serve` starts home page and game on http://localhost:8080, and the party rooms on 8082
+- Online: site, game, login and saves on Vercel, party rooms on Railway (docs/online.md). Both are `site/`, and `server.ts` can also do all in one
 - Party rooms run the same surface.wasm on the server. No second copy of the rules
 - Save words are only added at the end. A new length goes into read_save and
   api/stats.ts in the same change

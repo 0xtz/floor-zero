@@ -26,7 +26,7 @@ interface RefusalMessage { t: 'no'; why: string; seconds?: number }
 type ServerMessage =
   | RoomMessage
   | RefusalMessage
-  | { t: 'hello'; version: number; heroes: { id: string; label: string }[] }
+  | { t: 'hello'; version: number; wasm: string; heroes: { id: string; label: string }[] }
   | { t: 'notice'; text: string }
   | { t: 'helper_skip'; why: string; owner_name: string; name: string }
   | { t: 'done'; why?: string; watching?: boolean }
@@ -39,8 +39,12 @@ type ClientMessage =
 
 // the numbers of read_surface_tick, as the server sent them at t
 interface Snapshot { t: number; state: number[] }
+// site/src/routes/api/rooms.ts. no url: the rooms are where the page is
+interface RoomsAnswer { has_rooms: boolean; url: string | null; ticket: string | null }
 interface PartyOptions {
   account: CloudSync
+  // of the surface.wasm this page runs, '' when it is not known
+  wasm_version?: Promise<string>
   save: () => void
   // gives back the keys of windows that were opened or closed here
   apply_state?: (floats: Float32Array, text: Uint8Array) => number
@@ -409,6 +413,10 @@ let reconnect_tick_timer: Timer | null = null
 let my_who = 0
 let watch_who = 0
 let version_mismatch = false
+let wasm_version = Promise.resolve('')
+let my_wasm = ''
+// grows with each disconnect, so a connection that was still asking for its ticket is not opened any more
+let connection = 0
 // grows with each try to join, so an old one that answers late does nothing
 let attempt = 0
 let seq = 0
@@ -613,16 +621,27 @@ async function enter(code: string) {
   }
 }
 
-function connect() {
+const ask_rooms = async () => await (await fetch('/api/rooms', { signal: AbortSignal.timeout(CONNECT_WAIT_MS) })).json() as RoomsAnswer
+
+async function connect() {
   if (socket?.readyState === WebSocket.OPEN) return
   disconnect()
-  return new Promise<unknown>((resolve, reject) => {
-    // the dev server (vite) has no rooms, and leaves the question open for ever
+  const mine = connection
+  my_wasm = await wasm_version
+  // a new ticket each time, it is only good for a minute
+  const { url, ticket } = await ask_rooms()
+  if (mine !== connection) throw new Error('not wanted any more')
+  if (!ticket) throw new Error('no ticket')
+  const address = new URL('/ws/party', url ?? location.href)
+  address.protocol = address.protocol === 'https:' ? 'wss:' : 'ws:'
+  address.searchParams.set('ticket', ticket)
+  await new Promise<unknown>((resolve, reject) => {
+    // a server without rooms may leave the question open for ever
     setTimeout(() => {
       reject(new Error('no answer'))
       if (next.readyState === WebSocket.CONNECTING) next.close()
     }, CONNECT_WAIT_MS)
-    const next = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws/party`)
+    const next = new WebSocket(address)
     socket = next
     next.binaryType = 'arraybuffer'
     next.onopen = resolve
@@ -639,6 +658,7 @@ function send(message: ClientMessage | ArrayBuffer) {
 }
 
 function disconnect() {
+  connection++
   const old = socket
   socket = null
   old?.close()
@@ -759,7 +779,8 @@ function receive(data: string | ArrayBuffer) {
   }
   const message = JSON.parse(data) as ServerMessage
   if (message.t === 'hello') {
-    if (message.version !== PARTY_VERSION) {
+    // page and party server can come from two different releases
+    if (message.version !== PARTY_VERSION || (my_wasm && message.wasm && message.wasm !== my_wasm)) {
       version_mismatch = true
       disconnect()
       show_view('reload')
@@ -1260,11 +1281,10 @@ dialog.addEventListener('close', () => {
 
 // ---- the dungeon gate
 
-// without party rooms (Vercel, the dev server) nobody is asked at the gate
+// without party rooms (the dev server) nobody is asked at the gate
 let has_rooms = false
-fetch('/api/rooms')
-  .then(response => response.json())
-  .then((answer: { has_rooms?: boolean }) => { has_rooms = answer.has_rooms === true })
+ask_rooms()
+  .then(answer => { has_rooms = answer.has_rooms === true })
   .catch(error => console.warn('party:rooms', error))
 
 const gate = { is_town: false, x: 0, y: 0, hero_x: 0, hero_y: 0, is_off: false, let_in_until: 0, is_asking: false }
@@ -1310,6 +1330,7 @@ for (const type of ['pointerdown', 'click'] as const) addEventListener(type, cat
 // account has getState() and sendLastSave(), save() hands it what the game has now
 export function create_party(options: PartyOptions) {
   ({ account, save } = options)
+  if (options.wasm_version) wasm_version = options.wasm_version
   if (options.apply_state) apply_party_state = options.apply_state
   if (options.walk_local) walk_local = options.walk_local
   if (options.on_start) on_party_start = options.on_start

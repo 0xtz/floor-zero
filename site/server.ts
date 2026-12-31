@@ -4,7 +4,9 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import { Lobby, type Account, type PartyHero } from './src/rooms/lobby'
 import { compile_surface_wasm, STEP_MS, WalkRoom } from './src/rooms/room'
+import { read_ticket } from './src/rooms/ticket'
 import {
+  load_party_hero,
   mark_in_party,
   mark_in_party_db,
   refresh_party_locks_db,
@@ -346,34 +348,13 @@ function serve_static(request: Request, asset: StaticAsset): Response {
   return new Response(body, { status: 200, headers })
 }
 
-// asks the site itself, so there is only one place that knows how logins and saves work
-async function ask_site(site_app: SiteApp, target: URL, cookie: string): Promise<Record<string, any> | null> {
-  const response = await site_app.fetch(new Request(target, { headers: { cookie } }))
-  if (!response.ok) {
-    throw new Error(`${target.pathname}: status ${response.status}`)
-  }
-  return (await response.json()) as Record<string, any> | null
-}
-
 type SaveHero = (user_id: string, name: string, words: number[], is_final?: boolean) => Promise<void>
+type LoadHero = (user_id: string) => Promise<PartyHero | null>
 
-// who is logged in, or null
-async function find_account(site_app: SiteApp, request: Request, save_hero: SaveHero): Promise<Account | null> {
-  // read now: the request is gone after the upgrade
-  const { url } = request
-  const cookie = request.headers.get('cookie')
-  if (!cookie) {
-    return null
-  }
-  // no refresh: the new cookie could not reach the browser from here
-  const session = await ask_site(site_app, new URL('/api/auth/get-session?disableRefresh=true', url), cookie)
-  const id: unknown = session?.user?.id
-  if (typeof id !== 'string' || !id) {
-    return null
-  }
+function make_account(id: string, load_hero: LoadHero, save_hero: SaveHero): Account {
   return {
     id,
-    load_hero: () => load_hero(site_app, new URL('/api/stats', url), cookie),
+    load_hero: () => load_hero(id),
     save_hero: (name, words, is_final = false) => save_hero(id, name, words, is_final),
     lock_account: () => mark_in_party(id),
     unlock_account: () => {
@@ -385,20 +366,9 @@ async function find_account(site_app: SiteApp, request: Request, save_hero: Save
   }
 }
 
-async function load_hero(site_app: SiteApp, target: URL, cookie: string): Promise<PartyHero | null> {
-  const data = await ask_site(site_app, target, cookie)
-  if (!data?.signed_in) {
-    return null
-  }
-  const raw_words = data.stats?.save_words
-  // no row yet: a new hero who was never saved
-  return {
-    name: String(data.user?.name ?? '').trim() || 'Adventurer',
-    avatar_id: String(data.stats?.avatar_id ?? ''),
-    level: Number(data.stats?.level ?? 0),
-    deepest_floor: Number(data.stats?.deepest_floor ?? 0),
-    save_words: Array.isArray(raw_words) ? raw_words : null,
-  }
+// a wrong one throws, so the server does not start with it
+function read_origins(list: string): Set<string> {
+  return new Set(list.split(',').map((part) => part.trim()).filter(Boolean).map((part) => new URL(part).origin))
 }
 
 export async function start_server(options?: {
@@ -407,16 +377,26 @@ export async function start_server(options?: {
   site_app?: SiteApp
   room_test?: boolean
   ping_ms?: number
+  // the pages that may open a party socket, with commas between. with them this is only the party server: no site, no game
+  rooms_origins?: string
   // for tests without a database
+  load_hero?: LoadHero
   save_hero?: SaveHero
 }) {
   const client_dir = options?.client_dir ?? path.resolve(import.meta.dir, 'dist', 'client')
   const real_root = fs.realpathSync(client_dir)
-  const assets = load_static_assets(real_root)
+  const rooms_origins = read_origins(options?.rooms_origins ?? process.env.ROOMS_ORIGINS ?? '')
+  const is_rooms_only = rooms_origins.size > 0
+  if (is_rooms_only && (process.env.ROOMS_SECRET ?? '').length < 32) {
+    throw new Error('ROOMS_SECRET must be set, the same one as on the site, 32 signs or more')
+  }
+  // site and rooms in one program: nobody else has to know it
+  const rooms_secret = (process.env.ROOMS_SECRET ||= crypto.randomBytes(32).toString('hex'))
 
-  const site_app: SiteApp =
-    options?.site_app ??
-    ((await import('./dist/server/server.js')).default as SiteApp)
+  const assets: Map<string, StaticAsset> = is_rooms_only ? new Map() : load_static_assets(real_root)
+  const site_app: SiteApp | null = is_rooms_only
+    ? null
+    : (options?.site_app ?? ((await import('./dist/server/server.js')).default as SiteApp))
 
   const raw_port = process.env.PORT
   const port =
@@ -426,13 +406,15 @@ export async function start_server(options?: {
         ? Number(raw_port)
         : 8080
 
-  const wasm_bytes =
-    assets.get('/game/surface.wasm')?.raw ??
-    new Uint8Array(fs.readFileSync(path.resolve(import.meta.dir, '..', 'game', 'web', 'surface.wasm')))
+  const built_wasm = path.join(real_root, 'game', 'surface.wasm')
+  const wasm_bytes = new Uint8Array(
+    fs.readFileSync(fs.existsSync(built_wasm) ? built_wasm : path.resolve(import.meta.dir, '..', 'game', 'web', 'surface.wasm')),
+  )
   // compiled once, before the first visitor
   const wasm_module = compile_surface_wasm(wasm_bytes)
   const lobby = new Lobby(wasm_module, undefined, {
     refresh_locks: (account_ids) => refresh_party_locks_db(account_ids),
+    wasm_version: hash_bytes(wasm_bytes),
   })
   const lobby_timer = setInterval(() => lobby.advance(), STEP_MS)
   lobby_timer.unref()
@@ -457,26 +439,21 @@ export async function start_server(options?: {
     test_room.start()
   }
 
-  async function open_party_socket(request: Request, bun_server: Bun.Server<SocketData>): Promise<Response | undefined> {
+  function open_party_socket(request: Request, bun_server: Bun.Server<SocketData>): Response | undefined {
     if (request.method !== 'GET') {
       return new Response('Method Not Allowed', { status: 405, headers: { allow: 'GET' } })
     }
     if (lobby.stopped) {
       return new Response('The game was updated', { status: 503 })
     }
-    if (!is_same_origin(request)) {
+    if (is_rooms_only ? !rooms_origins.has(request.headers.get('origin') ?? '') : !is_same_origin(request)) {
       return new Response('Forbidden', { status: 403 })
     }
-    let account: Account | null
-    try {
-      account = await find_account(site_app, request, options?.save_hero ?? save_hero_words)
-    } catch (error) {
-      console.error('party:account', error)
-      return new Response('Could not check the login', { status: 503 })
-    }
-    if (!account) {
+    const user_id = read_ticket(new URL(request.url).searchParams.get('ticket') ?? '', rooms_secret)
+    if (!user_id) {
       return new Response('Log in first', { status: 401 })
     }
+    const account = make_account(user_id, options?.load_hero ?? load_party_hero, options?.save_hero ?? save_hero_words)
     if (!lobby.can_connect(account.id)) {
       return new Response('Too many tabs', { status: 429 })
     }
@@ -537,6 +514,10 @@ export async function start_server(options?: {
           status: 200,
           headers,
         })
+      }
+
+      if (!site_app) {
+        return new Response('Not Found', { status: 404 })
       }
 
       if (pathname === '/game') {
@@ -614,7 +595,7 @@ async function close_pg_pool_if_open(): Promise<void> {
 
 // the whole program: listens, and stops cleanly when it is told to
 export async function run_server(options?: Parameters<typeof start_server>[0]): Promise<void> {
-  // read by /api/rooms: only this server has the party rooms
+  // read by /api/rooms: this server has the party rooms itself
   process.env.HAS_ROOMS = '1'
   const { server, stop } = await start_server(options)
   console.log(`listening on http://0.0.0.0:${server.port}`)

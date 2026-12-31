@@ -27,8 +27,13 @@ Railway runs only the party server (`/ws/party`). Replaces the "everything on Ra
 Moving anything else off Vercel. A second room server (rooms live in memory: one copy only).
 
 ## Done when
-- [ ] locally: site on one port, rooms server on another, a party of two plays floor 1 and both heroes are saved
-- [ ] a bad, old or copied-to-another-user ticket is refused, and a foreign page is refused
-- [ ] site typecheck and tests, game tests, blood check and test pass
+- [x] locally: site on one port, rooms server on another, a party of two plays floor 1 and both heroes are saved
+- [x] a bad, old or copied-to-another-user ticket is refused, and a foreign page is refused
+- [x] site typecheck and tests, game tests, blood check and test pass
 - [ ] online: two browsers on the Vercel address play a party through Railway
 - [ ] the user has played it and said it works
+- [x] (added by the user) plain `./run.sh serve` also starts the party server on 8082, so the gate hint and parties work locally
+
+## Open
+- A tab that still has the old hero can save over the trip after it is over (tried: Vercel answers 200). `server.ts` alone
+  remembers party saves in memory, Vercel cannot see that. It needs a new column in `hero_stats`, for example `party_saved_at`

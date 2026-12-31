@@ -6,7 +6,7 @@ Single index of docs, scripts, and key files so you don't need to search the rep
 - `./run.sh` or `./run.sh all` — rebuild `game/floor_zero_ui.blood` into `game/blood-tmp`, copy only `surface.wasm` and `view.txt` into `game/web/` (preserves `index.html`, `style.css`, `render.ts`), then serve at `http://localhost:8080`
 - `./run.sh art` — rebuild `game/web/art/` from the images in `assets/`
 - `./run.sh build` — build only: the wasm, and `game/web/src` (TypeScript) into `game/web/dist` (not in git)
-- `./run.sh serve` or `./run.sh dev` — serve only: skips the wasm, builds the TypeScript once at the start. After an edit there: `bun run --cwd site build:game`, then reload
+- `./run.sh serve` or `./run.sh dev` — serve only: skips the wasm, builds the TypeScript once at the start, and starts the party server on port 8082 next to it. After an edit there: `bun run --cwd site build:game`, then reload
 - `bun run --cwd site typecheck` checks site and game, `bun run --cwd site test:game` runs the tests in `game/web/src`
 - `./run.sh online` — build the Docker image (`Dockerfile` + `site/server.ts`) and run it on port 8081 (override with `PORT`; pass an env file via `ONLINE_ENV`)
 - `./run.sh vercel --prod` — release to the real address, see [online.md](online.md)
