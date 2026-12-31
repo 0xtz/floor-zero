@@ -16,7 +16,8 @@ export function SiteFooter() {
         </p>
 
         <p className="footer_tech">
-          Made with Blood and TanStack Start. <Link to="/privacy">What we store</Link>
+          <Link to="/about">About the game</Link> · Made with Blood and TanStack Start.{' '}
+          <Link to="/privacy">What we store</Link>
         </p>
       </div>
     </footer>
