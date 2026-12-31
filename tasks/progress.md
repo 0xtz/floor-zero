@@ -119,6 +119,11 @@ special items, X and C keys).
   - Depends on: `020`
   - Update: Merged, not online yet. Waits for the user's test. Levels need more XP, gear costs more, healing potions wait 8 seconds
   - Validation: 166 Blood tests, 63 server tests, 4 web tests. Bots: floor 10 boss 0 of 20 up to level 7, 15 of 20 at level 8, about 9.7 hours of bot play to beat it. Two Chromes with and without lag
+- [~] `021-party-rules` - Help up a fallen friend, share XP and stones, take the stairs together
+  - Owner: `Antigravity / Gemini Helium, high`, checked and corrected by the parent
+  - Depends on: `020`, `028`
+  - Update: Merged, not online yet. Waits for the user's test with two browsers
+  - Validation: 176 Blood tests, 65 server tests, 4 web tests, playing alone equal in 800,000 steps. Bots: 1, 2 and 3 heroes beat both bosses at about the same level. Two Chromes: fall, help up, die and watch, stairs, going home
 - [x] `009-go-online` - The game has a real address, on Vercel, for one player
   - Owner: `parent`
   - Depends on: `007`, `008`
