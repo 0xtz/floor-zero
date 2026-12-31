@@ -111,6 +111,13 @@ export const SOUNDS = {
     { wave: 'tri', from: 440, to: 440, ms: 280, at: 180, vol: 0.16, rise: 10, decay: 2.2, cutoff: 1900 },
     { wave: 'tri', from: 659, to: 659, ms: 380, at: 260, vol: 0.2, rise: 10, decay: 2.0, cutoff: 2400 },
   ],
+  rush_horn: [
+    // deep warning horn + low stone rumble
+    { wave: 'saw', from: 110, to: 104, ms: 1350, vol: 0.34, rise: 90, hold: 700, decay: 1.6, cutoff: 480 },
+    { wave: 'saw', from: 165, to: 155, ms: 1250, at: 40, vol: 0.22, rise: 110, hold: 620, decay: 1.7, cutoff: 620 },
+    { wave: 'tri', from: 55, to: 48, ms: 1450, vol: 0.36, rise: 60, hold: 760, decay: 1.8, cutoff: 240 },
+    { wave: 'noise', filter: 'lp', from: 420, to: 120, ms: 1100, vol: 0.3, rise: 80, hold: 420, decay: 2.0 },
+  ],
   // skills
   dash: [
     { wave: 'noise', filter: 'bp', from: 3200, to: 650, q: 1.5, ms: 155, vol: 0.36, rise: 16, decay: 2.4, pitch_curve: 0.65 },
@@ -346,6 +353,7 @@ export function find_sounds(old, now) {
   if (old.height > 0 && now.height === 0) names.add('land')
   if ((now.dash ?? 0) > 0 && (old.dash ?? 0) === 0) names.add('dash')
   if (now.stairs_state === 2 && old.stairs_state !== 2) names.add('stairs_open')
+  if ((now.rush_state ?? 0) === 1 && (old.rush_state ?? 0) === 0) names.add('rush_horn')
   if (now.swing_ms < old.swing_ms) names.add(now.is_power ? 'power_strike' : 'swing')
   if (old.power_part > 0 && old.power_part < 1 && now.power_part === 1) names.add('power_ready')
   if (now.fall_ms > 0 && old.fall_ms === 0) names.add('fall')

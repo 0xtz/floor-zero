@@ -283,6 +283,7 @@ priv fn party_enter_floor(mut p: Party, floor: u32) {
     p.stair_wait_ms = 0u32
     p.revive_ms = [0u32; 4]
     enter_floor(mut p.dungeon)
+    plan_rush(mut p.dungeon, floor)
     for i in 0u64..p.players.len() {
         if p.is_started && p.players[i].in_town { continue }
         p.players[i].floor = floor
@@ -570,6 +571,27 @@ priv fn party_step(mut p: Party, real_ms: u32) -> bool {
         let a = p.dungeon.fighters[i]
         if a.is_helper && a.role == SCOUT && !is_down(a) {
             share_found(mut p, pick_up_stones(mut p.dungeon, i, p.floor))
+        }
+    }
+    let rush_event = rush_step(mut p.dungeon, p.floor, ms)
+    if rush_event == RUSH_EVENT_WARN {
+        for i in 0u64..count {
+            if !is_standing(p.players[i]) { continue }
+            p.players[i].message = "Monster rush!"
+            p.players[i].note = "Walls are shaking! South door stays open"
+            p.players[i].toast_ms = RUSH_WARN_MS + 1500u32
+            p.players[i].ui_rev += 1u32
+        }
+    } else if rush_event == RUSH_EVENT_SURVIVED {
+        let bonus = p.dungeon.rush_bonus_value
+        p.dungeon.rush_bonus_value = 0u32
+        for i in 0u64..count {
+            if !is_standing(p.players[i]) { continue }
+            p.players[i].trip_stones_value += bonus
+            p.players[i].message = "You survived!"
+            p.players[i].note = if bonus > 0u32 { "Double stones (+${bonus} g) · +1 crystal" } else { "Double stones · +1 crystal" }
+            p.players[i].toast_ms = 4500u32
+            p.players[i].ui_rev += 1u32
         }
     }
     spawn_some(mut p.dungeon, p.floor, ms)

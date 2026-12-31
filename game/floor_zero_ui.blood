@@ -1130,6 +1130,7 @@ priv fn power_wait(s: Model) -> u32 { POWER_MS * (100u32 - bonus(s, POWER_RINGS)
 
 priv fn enter_floor_now(mut s: Model) {
     enter_floor(mut s.dungeon)
+    plan_rush(mut s.dungeon, s.floor)
     arrive(mut s)
 }
 
@@ -1189,6 +1190,7 @@ priv fn enter_dungeon(mut s: Model) {
     s.is_in_guild = false
     s.before = status_of(s)
     s.floor = 1u32
+    s.dungeon.had_rush = false
     bring_hired(mut s)
     let solo = is_solo_run(s)
     s.is_record_run = solo
@@ -1663,6 +1665,21 @@ priv fn tick_world(mut s: Model, ms: u32) {
     reward(mut s, won[s.me], helped)
     if s.show_victory { return }
     find_things(mut s)
+    let rush_event = rush_step(mut s.dungeon, s.floor, ms)
+    if rush_event == RUSH_EVENT_WARN {
+        s.message = "Monster rush!"
+        s.note = "Walls are shaking! South door stays open"
+        s.toast_ms = RUSH_WARN_MS + 1500u32
+        s.ui_rev += 1u32
+    } else if rush_event == RUSH_EVENT_SURVIVED {
+        let bonus = s.dungeon.rush_bonus_value
+        s.dungeon.rush_bonus_value = 0u32
+        s.trip_stones_value += bonus
+        s.message = "You survived!"
+        s.note = if bonus > 0u32 { "Double stones (+${bonus} g) · +1 crystal" } else { "Double stones · +1 crystal" }
+        s.toast_ms = 4500u32
+        s.ui_rev += 1u32
+    }
     spawn_some(mut s.dungeon, s.floor, ms)
     let hits = move_foes(mut s.dungeon, room, s.floor, ms)
     hit_helpers(mut s, hits)
@@ -1862,6 +1879,8 @@ priv fn read_save(mut s: Model, data: [u32]) -> bool {
     }
     reset_run_timers(mut s)
     if data[5] == 0u32 {
+        // reloading in the dungeon disables monster rush for this trip (no double stones or extra crystal)
+        s.dungeon.had_rush = true
         bring_hired(mut s)
         enter_floor_now(mut s)
         // a reload is no rest: who had fallen still lies there, the others have half of their hp and wait for their skills
@@ -2181,7 +2200,7 @@ priv fn write_tick(s: Model, mut out: [f32]) -> u32 {
     out[15] = EXIT_Y
     out[16] = s.ui_rev.to_f32()
     out[17] = 0.0
-    out[18] = 0.0
+    out[18] = rush_shown(s.dungeon)
     for i in 0u64..count {
         let f = s.dungeon.foes[i]
         let at = TICK_HEADER + i * 7u64
@@ -5266,9 +5285,11 @@ test "coming home with level 4 opens the status update with the Z skill as new" 
 test "the numbers for the map fit TICK_CAP in web/window.js on the fullest floor" {
     let most_foes = 0u32
     for floor in 1u32..=LAST_FLOOR { if kills_needed(floor) > most_foes { most_foes = kills_needed(floor) } }
-    // no more monsters than one wave, 13 props for each fighter: see Dungeon
+    let rush_cap = RUSH_MOST + (MOST_FIGHTERS - 1u64).to_u32() * PARTY_EXTRA_MOST
+    if rush_cap > most_foes { most_foes = rush_cap }
+    // fullest floor including a 4-fighter monster rush, 13 props for each fighter: see Dungeon
     let most = TICK_HEADER + most_foes.to_u64() * 7u64 + MAX_FLOOR_STONES * 3u64 + MOST_FIGHTERS * 13u64 * 5u64 + (MOST_FIGHTERS - 1u64) * HELPER_SIZE
-    assert most == 573u64 && most <= 1024u64
+    assert most == 587u64 && most <= 1024u64
 }
 
 test "a helper without a role comes along to the next floor, and changes nothing for the hero" {
