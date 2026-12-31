@@ -1,6 +1,6 @@
 # 032 Split the big Blood files
 
-Only moves code. The game must play exactly the same. Status: done on the branch `refactor/split-blood`, waiting for the test by hand.
+Only moves code. The game must play exactly the same. Status: done and merged, waiting for the test by hand.
 
 ## Decided from the code
 - The old files are cut by a script (every function, struct, constant and test with its comments), nothing is typed again.

@@ -1,0 +1,106 @@
+# 033 Split the big browser and server files
+
+Only moves code and styles, like 032. The game and the site must look and play exactly the same.
+
+## Decided from the code
+- Cut by a script, nothing is typed again. A file can not write a variable of another file, so shared ones are now
+  in named objects: `net`, `party`, `trip` (party/state.ts) and `screen`, `last_drawn`, `talk`, `input` (map/state.ts). `room` became `party.room`, nothing else changed.
+- No file imports in a circle.
+- CSS is cut in its old order, because a later rule wins. `home.css` only lists its files, `index.html` links the ones of the game.
+- `site/static_files.ts` is next to `server.ts`, so the Dockerfile copies both.
+
+## Still over 500 lines
+One function or class that shares its variables. Cutting them means writing them new, so not here:
+`host/semantics.ts`, `host/start.ts`, `window.ts` (`openWindow`), `save/sync_runner.ts`, `rooms/party_game.ts` (`PartyGame`), `rooms/lobby.ts` (`Lobby`).
+`save/sync.test.ts` is one list of tests, `routes/about.tsx` is one page of text.
+
+## Seen, not changed
+- Heights of the heroes (`HERO_TALL`) are in `map/people.ts` and again in `room_view.ts`.
+- `server.ts` and `static_files.ts` are not in the type check of `site/tsconfig.json`.
+
+## Files (lines)
+- game/web/src/host.ts (6)
+- game/web/src/host/events.ts (47)
+- game/web/src/host/frame_digest.ts (84)
+- game/web/src/host/page_parts.ts (186)
+- game/web/src/host/semantics.ts (605)
+- game/web/src/host/start.ts (556)
+- game/web/src/map/art.ts (27)
+- game/web/src/map/draw.ts (191)
+- game/web/src/map/elements.ts (42)
+- game/web/src/map/keys.ts (82)
+- game/web/src/map/monsters.ts (100)
+- game/web/src/map/mumble.ts (29)
+- game/web/src/map/people.ts (201)
+- game/web/src/map/props.ts (54)
+- game/web/src/map/room.ts (74)
+- game/web/src/map/rules.ts (59)
+- game/web/src/map/state.ts (56)
+- game/web/src/map/types.ts (58)
+- game/web/src/map/update_map.ts (72)
+- game/web/src/party/banners.ts (123)
+- game/web/src/party/connection.ts (354)
+- game/web/src/party/create_party.ts (80)
+- game/web/src/party/gate.ts (147)
+- game/web/src/party/messages.ts (87)
+- game/web/src/party/rejoin_code.ts (20)
+- game/web/src/party/room.ts (168)
+- game/web/src/party/state.ts (97)
+- game/web/src/party/trip.ts (241)
+- game/web/src/party/window.ts (146)
+- game/web/src/render/bands.ts (250)
+- game/web/src/render/clip.ts (156)
+- game/web/src/render/colors.ts (51)
+- game/web/src/render/gpu.ts (353)
+- game/web/src/render/quads.ts (160)
+- game/web/src/render/renderer.ts (383)
+- game/web/src/render/strokes.ts (277)
+- game/web/src/render/text.ts (158)
+- game/web/src/render/types.ts (41)
+- game/web/src/same_numbers.test.ts (121)
+- game/web/src/save/decide.ts (35)
+- game/web/src/save/hero_words.ts (51)
+- game/web/src/save/marker.ts (49)
+- game/web/src/save/party_sync.test.ts (127)
+- game/web/src/save/save_help.ts (86)
+- game/web/src/save/save_slot.test.ts (246)
+- game/web/src/save/save_slot.ts (102)
+- game/web/src/save/sync.test.ts (510)
+- game/web/src/save/sync_runner.ts (533)
+- game/web/src/save/types.ts (13)
+- game/web/styles/danger.css (169)
+- game/web/styles/loading.css (140)
+- game/web/styles/page.css (199)
+- game/web/styles/party_bars.css (188)
+- game/web/styles/party_window.css (447)
+- game/web/styles/paused.css (22)
+- game/web/styles/people.css (154)
+- game/web/styles/places.css (254)
+- game/web/styles/room_view.css (148)
+- game/web/styles/skills.css (186)
+- game/web/styles/stones.css (181)
+- game/web/styles/world.css (172)
+- site/server.ts (328)
+- site/src/lib/party-lock.ts (197)
+- site/src/lib/save-hero.ts (329)
+- site/src/rooms/lobby.ts (724)
+- site/src/rooms/lobby_messages.ts (99)
+- site/src/rooms/party_game.ts (791)
+- site/src/rooms/party_offers.ts (123)
+- site/src/rooms/party_wire.ts (98)
+- site/src/styles/about.css (176)
+- site/src/styles/badges.css (39)
+- site/src/styles/base.css (189)
+- site/src/styles/closing.css (63)
+- site/src/styles/deep_caves.css (152)
+- site/src/styles/gear_and_skills.css (114)
+- site/src/styles/guild_board.css (184)
+- site/src/styles/home.css (15)
+- site/src/styles/how_a_run_works.css (70)
+- site/src/styles/login.css (301)
+- site/src/styles/not_found.css (62)
+- site/src/styles/settings.css (280)
+- site/src/styles/small_screens.css (186)
+- site/src/styles/title_screen.css (378)
+- site/src/styles/town.css (83)
+- site/static_files.ts (301)
