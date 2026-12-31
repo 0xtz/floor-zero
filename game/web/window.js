@@ -13,6 +13,7 @@ import { update_icons } from './icons.js'
 import { AVATARS, createCloudSync, toggle_fullscreen } from './account.js'
 import { open_save_slot } from './sync_choice.js'
 import { change_settings, get_settings, play, watch_settings } from './audio.js'
+import { get_zoom, set_zoom } from './zoom.js'
 
 export { ABI_VERSION, HEADER_WORDS, MAX_EDIT_BYTES }
 
@@ -204,7 +205,7 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
   function showSettings() {
     if (dead) return
     const { sound, music, is_muted } = get_settings()
-    const words = [LOOK_IDS.indexOf(lookId), lookState, hasAccount ? 1 : 0, percent(sound), percent(music), is_muted ? 1 : 0]
+    const words = [LOOK_IDS.indexOf(lookId), lookState, hasAccount ? 1 : 0, percent(sound), percent(music), is_muted ? 1 : 0, get_zoom()]
     new Uint32Array(e.memory.buffer, savePtr, words.length).set(words)
     if (!guard(() => e.read_surface_settings_load(handle, savePtr, words.length))) console.error('settings: refused', words)
     const { written } = new TextEncoder().encodeInto(`${accountStatus}\n${accountName}`, new Uint8Array(e.memory.buffer, savePtr, SAVE_CAP * 4))
@@ -213,13 +214,14 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
   }
   function readSettings() {
     if (!(e.read_surface_settings(handle, savePtr, SAVE_CAP) >>> 0)) return
-    const [wanted, sound, music, muted, asked] = new Uint32Array(e.memory.buffer, savePtr, 5)
+    const [wanted, sound, music, muted, asked, zoom] = new Uint32Array(e.memory.buffer, savePtr, 6)
     const now = get_settings()
     const is_sound_new = sound !== percent(now.sound)
     if (is_sound_new || music !== percent(now.music) || !!muted !== now.is_muted) {
       change_settings({ sound: sound / 100, music: music / 100, is_muted: !!muted })
       if (is_sound_new) play('hit')
     }
+    set_zoom(zoom)
     if (wanted && lookState !== LOOK_SAVING) void saveLook(LOOK_IDS[wanted - 1])
     if (asked) void ASKS[asked]()
   }

@@ -3,6 +3,7 @@
 import catalog from './art/catalog.js'
 import { connect_mute_key, play, play_music } from './audio.js'
 import { find_sounds } from './sound.js'
+import { get_zoom } from './zoom.js'
 
 // tile sizes in map.blood
 const TILE = 48
@@ -563,7 +564,7 @@ function draw(now, state, wants_to_walk) {
     game.sync?.()
   }
   // consistent camera zoom across town and dungeon so entering a floor never feels jarring
-  const zoom = Math.max(box.clientWidth / 1920, box.clientHeight / 1344, 0.96)
+  const zoom = Math.max(box.clientWidth / 1920, box.clientHeight / 1344, 0.96) * (get_zoom() / 100)
   const cam_x = camera(x, box.clientWidth / zoom, size.width)
   const cam_y = camera(y, box.clientHeight / zoom, size.height)
   world.style.transformOrigin = '0 0'
