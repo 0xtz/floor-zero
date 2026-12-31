@@ -104,7 +104,7 @@ The steps that are built are in `tasks/progress.md`, ticked when confirmed.
 - `game/content.blood` says who exists: heroes, monsters (each written once) and dungeons (which monster is on each floor). `game/floor_zero_ui.blood` holds the rules and screens. `current_hero` and `monster_on` there are where a choice between several heroes or dungeons goes.
 - `assets/heroes/` and `assets/monsters/` hold the original AI sheets. `./run.sh art` (`assets/build_art.py`) turns them into `game/web/art/` and `catalog.js`; never edit those by hand.
 - The file name is the link: `art: "cave_slime"` uses `assets/monsters/cave_slime.*`.
-- `run.sh` copies `content.blood`, `map.blood` and `dungeon.blood` next to the view in the preview package, because `build.sh` stages a single view file.
+- `run.sh` copies `content.blood`, `map.blood`, `dungeon.blood` and `party.blood` next to the view in the preview package, because `build.sh` stages a single view file.
 - `read_surface_art` names the images. `game/web/stage.js` shows the idle hero in town (surface slot 1); `game/web/map.js` draws the dungeon (slot 2).
 - `assets/backgrounds/NAME.jpg` is an 8:3 picture from before the walkable maps, not shown now.
 
@@ -116,7 +116,7 @@ The steps that are built are in `tasks/progress.md`, ticked when confirmed.
   - `FRONTS` in `map.js` cuts out the painted parts that hide whoever stands behind them (south arch, pillars).
 - Town spots are at the `TOWN_` constants in `map.blood`: the spot that heals is beside the fire, while `TOWN_FIRE_X/Y` carries the HEAL name. The names over the gate and the stall are moved onto the painting by margins in `style.css`. A test checks that all places can be walked to.
 - `round_corner` slides a blocked walker sideways only into an opening within `CORNER_REACH` that is `CORNER_DEPTH` deep, so walls with small corners do not pull him along. `leave_nook` does the same for diagonal walking, around a lamp post.
-- Esc (`TAPS_ESCAPE`, first thing in `tick`): closes the Victory panel, else the shop, else the settings, else the Hero Sheet, else sets `is_paused`, and then `tick` returns at once. `scene_state` tells `map.js` (paused, at the Guild, shop or Victory open). Opening the Hero Sheet in the dungeon pauses the fight without setting `SCENE_PAUSED` so its buttons keep working. `map.js` draws with its own `clock`, which stands still while paused. Another window having the focus also pauses, with its own text.
+- Esc (`TAPS_ESCAPE`, first thing in `use_windows`): closes the Victory panel, else the shop, else the settings, else the Hero Sheet, else sets `is_paused`, and then `tick` returns at once. `scene_state` tells `map.js` (paused, at the Guild, shop or Victory open). Opening the Hero Sheet in the dungeon pauses the fight without setting `SCENE_PAUSED` so its buttons keep working. `map.js` draws with its own `clock`, which stands still while paused. Another window having the focus also pauses, with its own text.
 - Monsters on regular floors (1 to 4 and 6 to 9) come out of the walls: `CAVE_SPAWNS` holds the landing spots and the way out of the wall (`facing`), the crack is `CRACK_AWAY` behind it. State `FOE_EMERGE` is each `Monster`'s `crack_ms` of cracking (`.map_crack`, pure CSS; `shown_state_ms` scales it to `0..1000` ms for `map.js`) and `LEAP_MS` of leaping. Until it lands nobody can hit it, it hits nobody, and it does count for the number on the floor. Bosses on floors 5 and 10 rise out of the stone circle the same way (`FACE_UP`).
 - Pick only walls around the open middle: monsters that land behind the broken L walls stay there unseen, and the simulated player in the boss tests runs out of time.
 - `game/dungeon.blood` owns the monsters: spawning (`Foe.kind` 0 is the floor's main monster 2 of 3, kind 1 its other monster 1 of 3), sight, chase, attack, swings, kills, following a wall that blocks the chase (`chase`), north stairs down (glow and `DEEPER` when the kill count opens them or on floors up to `best_floor`), south arch (`EXIT`, always open), and wave respawning once a regular floor is emptied (boss floors 5 and 10 stay cleared). How fast each floor spawns is the `Pace` table in `content.blood` (`deep_caves_pace`). All doors use `walks_into`.
@@ -134,10 +134,28 @@ The steps that are built are in `tasks/progress.md`, ticked when confirmed.
 - `assets/heroes_map/NAME_1.jpg` is the same hero's action sheet: 4 columns, 4 rows (attack down, up, right, then hurt and 3 fall poses). Optional: without it the walk sheet is used.
 
 ### Fighters
-- `Dungeon.fighters` holds one `Fighter` for each hero or helper, at most `MOST_FIGHTERS` (4). What belongs to one of them is there (place, waits, guard, rage, dash, `sight`...), what belongs to the floor is in `Dungeon`. I am `ME` (0) in `floor_zero_ui.blood`, the others are helpers.
+- `Dungeon.fighters` holds one `Fighter` for each hero or helper, at most `MOST_FIGHTERS` (4). What belongs to one of them is there (place, waits, guard, rage, dash, `sight`...), what belongs to the floor is in `Dungeon`. I am `s.me`, 0 when I play alone, and then the others are helpers. In a party they are friends (`ME` is only for tests).
 - `who` in `swing`, `cast`, `rush`, `hurt` and `pick_up_stones`, and `owner` in a `Prop`, are places in that list. So taking one out of the middle breaks `owner`, `Foe.target` and the bits in `hit_by`.
 - `Foe.target` is who a monster is after. It keeps him while it sees him, else `find_target` takes the nearest one it can see, and with nobody in sight it follows the old one. A strike that began (`FOE_WINDUP`) stays on its target. A hit that wakes a monster makes the one who hit its target.
 - `move_foes` returns the attack that hit each fighter (0 = none). `move_props` takes the attack of each fighter and returns the kills of each.
+
+### One moment, and a party
+- `tick` (alone) is `use_windows` (pause and windows, may stop everything), `pass_moment` (waits, toast), then `tick_town`, or `fall` for who lies there, or `tick_hero` (keys, walking, hits, items) and `tick_world` (bombs, bolts, helpers, chest and stones, spawning, monsters, doors). The order and every `roll` must stay, `replay.test.mjs` checks it.
+- `game/party.blood` runs 1 to 4 heroes in one dungeon. Each has a whole `Model`. `Party.dungeon` is swapped into the `Model` of the one whose turn it is (`lend`) and out again (`give_back`), so no list is copied and all rules are the ones from alone. Outside of his turn a `Model` there has a dungeon without fighters: do not read it.
+- `party_step`: every hero in turn, then once bombs and bolts, what they won, chest and stones, spawning and monsters, hits and doors. A window or Esc only makes that hero stand still. What each early end of `tick` means there is in `tasks/019-party-in-blood.md`.
+- Who goes home or dies keeps his place in `fighters` and gets `is_gone`: no monster sees him. A cleared floor counts for all who stand on it. XP, stones and gold belong to the one who earned them.
+- `reset_town_spawn` calls `end_hunt`, which sends all hired helpers away and heals the others. With helpers in a party (023) that must only be the ones of this hero.
+- Exports, for a server. `party` is a `BigInt`, `who` the place from `join`. A bad handle, place, length or save is refused, nothing traps. Only pointers must be right: from `blood_alloc`, with room for the length, and two buffers must not overlap.
+
+| `read_surface_party_...` | Gives |
+|---|---|
+| `open(seed)` | the party, `0n` when there is no room. The seed decides monsters and chests, so take a random one |
+| `join(party, save_ptr, words, look)` | the place 0 to 3, or -1. Only before the first `step`. A hero saved in a dungeon walks home first, who is hired in town is paid back. `look` is a number of `LOOKS`, the save does not know it |
+| `keys(party, who, dx, dy, held)` | true. What he holds from now on, the same bits as `read_surface_tick`. A short press counts once in the next step, so send a tap only once |
+| `step(party, ms)` | true while somebody is in the dungeon. The first one starts the trip on floor 1. At most 50 ms count |
+| `state(party, who, out_ptr, numbers, text_ptr, bytes)` | how many numbers: 47 of the party (list at `PARTY_HEADER` in `party.blood`), then the ones of `read_surface_tick`, friends like helpers. The text is the message, a line break, the note. 0 when something does not fit: 1100 numbers and 1000 bytes are enough |
+| `save(party, who, out_ptr, words)` | 53, the same save as alone. Who is still in the dungeon is saved there (word 5 = 0) |
+| `close(party)` | true, and its memory is free |
 - `sight` is how far monsters see that fighter, so a lantern works for the one who carries it.
 
 ### Helpers

@@ -17,7 +17,7 @@ cmd_build() {
   rm -rf "${tmp_dir}"
   # build.sh stages only one view file, so put the other game files next to it
   mkdir -p "${blood_src}/.blood/ui-preview/pkg/preview"
-  cp game/content.blood game/map.blood game/dungeon.blood "${blood_src}/.blood/ui-preview/pkg/preview/"
+  cp game/content.blood game/map.blood game/dungeon.blood game/party.blood "${blood_src}/.blood/ui-preview/pkg/preview/"
   PREVIEW_HEIGHT="${preview_height}" BLOOD="${blood_bin}" \
     "${blood_src}/tools/ui-preview/build.sh" "${src_file}" "${tmp_dir}"
   cp "${tmp_dir}/surface.wasm" "${tmp_dir}/view.txt" "${out_dir}/"
