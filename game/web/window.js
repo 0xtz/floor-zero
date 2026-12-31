@@ -292,6 +292,11 @@ export async function openWindow(bytes, width, height, reduced, onSync = null) {
       party.see(state)
       return state
     },
+    // a tap in the Guild, in pixels of its picture
+    walk_to(x, y) {
+      if (cloudSync.isWaiting() || party.is_open()) return
+      guard(() => e.read_surface_walk_to(handle, x, y))
+    },
     sync: () => onSync?.(),
   }
 

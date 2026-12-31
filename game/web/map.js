@@ -1,4 +1,4 @@
-// draws the town or the dungeon inside the slot blood reserves, and sends it the held keys.
+// draws the town, the Guild or the dungeon inside the slot blood reserves, and sends it the held keys.
 // blood runs everything (map.blood, dungeon.blood), this file only shows it.
 import catalog from './art/catalog.js'
 import { connect_mute_key, play, play_music } from './audio.js'
@@ -89,6 +89,21 @@ const LEAP_HEIGHT = 34
 const STONE_FALL_MS = 500
 // from the landing spot to the crack, by the way the monster comes out: down, up (the boss, out of the floor), right, left
 const CRACK_AT = [[0, -CRACK_AWAY], [0, 0], [-CRACK_AWAY, 0], [CRACK_AWAY, 0]]
+// what number 9 of read_surface_tick says inside the Guild. number 7 is then what he stands at, see PLACES in map.blood
+const IN_GUILD = 4
+const RECEPTION = 1
+// what X does at each of them
+const PLACES = [, 'Sell', 'Shop', 'Read', 'Look']
+// Mumble stands behind the reception: the front of its desk hides his feet
+const MUMBLE = { x: 1008, y: 404, scale: 1.18 }
+const MUMBLE_WAITS = 0, MUMBLE_WAVES = 1, MUMBLE_TALKS = 2 // rows of his sheet
+const MUMBLE_POSE_MS = [600, 190, 300]
+// he waves from far away, and this long once the hero is close enough to see him
+const WAVE_MS = 3000
+const SEES_MUMBLE_Y = 850
+const TALK_MS = 2600
+// this close to the Guild's door its pictures are loaded
+const GUILD_LOAD_PX = 130
 const HEADER = 25 // numbers in read_surface_tick before the first monster
 // kinds of props in read_surface_tick, by number, and how many numbers each has
 const PROPS = ['is_bomb', 'is_explosion', 'is_bolt', 'is_chest', 'is_chest is_open', 'is_shot', 'is_ring', 'is_chill', 'is_heal']
@@ -146,6 +161,15 @@ const FRONTS = {
     [1067, 'M900 1006L908 1016L905 1030H903V1054L906 1066H894L897 1054V1030H895L892 1016ZM1019 1006L1027 1016L1024 1030H1022V1054L1025 1066H1013L1016 1054V1030H1014L1011 1016Z'], // lamps avenue 4
     [1160, 'M902 1098L910 1108L907 1122H905V1146L908 1158H896L899 1146V1122H897L894 1108ZM1017 1098L1025 1108L1022 1122H1020V1146L1023 1158H1011L1014 1146V1122H1012L1009 1108ZM556 1098L575 1130L538 1130ZM746 1091H760V1102H746ZM1231 1089H1247V1102H1231ZM1326 1109L1346 1130L1306 1130Z'], // lamps avenue 5, spruce, chimneys and roof tip on the south road
   ],
+  guild_hall: [
+    [446, 'M930 393H1086V446H930Z'], // the desk in front of Mumble
+    [1008, 'M473 884C512 884 538 904 538 928C538 950 520 964 496 969V985L508 1002L498 1006L473 994L448 1006L438 1002L450 985V969C426 964 408 950 408 928C408 904 434 884 473 884Z'], // north table
+    [1180, 'M592 1056C631 1056 658 1076 658 1100C658 1122 640 1136 616 1141V1157L627 1174L617 1178L592 1166L567 1178L557 1174L568 1157V1141C544 1136 526 1122 526 1100C526 1076 553 1056 592 1056Z'], // south table
+    [1006, 'M1834 900L1844 922L1862 906L1860 926L1878 934L1868 946L1878 966L1862 970L1864 1004H1808L1812 978L1790 984L1800 962L1786 948L1808 944L1798 922L1820 928Z'], // plant in the corner
+    [1085, 'M1755 974C1778 974 1791 984 1793 996V1050L1776 1080H1722L1716 1040V996C1718 984 1732 974 1755 974Z'], // barrel below it
+    [1195, 'M1326 1064L1332 1086L1360 1066L1354 1090L1346 1104L1370 1106L1352 1122L1366 1144L1346 1142L1352 1194H1300L1306 1150L1286 1146L1300 1126L1284 1110L1306 1108L1294 1070L1318 1088Z'], // plant beside the door
+    [1240, 'M735 1009H1285V1051H735Z'], // the beam over the door
+  ],
   deep_caves: [ARCH],
   deep_caves_boss: [ARCH, [384, 'M295 252H377V384H295ZM1639 252H1721V384H1639Z'], [1056, 'M295 924H377V1056H295ZM1639 924H1721V1056H1639Z']],
 }
@@ -158,7 +182,10 @@ const stairs = make(world, 'map_stairs')
 const heal_spot = make(world, 'map_heal')
 const guild_spot = make(world, 'map_guild')
 const prompt = make(world, 'map_prompt')
-prompt.innerHTML = '<b>X</b>Open'
+prompt.innerHTML = '<b>X</b><span></span>'
+const prompt_text = prompt.lastElementChild
+const mumble = make(world, 'map_hero')
+mumble.hidden = true
 // one who is drawn with the hero pictures. his two colors are set on `root`, for all that is inside
 const make_person = root => ({
   root, shadow: make(root, 'map_shadow'), el: make(root, 'map_hero'),
@@ -196,6 +223,13 @@ let frame = 0
 let last_ms = 0
 let hidden_at = -Infinity
 let floor = -1
+let is_in_guild = false
+// how long Mumble still waves and talks, and what the hero stood at a frame ago
+let wave_ms = 0
+let talk_ms = 0
+let old_place = 0
+let drawn_at = 0
+let is_guild_loaded = false
 let fronts = []
 let last_ui_rev = -1
 let monsters = []
@@ -260,7 +294,7 @@ function dress(person, name) {
 }
 
 function build(name) {
-  world.append(stairs, heal_spot, guild_spot, prompt, me.shadow, me.trail, me.rage, me.el, slash, me.guard)
+  world.append(stairs, heal_spot, guild_spot, prompt, mumble, me.shadow, me.trail, me.rage, me.el, slash, me.guard)
   dress(me, name)
 }
 
@@ -302,6 +336,29 @@ function draw_person(person, { facing, height = 0, swing_ms = SWING_MS, safe_ms 
   el.style.zIndex = y
   el.classList.toggle('is_hurt', is_hurt)
   el.classList.toggle('is_safe', safe_ms > 0 && fall_ms === 0)
+}
+
+// the pictures of the Guild, only when he may go in
+function load_guild() {
+  if (is_guild_loaded) return
+  is_guild_loaded = true
+  preload('maps/guild_hall.webp')
+  preload(catalog.heroes_map.mumble.file)
+}
+
+function draw_mumble(ms, place, y) {
+  mumble.hidden = !is_in_guild
+  if (!is_in_guild) return
+  if (y < SEES_MUMBLE_Y) wave_ms = Math.max(0, wave_ms - ms)
+  talk_ms = place === RECEPTION && old_place !== RECEPTION ? TALK_MS : Math.max(0, talk_ms - ms)
+  old_place = place
+  const row = talk_ms > 0 ? MUMBLE_TALKS : wave_ms > 0 ? MUMBLE_WAVES : MUMBLE_WAITS
+  const pose = reduced_motion.matches ? 0 : Math.floor(clock / MUMBLE_POSE_MS[row]) % 4
+  const { cell, feet } = catalog.heroes_map.mumble
+  const size = cell * MUMBLE.scale
+  mumble.style.backgroundPosition = `${-pose * size}px ${-row * size}px`
+  mumble.style.transform = `translate(${MUMBLE.x - size / 2}px, ${MUMBLE.y - feet * MUMBLE.scale}px)`
+  mumble.style.zIndex = MUMBLE.y
 }
 
 // his face, cut out of the first cell of the walking sheet
@@ -472,21 +529,31 @@ function draw_prop(i, [kind, x, y, value, more]) {
 function draw(now, state, wants_to_walk) {
   const [exact_x, exact_y, facing, height, swing_ms, is_power, safe_ms, stairs_x, stairs_y, stairs_state, next_floor, power_part, count, fall_ms, heal_x, heal_y, ui_rev, guild_x, guild_y, stone_count, prop_count, next_scene, guard_ms, rage_ms, dash] = state
   scene = next_scene
+  const is_guild = stairs_state === IN_GUILD
+  const is_new_room = next_floor !== floor || is_guild !== is_in_guild
   // before me.x changes: a dash begins there
   draw_skills(me, now, Math.round(exact_x), Math.round(exact_y), height, guard_ms, rage_ms, dash)
   const old_walked_px = me.walked_px
-  move_person(me, exact_x, exact_y, wants_to_walk)
+  // in the Guild a tap walks too, without a key. a new room is no step
+  move_person(me, exact_x, exact_y, (wants_to_walk || is_guild) && !is_new_room)
   if (me.is_walking && height === 0 && Math.ceil(me.walked_px / STEP_PX) > Math.ceil(old_walked_px / STEP_PX)) play('step')
   const x = Math.round(exact_x)
   const y = Math.round(exact_y)
-  if (next_floor !== floor) {
+  if (is_new_room) {
     floor = next_floor
+    is_in_guild = is_guild
+    wave_ms = WAVE_MS
+    talk_ms = old_place = 0
     me.painted = null
     for (const person of [me, ...helpers]) {
       person.trail.hidden = true
       person.dash_seen = -Infinity
     }
-    const room_name = floor === 0 ? 'town' : game.map()
+    const room_name = is_in_guild ? 'guild_hall' : floor === 0 ? 'town' : game.map()
+    if (is_in_guild) {
+      load_guild()
+      paint(mumble, catalog.heroes_map.mumble, MUMBLE.scale)
+    }
     build_room(game.room(), room_name)
     play_music(floor === 0 ? 'town' : room_name.endsWith('_boss') ? 'boss' : 'dungeon')
     if (floor > 0) monsters = game.monsters().map(name => ({ name, ...find_sheet('monsters', name), ...(BODIES[name] ?? OTHER_BODY) }))
@@ -501,16 +568,22 @@ function draw(now, state, wants_to_walk) {
   const cam_y = camera(y, box.clientHeight / zoom, size.height)
   world.style.transformOrigin = '0 0'
   world.style.transform = `scale(${zoom}) translate(${-cam_x}px, ${-cam_y}px)`
-  stairs.hidden = stairs_state === 0
+  stairs.hidden = stairs_state === 0 || is_in_guild
   stairs.classList.toggle('is_open', stairs_state === 2)
   stairs.classList.toggle('is_gate', stairs_state === 3)
   stairs.style.transform = `translate(${stairs_x}px, ${stairs_y}px)`
   heal_spot.hidden = heal_x === 0 && heal_y === 0
-  heal_spot.classList.toggle('is_exit', floor > 0)
+  heal_spot.classList.toggle('is_exit', floor > 0 || is_in_guild)
+  heal_spot.classList.toggle('is_guild_door', is_in_guild)
   heal_spot.style.transform = `translate(${heal_x}px, ${heal_y}px)`
-  guild_spot.hidden = guild_x === 0
+  guild_spot.hidden = guild_x === 0 || is_in_guild
+  if (floor === 0 && !is_in_guild && Math.hypot(x - guild_x + 102, y - guild_y) < GUILD_LOAD_PX) load_guild()
   prompt.style.transform = guild_spot.style.transform = `translate(${guild_x}px, ${guild_y}px)`
   prompt.hidden = scene !== SCENE_AT_DOOR
+  const prompt_word = is_in_guild ? PLACES[stairs_x] : 'Enter'
+  if (!prompt.hidden && prompt_text.textContent !== prompt_word) prompt_text.textContent = prompt_word
+  draw_mumble(clock - drawn_at, stairs_x, y)
+  drawn_at = clock
   // the prompt takes the place of the name
   guild_spot.classList.toggle('is_near', !prompt.hidden)
   power.parentElement.hidden = power_part === 0
@@ -658,9 +731,14 @@ box.addEventListener('pointerdown', e => {
   if (e.button !== 0 || is_menu_open() || hits_hud_button(e)) return
   if (floor > 0) tapped |= SWING
   else if (e.target === prompt || e.target.parentElement === prompt || e.target === guild_spot) tapped |= USE
+  else if (is_in_guild) {
+    const { left, top, width } = world.getBoundingClientRect()
+    const zoom = width / size.width
+    game.walk_to((e.clientX - left) / zoom, (e.clientY - top) / zoom)
+  }
 })
 
-// next_game = { room(), hero(), look(i), monsters(), map(), tick(dx, dy, actions, ms), sync() }, the calls into blood
+// next_game = { room(), hero(), look(i), monsters(), map(), walk_to(x, y), tick(dx, dy, actions, ms), sync() }, the calls into blood
 export function update_map(slot, next_game) {
   if (!slot?.visible) {
     if (!box.hidden) hidden_at = performance.now()
@@ -676,7 +754,7 @@ export function update_map(slot, next_game) {
     document.getElementById('surface').prepend(box)
     build(game.hero())
     // loaded early, so the first steps through the gate are not black
-    for (const name of Object.keys(FRONTS)) preload(`maps/${name}.webp`)
+    for (const name of Object.keys(FRONTS)) if (name !== 'guild_hall') preload(`maps/${name}.webp`)
   }
   const [x, y, w, h] = slot.rect
   Object.assign(box.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` })
