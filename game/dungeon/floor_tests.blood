@@ -7,14 +7,14 @@ test "the stairs and the exit work at both sides of their doorway" {
         for x in [STAIRS_X - 32.0, STAIRS_X, STAIRS_X + 32.0] {
             let up = Dungeon { fighters: [Fighter { hero: Walker { x, y: STAIRS_Y + 61.0 } }] }
             let down = Dungeon { fighters: [Fighter { hero: Walker { x, y: EXIT_Y - 61.0 } }] }
-            let is_down = takes_stairs(mut up.fighters[0])
-            let is_out = takes_exit(mut down.fighters[0])
+            let is_down = takes_stairs(mut up.fighters[0], floor)
+            let is_out = takes_exit(mut down.fighters[0], floor)
             assert !is_down && !is_out
             for _ in 0u32..20u32 {
                 walk(mut up.fighters[0].hero, room, 0, -1, 4.0)
                 walk(mut down.fighters[0].hero, room, 0, 1, 4.0)
-                is_down = takes_stairs(mut up.fighters[0]) || is_down
-                is_out = takes_exit(mut down.fighters[0]) || is_out
+                is_down = takes_stairs(mut up.fighters[0], floor) || is_down
+                is_out = takes_exit(mut down.fighters[0], floor) || is_out
             }
             assert is_down && is_out
         }

@@ -146,7 +146,7 @@ test "monsters come far away from every fighter" {
 test "monsters spawn within reach and pack monsters chase immediately" {
     for floor in [1u32, 3u32, 7u32, 9u32] {
         let room = dungeon_room(floor)
-        let d = Dungeon { luck: floor.to_u64() * 313u64, fighters: [Fighter { hero: Walker { x: 1008.0, y: 1020.0 } }] }
+        let d = Dungeon { luck: floor.to_u64() * 313u64, fighters: [Fighter { hero: Walker { x: 1008.0, y: 560.0 } }] }
         spawn(mut d, floor)
         assert d.foes.len() == 1u64
         let f = d.foes[0]
@@ -201,18 +201,48 @@ test "no monster spawns in or close to the south entrance on any floor" {
         if floor == DEEP_CAVES_SAFE { continue }
         let room = dungeon_room(floor)
         for seed in 1u64..=30u64 {
-            let d = Dungeon { luck: seed * 4999u64 + floor.to_u64() * 31u64, fighters: [Fighter { hero: Walker { x: EXIT_X, y: EXIT_Y, facing: FACE_UP } }] }
+            let d = Dungeon { luck: seed * 4999u64 + floor.to_u64() * 31u64, fighters: [Fighter { hero: exit_of(floor) }] }
             // normal wave spawn + rush spawn
             spawn(mut d, floor, false)
             if !is_boss_floor(floor) { spawn(mut d, floor, true) }
             assert d.foes.len() >= 1u64
             for f in d.foes {
                 assert feet_fit(room, f.at.x, f.at.y)
-                assert is_clear_of_entrance(f.at)
+                assert is_clear_of_entrance(floor, f.at)
             }
         }
     }
     // every fixed wall crack and boss spawn is also clear of the south entrance
-    for i in 0u64..CAVE_SPAWN_COUNT { assert is_clear_of_entrance(CAVE_SPAWNS[i]) }
-    assert is_clear_of_entrance(BOSS_SPAWN)
+    for i in 0u64..CAVE_SPAWN_COUNT { assert is_clear_of_entrance(1u32, CAVE_SPAWNS[i]) }
+    assert is_clear_of_entrance(DEEP_CAVES_FLOORS, BOSS_SPAWN)
+}
+
+test "who arrives has a quiet moment, and nothing comes out close to him" {
+    for floor in 1u32..DEEP_CAVES_FLOORS {
+        if floor == DEEP_CAVES_SAFE || is_boss_floor(floor) { continue }
+        let d = Dungeon { luck: 31u64 }
+        enter_floor(mut d, floor)
+        for _ in 0u32..ARRIVE_MS / 50u32 - 1u32 { spawn_some(mut d, floor, 50u32) }
+        assert d.foes.len() == 0u64
+        for _ in 0u32..100u32 { spawn_some(mut d, floor, 50u32) }
+        assert d.foes.len() > 0u64
+        for f in d.foes { assert distance(f.at, d.fighters[0].hero) >= EXIT_SPAWN_CLEAR }
+    }
+}
+
+test "on a big floor monsters come in the picture he is in, out of real walls, and those far behind him make room" {
+    let floor = 2u32
+    let room = dungeon_room(floor)
+    let d = Dungeon { luck: 7u64 }
+    enter_floor(mut d, floor)
+    for picture in 0u64..4u64 {
+        let corner = Walker { x: (picture % 2u64).to_f32() * PICTURE_WIDTH, y: (picture / 2u64).to_f32() * PICTURE_HEIGHT }
+        d.fighters[0].hero = in_picture(corner, Walker { x: 1008.0, y: 560.0 })
+        for _ in 0u32..400u32 { spawn_some(mut d, floor, 50u32) }
+        assert alive_foes(d) == pace_of(floor).most
+        for f in d.foes {
+            assert feet_fit(room, f.at.x, f.at.y) && distance(f.at, d.fighters[0].hero) <= FOE_LEFT_BEHIND
+            assert f.at.facing == FACE_UP || has_wall_behind(room, f.at)
+        }
+    }
 }

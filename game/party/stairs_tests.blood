@@ -107,10 +107,10 @@ test "stairs open only when floor cleared or weakest best_floor allows, wait 10s
     // both near an open stairs: nothing, until one walks in
     p.players[0].best_floor = 2u32
     p.players[1].best_floor = 2u32
-    p.dungeon.fighters[0].hero = Walker { x: STAIRS_X, y: STAIRS_Y + 140.0 }
-    p.dungeon.fighters[1].hero = Walker { x: STAIRS_X, y: STAIRS_Y + 145.0 }
+    p.dungeon.fighters[0].hero = in_picture(stairs_of(2u32), Walker { x: 0.0, y: 140.0 })
+    p.dungeon.fighters[1].hero = in_picture(stairs_of(2u32), Walker { x: 0.0, y: 145.0 })
     assert party_step(mut p, 50u32) && p.floor == 2u32 && p.stair_wait_ms == 0u32
-    p.dungeon.fighters[0].hero = Walker { x: STAIRS_X, y: STAIRS_Y + 30.0 }
+    p.dungeon.fighters[0].hero = in_picture(stairs_of(2u32), Walker { x: 0.0, y: 30.0 })
     assert party_step(mut p, 50u32) && p.floor == 3u32
 }
 

@@ -8,7 +8,7 @@ test "helpers walk behind a hero on every floor, never in a wall and never far a
         // web/helper.test.mjs walks 200 times on each floor, in the real game
         for seed in 1u64..4u64 {
             let d = Dungeon { fighters: [Fighter {}, Fighter { is_helper: true }, Fighter { is_helper: true }, Fighter { is_helper: true }], luck: seed * 99991u64 + floor.to_u64() }
-            enter_floor(mut d)
+            enter_floor(mut d, floor)
             let dx = 0
             let dy = -1
             let left = 40u32

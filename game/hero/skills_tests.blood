@@ -103,8 +103,9 @@ test "a dash hits each monster on the way once, takes no damage, and goes as far
 test "a dash never ends in or passes a wall or a stone, on any floor and in any direction" {
     for floor in 1u32..=LAST_FLOOR {
         let room = dungeon_room(floor)
-        for col in 0u64..ROOM_COLS * 2u64 {
-            for row in 0u64..ROOM_ROWS * 2u64 {
+        let (across, down) = deep_caves_size(floor)
+        for col in 0u64..ROOM_COLS * across * 2u64 {
+            for row in 0u64..ROOM_ROWS * down * 2u64 {
                 let from = Walker { x: col.to_f32() * 24.0 + 7.0, y: row.to_f32() * 24.0 + 5.0 }
                 if !feet_fit(room, from.x, from.y) { continue }
                 for way in 0i32..9i32 {
@@ -297,7 +298,7 @@ test "dying, leaving and the next floor end every skill at work, but not the wai
     rusher.dungeon.fighters[ME].hero = Walker { x: STAIRS_X, y: STAIRS_Y + 100.0, facing: FACE_UP }
     tick(mut rusher, 0, 0, HOLDS_SKILL, 16u32)
     for _ in 0u32..10u32 { if rusher.floor == 1u32 { tick(mut rusher, 0, 0, 0u32, 16u32) } }
-    assert rusher.floor == 2u32 && rusher.dungeon.fighters[ME].dash == 0.0 && rusher.dungeon.fighters[ME].hero.y == EXIT_Y
+    assert rusher.floor == 2u32 && rusher.dungeon.fighters[ME].dash == 0.0 && rusher.dungeon.fighters[ME].hero.y == exit_of(2u32).y
 }
 
 test "another hero or a reload does not end a wait" {

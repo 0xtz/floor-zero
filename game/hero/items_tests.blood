@@ -206,7 +206,7 @@ test "about one floor in four has a chest" {
     let d = Dungeon {}
     let chests = 0u64
     for _ in 0u32..1000u32 {
-        enter_floor(mut d)
+        enter_floor(mut d, 1u32)
         assert d.props.len() <= 1u64
         chests += d.props.len()
     }

@@ -38,7 +38,7 @@ test "the kill count opens the stairs, cleared floors stay open, and trips resta
     assert s.floor == 2u32 && s.dungeon.killed == 0u32
     assert s.message == "Floor 2 · defeat 6 · level 1+"
     // he stands in the south door of the next floor, and it does not send him to town
-    assert s.dungeon.fighters[ME].hero.x == EXIT_X && s.dungeon.fighters[ME].hero.y == EXIT_Y
+    assert s.dungeon.fighters[ME].hero.x == exit_of(2u32).x && s.dungeon.fighters[ME].hero.y == exit_of(2u32).y
     for _ in 0u32..30u32 { tick(mut s, 0, 0, 0u32, 16u32) }
     assert !s.in_town && s.floor == 2u32
     // dying keeps best_floor

@@ -124,6 +124,9 @@ export const DOOR_AWAY = 60
 // tiles, the safe floor, and the helpers for hire in the Guild
 export const TILE = 48
 export const TOWN_TILE = 24
+// the tiles of one painting. a big floor is several of them side by side
+export const ROOM_COLS = 42
+export const ROOM_ROWS = 28
 export const TOWN_COLS = 80
 export const TOWN_ROWS = 56
 export const DEEP_CAVES_SAFE = 6

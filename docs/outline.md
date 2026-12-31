@@ -34,6 +34,8 @@ One package, one `namespace preview`: a folder only says where to look. Each fil
 
 ### game/map/
 - [deep_caves](../game/map/deep_caves.blood) — The walls of every floor of the Deep Caves, traced over its painting.
+- [deep_caves_2](../game/map/deep_caves_2.blood) — The walls of floor 2 of the Deep Caves: four pictures, joined to one room.
+- [pictures](../game/map/pictures.blood) — How the pictures of a big floor lie beside each other, and where its doors are.
 - [first_town](../game/map/first_town.blood) — The first town: its walls, its spots and its picture.
 - [guild](../game/map/guild.blood) — The walls of the Guild, and the places in it he can use.
 - [walk](../game/map/walk.blood) — How anyone walks: tiles, walls, and sliding around corners.

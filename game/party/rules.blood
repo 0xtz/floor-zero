@@ -60,7 +60,7 @@ priv fn stairs_missing_bits(p: Party) -> u32 {
     if !party_stairs_open(p) { return 0u32 }
     let bits = 0u32
     for i in 0u64..p.players.len() {
-        if is_standing(p.players[i]) && distance(p.dungeon.fighters[i].hero, Walker { x: STAIRS_X, y: STAIRS_Y }) > STAIRS_GROUP_REACH {
+        if is_standing(p.players[i]) && distance(p.dungeon.fighters[i].hero, stairs_of(p.floor)) > STAIRS_GROUP_REACH {
             bits = bits | (1u32 << i.to_u32())
         }
     }
@@ -114,7 +114,7 @@ priv fn give_found(mut s: Model, found: Found, is_open: bool, floor: u32) {
     let news = if !is_open { "" } else if floor == LAST_FLOOR { " · Victory!" } else { " · Stairs open" }
     if found.fang_value > 0u32 {
         s.message = "Rare drop: ${found.fang_name} Fang, worth ${found.fang_value} gold"
-        s.note = if !is_open { "" } else if floor == LAST_FLOOR { "Victory!" } else { "North stairs are open" }
+        s.note = if !is_open { "" } else if floor == LAST_FLOOR { "Victory!" } else { stairs_note(floor) }
         if !is_open && s.items[FANG_BLADE] == 0u32 { s.note = "The Guild can forge a blade from it" }
     } else {
         s.message = if found.crystals > 0u32 { "+${SHOP[CRYSTAL].name}, worth ${SHOP[CRYSTAL].amount} gold${news}" } else { "+${stones_text(found.count)}, worth ${found.value} gold${news}" }
@@ -150,7 +150,7 @@ priv fn party_enter_floor(mut p: Party, floor: u32) {
     p.cleared_floor = 0u32
     p.stair_wait_ms = 0u32
     p.revive_ms = [0u32; 4]
-    enter_floor(mut p.dungeon)
+    enter_floor(mut p.dungeon, floor)
     plan_rush(mut p.dungeon, floor)
     for i in 0u64..p.players.len() {
         if p.is_started && p.players[i].in_town { continue }
@@ -221,7 +221,7 @@ priv fn party_stairs_step(mut p: Party, ms: u32) {
     for i in 0u64..p.players.len() {
         if !is_standing(p.players[i]) { continue }
         standing += 1u32
-        let far = distance(p.dungeon.fighters[i].hero, Walker { x: STAIRS_X, y: STAIRS_Y })
+        let far = distance(p.dungeon.fighters[i].hero, stairs_of(p.floor))
         if far <= STAIRS_GROUP_REACH { at_stairs += 1u32 }
         if far < DOOR_REACH { is_one_in = true }
     }

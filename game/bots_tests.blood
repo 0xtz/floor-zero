@@ -41,6 +41,15 @@ priv fn party_in_middle(count: u64, level: u32) -> Party {
     p
 }
 
+// where a bot walks to reach the stairs: picture by picture north, then east
+priv fn way_to_stairs(floor: u32, hero: Walker) -> Walker {
+    let stairs = stairs_of(floor)
+    let corner = picture_corner(hero)
+    if corner.y > 0.0 { return Walker { x: corner.x + 1008.0, y: corner.y - 100.0 } }
+    if stairs.x - corner.x > PICTURE_WIDTH { return Walker { x: corner.x + PICTURE_WIDTH + 100.0, y: corner.y + 624.0 } }
+    stairs
+}
+
 // what a simple player holds: goes for the nearest monster and hits, then takes the stones, then the stairs. drinks below half hp.
 // walks around walls like a monster
 priv fn bot_keys(d: Dungeon, s: Model, who: u64, floor: u32, mut way: Path) -> PartyKeys {
@@ -56,7 +65,7 @@ priv fn bot_keys(d: Dungeon, s: Model, who: u64, floor: u32, mut way: Path) -> P
     if nearest < 80.0 { held = held | HOLDS_SKILL | HOLDS_SECOND_SKILL }
     // new monsters keep coming: only the ones close to him still count
     if is_cleared(d, floor) && nearest > 150.0 {
-        goal = Walker { x: STAIRS_X, y: STAIRS_Y }
+        goal = way_to_stairs(floor, hero)
         let closest = 9999.0
         for g in d.stones { if distance(g.at, hero) < closest { closest = distance(g.at, hero); goal = g.at } }
     }

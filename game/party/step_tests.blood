@@ -141,7 +141,7 @@ test "a party of one plays like the game alone" {
             // 021: party stairs trigger at 150 px instead of 44 px
             if p.floor != alone.floor {
                 assert p.floor == alone.floor + 1u32 && is_floor_open(alone)
-                assert distance(alone.dungeon.fighters[0].hero, Walker { x: STAIRS_X, y: STAIRS_Y }) <= STAIRS_GROUP_REACH
+                assert distance(alone.dungeon.fighters[0].hero, stairs_of(alone.floor)) <= STAIRS_GROUP_REACH
                 if p.floor > floors { floors = p.floor }
                 is_synced = false
                 continue

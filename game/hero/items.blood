@@ -51,7 +51,7 @@ priv fn pick_up(mut s: Model, who: u64 = ME) {
     let news = if !is_done { "" } else if s.floor == LAST_FLOOR { " · Victory!" } else { " · Stairs open" }
     if found.fang_value > 0u32 {
         s.message = "Rare drop: ${found.fang_name} Fang, worth ${found.fang_value} gold"
-        s.note = if !is_done { "" } else if s.floor == LAST_FLOOR { "Victory!" } else { "North stairs are open" }
+        s.note = if !is_done { "" } else if s.floor == LAST_FLOOR { "Victory!" } else { stairs_note(s.floor) }
         if !is_done && s.items[FANG_BLADE] == 0u32 { s.note = "The Guild can forge a blade from it" }
     } else {
         s.message = if found.crystals > 0u32 { "+${SHOP[CRYSTAL].name}, worth ${SHOP[CRYSTAL].amount} gold${news}" } else { "+${stones_text(found.count)}, worth ${found.value} gold${news}" }

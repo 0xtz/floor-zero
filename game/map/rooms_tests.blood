@@ -4,37 +4,43 @@ namespace preview
 test "every floor is a closed rectangle of its own, and all of it can be reached" {
     for floor in 1u32..=DEEP_CAVES_FLOORS {
         let room = dungeon_room(floor)
+        let (across, down) = deep_caves_size(floor)
+        let cols = ROOM_COLS * across
+        let rows = ROOM_ROWS * down
         for other in 1u32..floor { assert is_boss_floor(floor) && is_boss_floor(other) || room != dungeon_room(other) }
-        assert room.len() == (ROOM_COLS + 1u64) * ROOM_ROWS - 1u64
-        for col in 0u64..ROOM_COLS {
+        assert room.len() == (cols + 1u64) * rows - 1u64
+        for col in 0u64..cols {
             assert tile_at(room, col, 0u64) == WALL
-            assert tile_at(room, col, ROOM_ROWS - 1u64) == WALL
+            assert tile_at(room, col, rows - 1u64) == WALL
         }
-        for row in 0u64..ROOM_ROWS {
+        for row in 0u64..rows {
             assert tile_at(room, 0u64, row) == WALL
-            assert tile_at(room, ROOM_COLS - 1u64, row) == WALL
-            if row > 0u64 { assert room.byte(row * (ROOM_COLS + 1u64) - 1u64) == NEWLINE }
+            assert tile_at(room, cols - 1u64, row) == WALL
+            if row > 0u64 { assert room.byte(row * (cols + 1u64) - 1u64) == NEWLINE }
         }
-        let spots: Vec<Walker> = [Walker {}, Walker { x: STAIRS_X, y: STAIRS_Y }, Walker { x: EXIT_X, y: EXIT_Y }]
-        for i in 0u64..8u64 { spots.push(CHEST_SPOTS[i]) }
-        if !is_boss_floor(floor) { for i in 0u64..CAVE_SPAWN_COUNT { spots.push(CAVE_SPAWNS[i]) } }
+        let spots: Vec<Walker> = [Walker {}, stairs_of(floor), exit_of(floor)]
+        for picture in 0u64..across * down {
+            let corner = Walker { x: (picture % across).to_f32() * PICTURE_WIDTH, y: (picture / across).to_f32() * PICTURE_HEIGHT }
+            for i in 0u64..8u64 { spots.push(in_picture(corner, CHEST_SPOTS[i])) }
+            if !is_boss_floor(floor) { for i in 0u64..CAVE_SPAWN_COUNT { spots.push(in_picture(corner, CAVE_SPAWNS[i])) } }
+        }
         for p in spots { assert feet_fit(room, p.x, p.y) }
         // from tile to tile, starting at the hero
         let seen: Vec<bool> = []
-        for _ in 0u64..ROOM_COLS * ROOM_ROWS { seen.push(false) }
-        let next: Vec<u64> = [(ROOM_SPAWN_Y / TILE).to_u64() * ROOM_COLS + (ROOM_SPAWN_X / TILE).to_u64()]
+        for _ in 0u64..cols * rows { seen.push(false) }
+        let next: Vec<u64> = [(ROOM_SPAWN_Y / TILE).to_u64() * cols + (ROOM_SPAWN_X / TILE).to_u64()]
         let at = 0u64
         while at < next.len() {
             let here = next[at]
             at += 1u64
-            if seen[here] || tile_at(room, here % ROOM_COLS, here / ROOM_COLS) != 0x2eu8 { continue }
+            if seen[here] || tile_at(room, here % cols, here / cols) != 0x2eu8 { continue }
             seen[here] = true
             next.push(here - 1u64)
             next.push(here + 1u64)
-            next.push(here - ROOM_COLS)
-            next.push(here + ROOM_COLS)
+            next.push(here - cols)
+            next.push(here + cols)
         }
-        for i in 0u64..seen.len() { assert seen[i] || tile_at(room, i % ROOM_COLS, i / ROOM_COLS) != 0x2eu8 }
+        for i in 0u64..seen.len() { assert seen[i] || tile_at(room, i % cols, i / cols) != 0x2eu8 }
     }
 }
 
@@ -42,11 +48,11 @@ test "town room is a closed rectangle and spawn and landmarks are on floor" {
     let town = town_room()
     assert town.len() == (TOWN_COLS + 1u64) * TOWN_ROWS - 1u64
     for col in 0u64..TOWN_COLS {
-        assert tile_at(town, col, 0u64) == WALL
+        assert is_wall(town, col.to_f32() * TOWN_TILE, 0.0)
         assert tile_at(town, col, TOWN_ROWS - 1u64) == WALL
     }
     for row in 0u64..TOWN_ROWS {
-        assert tile_at(town, 0u64, row) == WALL
+        assert is_wall(town, 0.0, row.to_f32() * TOWN_TILE)
         assert tile_at(town, TOWN_COLS - 1u64, row) == WALL
     }
     assert feet_fit(town, TOWN_SPAWN_X, TOWN_SPAWN_Y)
@@ -99,10 +105,10 @@ test "the Guild is a closed room, and all of its floor and every place can be wa
     let room = guild_room()
     assert room.len() == (GUILD_COLS + 1u64) * GUILD_ROWS - 1u64
     for row in 0u64..GUILD_ROWS {
-        assert tile_at(room, 0u64, row) == WALL && tile_at(room, GUILD_COLS - 1u64, row) == WALL
+        assert is_wall(room, 0.0, row.to_f32() * TOWN_TILE) && tile_at(room, GUILD_COLS - 1u64, row) == WALL
         if row > 0u64 { assert room.byte(row * (GUILD_COLS + 1u64) - 1u64) == NEWLINE }
     }
-    for col in 0u64..GUILD_COLS { assert tile_at(room, col, 0u64) == WALL && tile_at(room, col, GUILD_ROWS - 1u64) == WALL }
+    for col in 0u64..GUILD_COLS { assert is_wall(room, col.to_f32() * TOWN_TILE, 0.0) && tile_at(room, col, GUILD_ROWS - 1u64) == WALL }
     let step: f32 = 12.0
     let wide = 168u64
     let seen: Vec<bool> = []

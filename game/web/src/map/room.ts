@@ -1,5 +1,5 @@
 // the room: its picture, its light, and what hides who stands behind it
-import { TILE, TOWN_TILE } from '../../../../site/src/shared/blood_numbers.ts'
+import { ROOM_COLS, ROOM_ROWS, TILE, TOWN_TILE } from '../../../../site/src/shared/blood_numbers.ts'
 import { map_url } from './art.ts'
 import { make, world } from './elements.ts'
 import { last_drawn, screen } from './state.ts'
@@ -39,6 +39,39 @@ export const FRONTS: Record<string, Front[] | undefined> = {
 const LIGHTS = [, '#3f7f86', '#5f8a3c', '#3f62a8', '#8a6a35', '#8f3f35', '#b5742e', '#6b4a9c', '#5c7078', '#2f8f78', '#9c2f55']
 const STONE_RISE = 13 // how far a stone stands above its tile: .map_block in styles/world.css is 61 tall
 
+const PICTURE_WIDTH = ROOM_COLS * TILE
+const PICTURE_HEIGHT = ROOM_ROWS * TILE
+
+// where the wall between two paintings is open: a piece of painted floor over both walls. the slabs of the painting are 56 px,
+// so every place here is a multiple of that away from `from`, and nobody sees where it begins
+const PASSAGES = {
+  side: { left: PICTURE_WIDTH - 168, top: 504, width: 336, height: 224, from: [336, 560] },
+  below: { left: 728, top: PICTURE_HEIGHT - 224, width: 560, height: 560, from: [336, 504] },
+}
+
+function add_passages(tiles: string, cols: number, image: string) {
+  const rows = tiles.length / cols
+  const is_open = (col: number, row: number) => tiles[row * cols + col] === '.'
+  const add = (kind: keyof typeof PASSAGES, picture_x: number, picture_y: number) => {
+    const { left, top, width, height, from } = PASSAGES[kind]
+    const el = document.createElement('div')
+    el.className = `map_passage is_${kind}`
+    // first in the world, so shadows and cracks lie on it
+    world.prepend(el)
+    Object.assign(el.style, {
+      left: `${picture_x * PICTURE_WIDTH + left}px`, top: `${picture_y * PICTURE_HEIGHT + top}px`, width: `${width}px`, height: `${height}px`,
+      backgroundImage: image, backgroundPosition: `0 0, ${-from[0]}px ${-from[1]}px`,
+    })
+    last_drawn.fronts.push(el)
+  }
+  for (let y = 0; y < rows / ROOM_ROWS; y++) {
+    for (let x = 0; x < cols / ROOM_COLS; x++) {
+      if (x > 0 && is_open(x * ROOM_COLS, y * ROOM_ROWS + 12)) add('side', x - 1, y)
+      if (y > 0 && is_open(x * ROOM_COLS + ROOM_COLS / 2, y * ROOM_ROWS)) add('below', x, y - 1)
+    }
+  }
+}
+
 export function build_room({ cols, tiles }: Room, name: string) {
   const tile = last_drawn.floor === 0 ? TOWN_TILE : TILE
   const image = last_drawn.floor === 0 ? map_url(name) : `linear-gradient(var(--tint), var(--tint)), ${map_url(name)}`
@@ -46,11 +79,24 @@ export function build_room({ cols, tiles }: Room, name: string) {
   Object.assign(world.style, { width: `${screen.size.width}px`, height: `${screen.size.height}px`, backgroundImage: image })
   world.style.setProperty('--light', LIGHTS[last_drawn.floor] ?? 'transparent')
   for (const el of last_drawn.fronts) el.remove()
-  last_drawn.fronts = (FRONTS[name] ?? []).map(([foot, outline]) => {
-    const el = make(world, 'map_front')
-    Object.assign(el.style, { zIndex: foot, clipPath: `path('${outline}')`, backgroundImage: image })
-    return el
-  })
+  last_drawn.fronts = []
+  // the town and the Guild are always one picture
+  const is_dungeon = last_drawn.floor > 0
+  const width = is_dungeon ? PICTURE_WIDTH : screen.size.width
+  const height = is_dungeon ? PICTURE_HEIGHT : screen.size.height
+  world.style.backgroundSize = is_dungeon ? `100% 100%, ${width}px ${height}px` : ''
+  for (let top = 0; top < screen.size.height; top += height) {
+    for (let left = 0; left < screen.size.width; left += width) {
+      for (const [foot, outline] of FRONTS[name] ?? []) {
+        // the south arch is gone where the way to the painting below is
+        if (foot === ARCH[0] && top + height < screen.size.height) continue
+        const el = make(world, 'map_front')
+        Object.assign(el.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px`, zIndex: top + foot, clipPath: `path('${outline}')`, backgroundImage: image })
+        last_drawn.fronts.push(el)
+      }
+    }
+  }
+  if (is_dungeon) add_passages(tiles, cols, image)
   // what the painting does not show: 'o' is a stone, 'f' the camp fire, one picture for all its tiles
   const add = (kind: string, i: number, rise: number): [HTMLElement, number] => {
     const el = make(world, kind)
