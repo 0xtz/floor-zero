@@ -1,8 +1,10 @@
-// playing with friends: the choice at the dungeon gate, the room with its code, and walking together.
-// the server decides everything (site/src/rooms/lobby.ts), this window shows it and sends what is pressed.
+// playing with friends: the choice at the dungeon gate, the room with its code, and fighting together in the dungeon.
+// the server decides everything (site/src/rooms/lobby.ts + party_game.ts), this window shows it and sends only keys.
 // must be loaded before map.js, so that no key reaches the game while the window is open
 import catalog from './art/catalog.js'
-import { create_room_view, encode_input, KEY_BITS } from './room_view.js'
+import { KEY_BITS } from './room_view.js'
+
+export const PARTY_VERSION = 1
 
 const CODE = /^[A-HJKMNP-Z2-9]{5}$/
 const PLACES = 3
@@ -20,6 +22,31 @@ const ANSWER_WAIT_MS = 10_000
 const CONNECT_WAIT_MS = 5000
 const NO_ROOMS = 'Playing with friends is not possible here right now. Try again later.'
 
+// wire protocol matching site/src/rooms/party_game.ts
+const MSG_PARTY_KEYS = 3
+const MSG_PARTY_STATE = 4
+const PARTY_CLIENT_MSG_BYTES = 12
+const PARTY_STATE_HEADER_BYTES = 16
+const PARTY_HEADER = 47
+const PARTY_PLACES_AT = 39
+const TICK_HEADER = 25
+const PROP_SIZE = 5
+const HELPER_SIZE = 8
+const FOE_SIZE = 7
+const STONE_SIZE = 3
+const MOST_FIGHTERS = 4
+const ALLOWED_PARTY_KEYS_MASK =
+  1 | 2 | 4 | 8 | 16 | 64 | 128 | 256 | 512 | 2048 | 4096 | 8192 | 16384 | 32768 | 65536
+const ALL_TAPS = 8 | 16 | 64 | 256 | 512 | 2048 | 4096 | 8192 | 16384
+
+// reconciliation & interpolation constants
+const INTERP_DELAY_MS = 100
+const HISTORY_LIMIT = 40
+const SMALL_ERR_PX = 4
+const SNAP_ERR_PX = 60
+const SLIDE_MS = 100
+const REMOTE_SNAP_PX = 300
+
 const REFUSALS = {
   code: () => 'No room has this code. Check it with your friend.',
   full: () => 'This room is full. 3 friends are the most.',
@@ -32,6 +59,37 @@ const CLOSED = {
   1011: 'The room stopped. Please make a new one.',
   4000: 'You opened a room in another tab, so you left this one.',
   4001: 'Nobody did anything for a long time. The room is closed.',
+}
+
+function encode_party_keys(dx, dy, held, seq) {
+  const buf = new ArrayBuffer(PARTY_CLIENT_MSG_BYTES)
+  const view = new DataView(buf)
+  view.setUint8(0, MSG_PARTY_KEYS)
+  view.setUint8(1, dx + 1)
+  view.setUint8(2, dy + 1)
+  view.setUint8(3, 0)
+  view.setUint32(4, held >>> 0, true)
+  view.setUint32(8, seq >>> 0, true)
+  return buf
+}
+
+// linearly interpolate two snapshots 100 ms in the past
+function pick_interp_pair(history, now) {
+  if (history.length === 0) return null
+  const late = now - INTERP_DELAY_MS
+  const last = history.at(-1)
+  if (late <= history[0].t) return { a: history[0], b: history[0], part: 0 }
+  if (late >= last.t) return { a: last, b: last, part: 0 }
+  const i = history.findLastIndex(sample => sample.t <= late)
+  const a = history[i]
+  const b = history[i + 1]
+  if (!a || !b || b.t === a.t) return { a: last, b: last, part: 0 }
+  return { a, b, part: (late - a.t) / (b.t - a.t) }
+}
+
+function lerp_pos(ax, ay, bx, by, part) {
+  if (Math.hypot(bx - ax, by - ay) > REMOTE_SNAP_PX) return [bx, by]
+  return [ax + (bx - ax) * part, ay + (by - ay) * part]
 }
 
 // fixed text only. whatever comes from the server is put in with textContent
@@ -83,6 +141,11 @@ const HTML = `
       <button class="party_button is_quiet" type="button" data-do="close">Leave</button>
     </div>
   </section>
+  <section class="party_panel" data-view="reload">
+    <h1 class="party_title">Please reload</h1>
+    <p class="party_text">The game was updated while this tab was open. Reload to play with friends.</p>
+    <button class="party_button is_primary" type="button" data-do="reload">Reload</button>
+  </section>
   <section class="party_walk" data-view="walk" tabindex="-1" aria-label="Floor 6 with friends">
     <div></div>
     <div class="party_bar">
@@ -112,30 +175,59 @@ dialog.className = 'party'
 dialog.innerHTML = HTML
 document.body.append(dialog)
 
+// compact bar shown during a live dungeon party (map.js draws the game underneath)
+const playing_bar = document.createElement('div')
+playing_bar.className = 'party_playing_bar'
+playing_bar.hidden = true
+playing_bar.innerHTML = '<span>Room <span class="party_code"></span></span><button class="party_button" type="button">Leave</button>'
+document.body.append(playing_bar)
+const playing_code_el = playing_bar.querySelector('.party_code')
+playing_bar.querySelector('button').addEventListener('click', () => {
+  leave_party('left')
+})
+
 const find = selector => dialog.querySelector(selector)
 const views = [...dialog.querySelectorAll('[data-view]')]
 const code_input = find('#party_code')
 const message_el = find('.party_message')
 const status_el = find('.party_status')
 const ready_button = find('[data-do="ready"]')
-const copy_button = find('[data-do="copy"]')
-const walk_el = find('.party_walk')
 const heroes_el = find('.party_heroes > div')
 
 let view = ''
 let account = null
 let save = () => {}
+let apply_party_state = () => false
+let walk_local = () => null
+let on_party_start = () => {}
+let on_party_end = () => {}
 let socket = null
 // the last { t: 'room' } of the server, null outside of a room
 let room = null
 let heroes = []
-let walk = null
+// true while fighting together inside the real dungeon (dialog is closed)
+let is_playing = false
+let my_who = 0
+let version_mismatch = false
 // grows with each try to join, so an old one that answers late does nothing
 let attempt = 0
 let seq = 0
-let sent_keys = 0
-const held = new Set()
-let finger_keys = 0
+let sent_dx = 0
+let sent_dy = 0
+let sent_held = 0
+
+// latest server state + history for 100 ms late rendering of others & monsters
+let last_tick_state = null
+let last_floor = -1
+let server_x = 0
+let server_y = 0
+let server_facing = 0
+let pred_x = 0
+let pred_y = 0
+let pred_facing = 0
+let has_pos = false
+let state_history = []
+let last_places = []
 
 function show_view(name) {
   if (view === name && dialog.open) return
@@ -145,8 +237,8 @@ function show_view(name) {
   // escape goes back to town, but must not throw anybody out of a room
   dialog.closedBy = name === 'room' || name === 'walk' ? 'none' : 'closerequest'
   if (!dialog.open) dialog.showModal()
-  const first = name === 'friends' && code_input.value ? code_input : name === 'walk' ? walk_el : find(`[data-view="${name}"] :is(.is_primary, .is_quiet)`)
-  first.focus()
+  const first = name === 'friends' && code_input.value ? code_input : find(`[data-view="${name}"] :is(.is_primary, .is_quiet)`)
+  first?.focus()
 }
 
 function show_friends(text = '') {
@@ -233,22 +325,47 @@ function disconnect() {
 
 function forget_room() {
   room = null
-  walk = null
-  held.clear()
-  finger_keys = 0
-  sent_keys = 0
+  is_playing = false
+  playing_bar.hidden = true
+  sent_dx = 0
+  sent_dy = 0
+  sent_held = 0
+  last_tick_state = null
+  last_floor = -1
+  has_pos = false
+  state_history = []
+  last_places = []
   set_room_in_address('')
+}
+
+function leave_party(why = 'left') {
+  const was_playing = is_playing
+  disconnect()
+  forget_room()
+  if (was_playing) {
+    on_party_end(why)
+  }
 }
 
 function handle_close(code) {
   socket = null
+  if (version_mismatch) {
+    show_view('reload')
+    return
+  }
   if (!room) {
     // it may have been waiting for an answer
     if (view === 'busy' && dialog.open) { attempt++; show_friends(CLOSED[code] ?? NO_ROOMS) }
     return
   }
+  const was_playing = is_playing
   const old_code = room.code
   forget_room()
+  if (was_playing) {
+    on_party_end('closed')
+    if (CLOSED[code]) show_friends(CLOSED[code])
+    return
+  }
   // the room itself is still there when only the connection was lost
   code_input.value = CLOSED[code] ? '' : old_code
   show_friends(CLOSED[code] ?? 'The connection was lost. Press Join to go back in.')
@@ -258,11 +375,19 @@ function handle_close(code) {
 
 function receive(data) {
   if (data instanceof ArrayBuffer) {
-    walk?.receive(new Uint8Array(data))
+    receive_binary(new Uint8Array(data))
     return
   }
   const message = JSON.parse(data)
-  if (message.t === 'hello') heroes = message.heroes
+  if (message.t === 'hello') {
+    if (message.version !== PARTY_VERSION) {
+      version_mismatch = true
+      disconnect()
+      show_view('reload')
+      return
+    }
+    heroes = message.heroes
+  }
   if (message.t === 'no') {
     attempt++
     show_friends(REFUSALS[message.why]?.(message) ?? 'That did not work. Try again.')
@@ -273,6 +398,51 @@ function receive(data) {
     }
   }
   if (message.t === 'room') show_room(message)
+  if (message.t === 'done') {
+    leave_party(message.why || 'home')
+  }
+}
+
+function receive_binary(bytes) {
+  if (bytes.byteLength < PARTY_STATE_HEADER_BYTES) return
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  if (view.getUint8(0) !== MSG_PARTY_STATE) return
+  my_who = view.getUint8(1)
+  const num_floats = view.getUint16(8, true)
+  const text_len = view.getUint16(10, true)
+  if (bytes.byteLength !== PARTY_STATE_HEADER_BYTES + num_floats * 4 + text_len) return
+  if (num_floats < PARTY_HEADER + TICK_HEADER) return
+
+  // copy floats into an aligned Float32Array
+  const floats = new Float32Array(num_floats)
+  for (let i = 0; i < num_floats; i += 1) {
+    floats[i] = view.getFloat32(PARTY_STATE_HEADER_BYTES + i * 4, true)
+  }
+  const text = bytes.subarray(PARTY_STATE_HEADER_BYTES + num_floats * 4, bytes.byteLength)
+
+  const tick_state = Array.from(floats.subarray(PARTY_HEADER))
+  const floor = Math.round(tick_state[10] ?? 1)
+  const is_new_floor = floor !== last_floor
+  last_floor = floor
+
+  server_x = tick_state[0] ?? 0
+  server_y = tick_state[1] ?? 0
+  server_facing = tick_state[2] ?? 0
+  last_places = Array.from(floats.subarray(PARTY_PLACES_AT, PARTY_PLACES_AT + MOST_FIGHTERS * 2))
+
+  if (!has_pos || is_new_floor) {
+    pred_x = server_x
+    pred_y = server_y
+    pred_facing = server_facing
+    has_pos = true
+    state_history = []
+  }
+
+  last_tick_state = tick_state
+  state_history.push({ t: performance.now(), state: tick_state })
+  if (state_history.length > HISTORY_LIMIT) state_history.shift()
+
+  apply_party_state(floats, text)
 }
 
 function show_room(next) {
@@ -283,7 +453,8 @@ function show_room(next) {
   }
   room = next
   for (const el of dialog.querySelectorAll('.party_code')) el.textContent = room.code
-  if (room.is_walking) return start_walk()
+  if (playing_code_el) playing_code_el.textContent = room.code
+  if (room.is_playing) return start_playing()
 
   const me = room.seats.find(({ seat }) => seat === room.me)
   find('.party_places').replaceChildren(...Array.from({ length: PLACES }, (_, i) => build_place(room.seats.find(({ seat }) => seat === i + 1))))
@@ -338,64 +509,125 @@ function build_heroes() {
   }))
 }
 
-// ---- walking together
+// ---- fighting together in the real dungeon
 
-function start_walk() {
-  if (walk) return
-  walk = create_room_view({
-    viewport_el: walk_el,
-    world_el: walk_el.firstElementChild,
-    get_look: id => room.seats.find(({ seat }) => seat === id) ?? { hero: 'explorer', name: '' },
-  })
-  find('.party_hint').textContent = matchMedia('(pointer: coarse)').matches ? 'Hold a finger where you want to go' : 'Walk: WASD or arrows'
-  show_view('walk')
-  const mine = walk
-  requestAnimationFrame(function draw(now) {
-    if (walk !== mine) return
-    walk.draw(now)
-    requestAnimationFrame(draw)
-  })
+function start_playing() {
+  if (is_playing) return
+  is_playing = true
+  playing_bar.hidden = false
+  if (dialog.open) dialog.close()
+  on_party_start()
 }
 
-// only changes are sent. the server's own ping keeps the connection open, also in a hidden tab
-function send_keys() {
-  if (!walk) return
-  let keys = finger_keys
-  for (const code of held) keys |= KEY_BITS[code]
-  if (keys === sent_keys) return
-  sent_keys = keys
-  send(encode_input(keys, ++seq))
+function send_party_keys(dx, dy, actions) {
+  const held = actions & ALLOWED_PARTY_KEYS_MASK
+  const taps = held & ALL_TAPS
+  const steady = held & ~ALL_TAPS
+  if (dx === sent_dx && dy === sent_dy && steady === sent_held && taps === 0) return
+  sent_dx = dx
+  sent_dy = dy
+  sent_held = steady
+  send(encode_party_keys(dx, dy, held, ++seq))
 }
 
-function point_finger(e) {
-  const me = walk?.players.get(walk.my_id)
-  if (!me || me.drawn_x === null || !(e.buttons & 1) || e.target.closest('.party_bar')) {
-    finger_keys = 0
-  } else {
-    const feet = me.shadow.getBoundingClientRect()
-    const x = e.clientX - (feet.left + feet.width / 2)
-    const y = e.clientY - (feet.top + feet.height / 2)
-    const far = Math.hypot(x, y)
-    // 8 ways, as with the keys
-    const bits = (part, less, more) => Math.abs(part) < far * 0.38 ? 0 : part < 0 ? less : more
-    finger_keys = far < 24 ? 0 : bits(x, KEY_BITS.ArrowLeft, KEY_BITS.ArrowRight) | bits(y, KEY_BITS.ArrowUp, KEY_BITS.ArrowDown)
+// build the state array for map.js:
+// - my own hero uses locally predicted (pred_x, pred_y, pred_facing)
+// - monsters and other heroes are drawn 100 ms late between two known snapshots
+function build_draw_state(now) {
+  if (!last_tick_state) return null
+  const out = last_tick_state.slice()
+  out[0] = pred_x
+  out[1] = pred_y
+  out[2] = pred_facing
+
+  const pair = pick_interp_pair(state_history, now)
+  if (!pair) return out
+  const { a, b, part } = pair
+  const sa = a.state
+  const sb = b.state
+
+  // interpolate monsters when both snapshots have the same count
+  const foe_count = Math.round(out[12] ?? 0)
+  if (Math.round(sa[12] ?? 0) === foe_count && Math.round(sb[12] ?? 0) === foe_count) {
+    for (let i = 0; i < foe_count; i += 1) {
+      const at = TICK_HEADER + i * FOE_SIZE
+      const [ix, iy] = lerp_pos(sa[at + 1], sa[at + 2], sb[at + 1], sb[at + 2], part)
+      out[at + 1] = ix
+      out[at + 2] = iy
+    }
   }
-  send_keys()
-}
-for (const type of ['pointerdown', 'pointermove']) walk_el.addEventListener(type, point_finger)
-for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => { finger_keys = 0; send_keys() })
 
-// capture on window and before map.js: the keys stay in this window, also while the code is typed
+  // interpolate friends (drawn like helpers at the end of the array)
+  const stone_count = Math.round(out[19] ?? 0)
+  const prop_count = Math.round(out[20] ?? 0)
+  const helpers_at = TICK_HEADER + foe_count * FOE_SIZE + stone_count * STONE_SIZE + prop_count * PROP_SIZE
+  const a_helpers_at = TICK_HEADER + Math.round(sa[12] ?? 0) * FOE_SIZE + Math.round(sa[19] ?? 0) * STONE_SIZE + Math.round(sa[20] ?? 0) * PROP_SIZE
+  const b_helpers_at = TICK_HEADER + Math.round(sb[12] ?? 0) * FOE_SIZE + Math.round(sb[19] ?? 0) * STONE_SIZE + Math.round(sb[20] ?? 0) * PROP_SIZE
+  const helper_count = Math.floor((out.length - helpers_at) / HELPER_SIZE)
+  const a_count = Math.floor((sa.length - a_helpers_at) / HELPER_SIZE)
+  const b_count = Math.floor((sb.length - b_helpers_at) / HELPER_SIZE)
+  if (helper_count === a_count && helper_count === b_count) {
+    for (let i = 0; i < helper_count; i += 1) {
+      const at = helpers_at + i * HELPER_SIZE
+      const aa = a_helpers_at + i * HELPER_SIZE
+      const ba = b_helpers_at + i * HELPER_SIZE
+      const [ix, iy] = lerp_pos(sa[aa], sa[aa + 1], sb[ba], sb[ba + 1], part)
+      out[at] = ix
+      out[at + 1] = iy
+    }
+  }
+
+  return out
+}
+
+// friend names in the exact order write_party writes them (by place, without me and without who is home)
+function get_friend_names() {
+  if (!room || !is_playing) return []
+  const seats = [...room.seats].sort((a, b) => a.seat - b.seat)
+  const names = []
+  for (let i = 0; i < seats.length; i += 1) {
+    if (i === my_who) continue
+    const place = Math.round(last_places[i * 2] ?? 1)
+    if (place === 3 || place === 0) continue
+    names.push(seats[i]?.name ?? '')
+  }
+  return names
+}
+
+// called every frame by window.js while in a party dungeon
+function tick_party(dx, dy, actions, ms) {
+  send_party_keys(dx, dy, actions)
+  if (has_pos && ms > 0) {
+    // local walking prediction with exact same Blood walls and speed
+    if (dx !== 0 || dy !== 0) {
+      const walked = walk_local(pred_x, pred_y, dx, dy, ms)
+      if (walked) {
+        pred_x = walked[0]
+        pred_y = walked[1]
+        pred_facing = walked[2]
+      }
+    }
+    // reconcile gently with server place: <4 px nothing, 4..60 px slide in 100 ms, >60 px jump
+    const err_x = server_x - pred_x
+    const err_y = server_y - pred_y
+    const dist = Math.hypot(err_x, err_y)
+    if (dist > SNAP_ERR_PX) {
+      pred_x = server_x
+      pred_y = server_y
+    } else if (dist >= SMALL_ERR_PX) {
+      const part = Math.min(1, ms / SLIDE_MS)
+      pred_x += err_x * part
+      pred_y += err_y * part
+    }
+  }
+  return build_draw_state(performance.now())
+}
+
+// capture on window and before map.js: keys stay in the lobby dialog while open
 addEventListener('keydown', e => {
   if (!dialog.open) return
   e.stopImmediatePropagation()
-  if (!walk || !KEY_BITS[e.code] || e.ctrlKey || e.metaKey || e.altKey) return
-  e.preventDefault()
-  held.add(e.code)
-  send_keys()
 }, { capture: true })
-addEventListener('keyup', e => { if (held.delete(e.code)) send_keys() }, { capture: true })
-addEventListener('blur', () => { held.clear(); finger_keys = 0; send_keys() })
 
 // ---- the buttons
 
@@ -418,6 +650,7 @@ const ACTIONS = {
   new: () => { void enter('') },
   copy: () => { void copy_link() },
   ready: () => send({ t: 'ready', on: !room.seats.find(({ seat }) => seat === room.me).is_ready }),
+  reload: () => location.reload(),
   close: () => dialog.close(),
 }
 dialog.addEventListener('click', e => ACTIONS[e.target.closest('[data-do]')?.dataset.do]?.())
@@ -437,8 +670,9 @@ find('.party_form').addEventListener('submit', e => {
 })
 // for browsers without closedBy
 dialog.addEventListener('cancel', e => { if (room) e.preventDefault() })
-// however it was closed, that is leaving
+// however it was closed (except when transitioning into the dungeon), that is leaving
 dialog.addEventListener('close', () => {
+  if (is_playing) return
   attempt++
   disconnect()
   forget_room()
@@ -484,6 +718,10 @@ for (const type of ['pointerdown', 'click']) addEventListener(type, catch_gate_b
 // account has getState() and sendLastSave(), save() hands it what the game has now
 export function create_party(options) {
   ({ account, save } = options)
+  if (options.apply_state) apply_party_state = options.apply_state
+  if (options.walk_local) walk_local = options.walk_local
+  if (options.on_start) on_party_start = options.on_start
+  if (options.on_end) on_party_end = options.on_end
   const wanted = new URLSearchParams(location.search).get('room')?.toUpperCase()
   if (wanted === NO_CODE.toUpperCase()) {
     set_room_in_address('')
@@ -496,8 +734,12 @@ export function create_party(options) {
 
   return {
     is_open: () => dialog.open,
+    is_playing: () => is_playing,
+    tick: tick_party,
+    friend_names: get_friend_names,
     // after each tick. the numbers are those of read_surface_tick
     see(state) {
+      if (is_playing) return
       const [hero_x, hero_y] = state
       Object.assign(gate, { hero_x, hero_y, x: state[7], y: state[8], is_town: state[9] === IS_GATE })
       if (!gate.is_town) { gate.is_off = false; gate.let_in_until = 0 }
@@ -505,7 +747,7 @@ export function create_party(options) {
     },
     // before each tick: gives back where he walks. just before blood would let him in, it asks first
     at_gate(dx, dy, ms) {
-      if (!has_rooms || !gate.is_town || !gate.is_off || dialog.open) return [dx, dy]
+      if (!has_rooms || !gate.is_town || !gate.is_off || dialog.open || is_playing) return [dx, dy]
       const x = gate.x - gate.hero_x
       const y = gate.y - gate.hero_y
       const to_gate = part => Math.abs(part) < 4 ? 0 : Math.sign(part)

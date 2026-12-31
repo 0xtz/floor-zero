@@ -143,6 +143,8 @@ export function createCloudSync({ onStatus, onRemoteSave, onFreshHero, getLocalW
     getState: () => runner.get_state(),
     // true once the account has the newest save
     sendLastSave: async () => await runner.flush() && runner.get_state() === 'ready',
+    pauseSaves: () => runner.pause_saves(),
+    reloadFromAccount: () => runner.reload_from_account(),
     isWaiting: () => runner.is_waiting(),
     onSave: words => runner.on_save(words),
     close() {

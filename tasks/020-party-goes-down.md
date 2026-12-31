@@ -31,3 +31,19 @@ Friends fight together in the real game, over the network.
 - Test: a browser that sends rubbish, too many or too long messages is closed, and the others play on
 - Test: after the trip the hero in the database is the one the server had, and a second tab could not change it
 - One party for 30 minutes: the server's memory does not grow
+
+## What was built (2026-12-31)
+- `game/party.blood`: `write_home_save` (called by `read_surface_party_save` so it returns a 53-word home save without changing the running party), `apply_party` / `read_surface_party_apply`, `read_surface_party_walk` (local wall/speed prediction), and `read_surface_party_leave`
+- `site/src/lib/save-hero.ts` & `site/src/routes/api/stats.ts`: shared `write_hero` + `hero_save_history` transaction and in-party account lock (`POST /api/stats` answers `409` while in a party)
+- `site/src/rooms/party_game.ts`: runs the Blood `Party` at 20 Hz, validates and rate-limits `MSG_PARTY_KEYS` (12 B, taps accumulated once per step), broadcasts per-player `MSG_PARTY_STATE` (no other player's save), saves to Postgres on every new floor, going home, death, leave/disconnect, and SIGTERM (`stop_and_save`), and retries failed writes with backoff without unlocking/losing the hero
+- `site/src/rooms/lobby.ts` & `site/server.ts`: sends `version: PARTY_VERSION` in `hello`, starts `PartyGame` after the countdown with each player's DB save & avatar look, and calls `lobby.stop_and_save()` on shutdown
+- `game/web/party.js`, `map.js`, `window.js`, `sync_choice.js`, `account.js`, `party.css`: version check ("Please reload"), live dungeon rendering in `map.js` from server state, local hero prediction (`< 4 px` nothing, `4..60 px` slide in 100 ms, `> 60 px` snap), others & monsters drawn 100 ms late, friend name tags in their hero color (mine never shown), sounds from `find_sounds`, browser saves paused while playing (`pauseSaves`), and `reloadFromAccount` via `boot` on exit
+
+## Measured (2026-12-31)
+- Replay vs pre-020 `surface.wasm`: equal (40 runs of 20,000 steps = 800,000 ticks in 3 s)
+- Blood tests (`blood --db db test preview`): 161/161 passed
+- Web tests: `account.test.mjs`, `helper.test.mjs` (2,000 walks of 60 s), `party.test.mjs` (4.1 µs mean step), `sound.test.mjs` all passed
+- Site tests (`bun run test`): 54/54 passed across 5 files; `bun run build` and `bun run typecheck` passed
+- 30-minute fake-clock party (36,000 steps of 50 ms, 2 players): JS heap delta `-3.48 MB` to `3.81 MB` (GC-bounded, ~7–10 MB steady state) in ~155–186 ms
+- Real two-browser E2E (two headless Chrome profiles, throwaway Postgres in Docker, normal & 100 ms extra lag): both entered floor 1, saw each other's name in hero color (not their own) and the same monsters, second-tab `POST /api/stats` returned `409` during the trip and `200` after leaving; `hero_stats` and `hero_save_history` updated in Postgres. Screenshots: `/tmp/fz-020-alice.png`, `/tmp/fz-020-bob.png`, `/tmp/fz-020-lag100-alice.png`, `/tmp/fz-020-lag100-bob.png`
+- Bug caught & fixed during real Chrome test: `dialog.close()` fires `'close'` asynchronously, so checking `is_playing` instead of a synchronous flag keeps the WebSocket open when transitioning from the room lobby into the live dungeon

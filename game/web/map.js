@@ -387,14 +387,16 @@ function paint_face(el, name, { file, cell, feet }) {
   })
 }
 
-function draw_helper(i, now, [x, y, facing, look, swing_ms, hp, does, time]) {
+function draw_helper(i, now, [x, y, facing, look, swing_ms, hp, does, time], friend_name = '') {
   helpers[i] ??= (() => {
     const root = make(null, 'map_helper')
     // before me: where we stand on one line, I am on top
     me.shadow.before(root)
     const bar = make(root, 'map_hp is_friend')
+    const name_el = make(root, 'map_name')
+    name_el.hidden = true
     const face = make(faces, 'map_face')
-    return { ...make_person(root), x, y, bar, fill: make(bar, 'map_hp_fill'), face, picture: make(face, 'map_face_picture'), face_fill: make(make(face, 'map_face_hp'), 'map_hp_fill') }
+    return { ...make_person(root), x, y, bar, fill: make(bar, 'map_hp_fill'), name_el, face, picture: make(face, 'map_face_picture'), face_fill: make(make(face, 'map_face_hp'), 'map_hp_fill') }
   })()
   const helper = helpers[i]
   const name = game.look(look)
@@ -410,6 +412,14 @@ function draw_helper(i, now, [x, y, facing, look, swing_ms, hp, does, time]) {
   draw_person(helper, { facing, swing_ms, safe_ms: does & IS_HIT ? SAFE_MS : 0, fall_ms: is_down ? time : 0, dash })
   helper.bar.hidden = is_down
   helper.bar.style.transform = `translate(${Math.round(x)}px, ${Math.round(y) - HERO_PX - 12}px)`
+  if (helper.name_el) {
+    helper.name_el.hidden = !friend_name
+    if (friend_name) {
+      if (helper.name_el.textContent !== friend_name) helper.name_el.textContent = friend_name
+      helper.name_el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y) - HERO_PX - 18}px) translate(-50%, -100%)`
+      helper.name_el.style.zIndex = Math.round(y) + 2
+    }
+  }
   helper.fill.style.width = helper.face_fill.style.width = `${hp * 100}%`
   helper.face.classList.toggle('is_down', is_down)
 }
@@ -676,8 +686,9 @@ function draw(now, state, wants_to_walk) {
   const props_at = stones_at + stone_count * 3
   const helpers_at = props_at + prop_count * PROP_SIZE
   const helper_count = is_in_guild ? 0 : (state.length - helpers_at) / HELPER_SIZE
+  const friend_names = game.friend_names?.() ?? []
   // before props so draw_prop has each helper's colors and position
-  for (let i = 0; i < helper_count; i++) draw_helper(i, now, state.slice(helpers_at + i * HELPER_SIZE, helpers_at + (i + 1) * HELPER_SIZE))
+  for (let i = 0; i < helper_count; i++) draw_helper(i, now, state.slice(helpers_at + i * HELPER_SIZE, helpers_at + (i + 1) * HELPER_SIZE), friend_names[i] ?? '')
   for (const { root, face } of helpers.splice(helper_count)) { root.remove(); face.remove() }
 
   for (let i = 0; i < prop_count; i++) draw_prop(i, state.slice(props_at + i * PROP_SIZE, props_at + (i + 1) * PROP_SIZE))

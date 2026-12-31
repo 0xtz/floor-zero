@@ -625,6 +625,27 @@ export function create_sync_runner({
     }
   }
 
+  // after a party trip the server holds the newest hero: load it through boot without uploading an older browser copy
+  function reload_from_account() {
+    if (closed) return Promise.resolve()
+    clear_save_timer()
+    pending_words = null
+    if (user_id) {
+      write_marker(storage, {
+        user_id,
+        synced: true,
+        updated_at: last_updated_at,
+      })
+    }
+    return boot()
+  }
+
+  // cancel any queued save before a party starts so the browser does not POST /api/stats mid-trip
+  function pause_saves() {
+    clear_save_timer()
+    pending_words = null
+  }
+
   function close() {
     closed = true
     waiting = false
@@ -634,6 +655,8 @@ export function create_sync_runner({
 
   return {
     boot,
+    reload_from_account,
+    pause_saves,
     on_save,
     flush,
     pagehide,

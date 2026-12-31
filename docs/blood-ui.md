@@ -154,8 +154,18 @@ The steps that are built are in `tasks/progress.md`, ticked when confirmed.
 | `keys(party, who, dx, dy, held)` | true. What he holds from now on, the same bits as `read_surface_tick`. A short press counts once in the next step, so send a tap only once |
 | `step(party, ms)` | true while somebody is in the dungeon. The first one starts the trip on floor 1. At most 50 ms count |
 | `state(party, who, out_ptr, numbers, text_ptr, bytes)` | how many numbers: 47 of the party (list at `PARTY_HEADER` in `party.blood`), then the ones of `read_surface_tick`, friends like helpers. The text is the message, a line break, the note. 0 when something does not fit: 1100 numbers and 1000 bytes are enough |
-| `save(party, who, out_ptr, words)` | 53, the same save as alone. Who is still in the dungeon is saved there (word 5 = 0) |
+| `save(party, who, out_ptr, words)` | 53, the same save as alone, as if the hero went home right now (`word 5 = 1`, trip XP/stones/fangs kept and level-up applied) without changing the running party. A dead hero (`hp == 0`) or one already home is saved as is |
+| `leave(party, who)` | true when a hero who was in the dungeon is marked home (`in_town = true`, `is_gone = true`) so monsters ignore him and stairs do not wait for him |
+| `apply(handle, data_ptr, floats, text_ptr, bytes)` | true when the player's own numbers and text from `state` are applied to the local `Model` for the HUD |
+| `walk(handle, x, y, dx, dy, ms, out_ptr, 3)` | true when the local hero is walked from `(x, y)` using the exact same walls and speed as the server (prediction only; no monsters, hits, or side effects) |
 | `close(party)` | true, and its memory is free |
+
+#### Party WebSocket wire format (step 020)
+- `hello` (server -> browser, JSON): `{ t: 'hello', version: 1, heroes: [...] }`. A browser with another `PARTY_VERSION` shows "Please reload" and disconnects.
+- `room` (server -> browser, JSON): `{ t: 'room', code, me, is_playing, is_walking: false, count, seats }`.
+- `done` (server -> browser, JSON): `{ t: 'done', why: 'home' | 'dead' | 'left' | 'error' }` after the server saves the hero.
+- `MSG_PARTY_KEYS = 3` (browser -> server, 12 bytes, max 16, little-endian): `[type=3 (u8), dx+1 (u8), dy+1 (u8), 0 (u8), held (u32), seq (u32)]`. Taps are accumulated and cleared once per step so every tap counts exactly once. Bad shape, oversized payload, or >60 messages/s closes only that socket.
+- `MSG_PARTY_STATE = 4` (server -> browser, little-endian): 16-byte header `[type=4 (u8), who (u8), tick (u16), last_seq (u32), num_floats (u16), text_len (u16), 0 (u32)]`, followed by `num_floats` `f32` values from `read_surface_party_state` and `text_len` UTF-8 bytes (`message\nnote`). No other player's save is ever sent.
 - `sight` is how far monsters see that fighter, so a lantern works for the one who carries it.
 
 ### Helpers
