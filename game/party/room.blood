@@ -1,0 +1,63 @@
+/// Before the trip: joining with a save, and hiring helpers.
+namespace preview
+
+// a hero from his save. returns his place, or -1: a bad save or look, no place left, or the trip has begun
+priv fn party_join(mut p: Party, data: [u32], look: u32) -> i32 {
+    if p.is_started || p.players.len() >= MOST_FIGHTERS || look >= LOOK_COUNT { return -1 }
+    let s = Model { look, picked_look: look }
+    if !read_save(mut s, data) { return -1 }
+    // everybody starts in town. who was in a dungeon stands at its south door after loading, so he walks out
+    go_town(mut s)
+    // no solo helpers in a party: who is hired and did not work yet stays here, and the gold comes back as always
+    let had_town_hired = s.hired > 0u32
+    let offers = my_offers(s)
+    for plate in 0u64..PLATE_COUNT { if is_hired(s, plate) { add_gold(mut s, RANKS[offers[plate].rank.to_u64()].price) } }
+    s.hired = 0u32
+    s.is_in_party = true
+    let place = p.players.len()
+    let a = s.dungeon.fighters[0]
+    a.look = look
+    a.potion_ms = 0u32
+    p.dungeon.fighters.push(a)
+    s.dungeon = Dungeon { fighters: [] }
+    s.me = place
+    p.had_town_hired[place] = had_town_hired
+    p.players.push(move s)
+    p.keys.push(PartyKeys {})
+    place.to_i32()
+}
+
+// brings a player's save to the exact town offers and gold the party starts with
+priv fn prepare_offers(mut s: Model) {
+    go_town(mut s)
+    let had_hired = s.hired > 0u32
+    let old_offers = my_offers(s)
+    for plate in 0u64..PLATE_COUNT { if is_hired(s, plate) { add_gold(mut s, RANKS[old_offers[plate].rank.to_u64()].price) } }
+    s.hired = 0u32
+    if s.offers == 0u32 || (!had_hired && s.fights_won >= s.offers_at + NEW_OFFERS_AFTER) {
+        make_offers(mut s)
+    }
+}
+
+// hires one of player `who`'s Guild offers before the trip starts. never trusts a price or offer from outside
+priv fn party_hire(mut p: Party, who: u64, plate: u64, want_offer: u32) -> bool {
+    if p.is_started || who >= p.players.len() || plate >= PLATE_COUNT || p.dungeon.fighters.len() >= MAX_PARTY_FIGHTERS { return false }
+    for i in p.players.len()..p.dungeon.fighters.len() {
+        if p.dungeon.fighters[i].is_helper && p.dungeon.fighters[i].owner == who && p.dungeon.fighters[i].hired == plate + 1u64 { return false }
+    }
+    if p.players[who].offers == 0u32 || (!p.had_town_hired[who] && p.players[who].fights_won >= p.players[who].offers_at + NEW_OFFERS_AFTER) {
+        make_offers(mut p.players[who])
+    }
+    if want_offer > 0u32 && p.players[who].offers != want_offer { return false }
+    let offer = my_offers(p.players[who])[plate]
+    let price = RANKS[offer.rank.to_u64()].price
+    if p.players[who].gold < price { return false }
+    p.players[who].gold -= price
+    let a = helper_of(offer.look, work_level(p.players[who], offer.rank))
+    a.hero = p.dungeon.fighters[who].hero
+    a.owner = who
+    a.hired = plate + 1u64
+    a.has_second = RANKS[offer.rank.to_u64()].has_second
+    p.dungeon.fighters.push(a)
+    true
+}

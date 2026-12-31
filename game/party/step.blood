@@ -1,0 +1,200 @@
+/// One moment of a party: every hero in turn, then the world once.
+namespace preview
+
+// the dungeon goes into the Model of player `i`. only a swap, its lists are not copied
+priv fn lend(mut p: Party, i: u64) { std.mem.swap(mut p.dungeon, mut p.players[i].dungeon) }
+
+// and out again, with what the others need to know about him
+priv fn give_back(mut p: Party, i: u64) {
+    let a = p.players[i].dungeon.fighters[i]
+    a.hp = p.players[i].hero_hp
+    a.max_hp = p.players[i].hero_max_hp
+    a.attack = attack_now(p.players[i])
+    a.is_gone = p.players[i].in_town
+    a.is_fallen = !p.players[i].in_town && p.players[i].hero_hp == 0u32
+    p.players[i].dungeon.fighters[i] = a
+    let is_home = p.players[i].in_town
+    lend(mut p, i)
+    if is_home { dismiss_helpers_of(mut p, i) }
+}
+
+// what one hero does in a step. a window only makes him stand still, and Esc never pauses in a party
+priv fn take_turn(mut s: Model, keys: PartyKeys, ms: u32, mut said_no_pause: bool) {
+    let held = keys.held | keys.pressed
+    let had_window = s.show_victory || s.is_at_guild || s.show_settings || s.show_stats
+    let is_free = use_windows(mut s, held, false)
+    if held & TAPS_ESCAPE != 0u32 && !had_window && !said_no_pause {
+        said_no_pause = true
+        s.message = "No pause in a party · rest on floor 6"
+        s.note = ""
+        s.toast_ms = TOAST_MS
+        s.ui_rev += 1u32
+    }
+    pass_moment(mut s, ms)
+    if s.hero_hp == 0u32 { return }
+    let old = s.dungeon.fighters[s.me].hero
+    let _ = if is_free { tick_hero(mut s, keys.dx, keys.dy, held, ms) } else { tick_hero(mut s, 0, 0, 0u32, ms) }
+    s.dungeon.fighters[s.me].is_walking = distance(old, s.dungeon.fighters[s.me].hero) > 0.0
+}
+
+// one moment: every hero in turn, then the world once. the order for one hero is the one of `tick`.
+// false when nobody is down there any more
+priv fn party_step(mut p: Party, real_ms: u32) -> bool {
+    let count = p.players.len()
+    if count == 0u64 { return false }
+    if !p.is_started {
+        p.dungeon.is_party = count >= 2u64
+        for i in 0u64..count { p.players[i].before = status_of(p.players[i]) }
+        party_enter_floor(mut p, 1u32)
+        p.is_started = true
+    }
+    let is_empty = true
+    for i in 0u64..count { if !p.players[i].in_town { is_empty = false } }
+    if is_empty { return false }
+    let ms = if real_ms > MOST_MS { MOST_MS } else { real_ms }
+    p.dungeon.luck += ms.to_u64()
+    p.real_lead_ms = less(p.real_lead_ms, ms)
+    for i in 0u64..count {
+        let keys = p.keys[i]
+        p.keys[i].pressed = 0u32
+        if p.players[i].in_town { continue }
+        if p.is_lost[i] {
+            lost_turn(mut p, i, ms)
+            p.dungeon.fighters[i].lead_ms = 0u32
+            continue
+        }
+        let was_cleared = is_cleared(p.dungeon, p.floor)
+        let old_xp = p.players[i].trip_xp
+        let old_lead = p.dungeon.fighters[i].lead_ms
+        let said = p.said_no_pause[i]
+        lend(mut p, i)
+        take_turn(mut p.players[i], keys, ms, mut said)
+        give_back(mut p, i)
+        p.said_no_pause[i] = said
+        if !p.players[i].in_town && p.dungeon.fighters[i].lead_ms > less(old_lead, ms) { p.real_lead_ms = LEAD_MS }
+        if !p.players[i].in_town && p.players[i].trip_xp > old_xp { share_xp(mut p, i, p.players[i].trip_xp - old_xp) }
+        tell_cleared(mut p, was_cleared, i)
+    }
+    let room = dungeon_room(p.floor)
+    let was_cleared = is_cleared(p.dungeon, p.floor)
+    let attacks = [0u32; 4]
+    let old_leads = [0u32; 4]
+    for i in 0u64..p.dungeon.fighters.len() { attacks[i] = p.dungeon.fighters[i].attack }
+    for i in 0u64..count { old_leads[i] = p.dungeon.fighters[i].lead_ms }
+    let won = move_props(mut p.dungeon, room, p.floor, attacks, ms)
+    for i in 0u64..count {
+        if p.is_lost[i] { p.dungeon.fighters[i].lead_ms = 0u32 }
+        else if is_standing(p.players[i]) && p.dungeon.fighters[i].lead_ms > old_leads[i] { p.real_lead_ms = LEAD_MS }
+        if won[i].count == 0u32 { continue }
+        if is_standing(p.players[i]) {
+            lend(mut p, i)
+            reward(mut p.players[i], won[i])
+            give_back(mut p, i)
+        }
+        share_xp(mut p, i, won[i].xp)
+    }
+    // props owned by helpers share full kill XP with all standing players, never Power Strike
+    for i in count..p.dungeon.fighters.len() {
+        if won[i].count > 0u32 { share_xp(mut p, count, won[i].xp) }
+    }
+    tell_cleared(mut p, was_cleared, count)
+    if p.dungeon.fighters.len() > count {
+        let steps = [0.0f32; 4]
+        for i in 0u64..count {
+            lend(mut p, i)
+            steps[i] = hero_speed_px(p.players[i]) * ms.to_f32() / 1000.0
+            lend(mut p, i)
+        }
+        let was_cleared_help = is_cleared(p.dungeon, p.floor)
+        let won_help = move_party_helpers(mut p.dungeon, room, p.floor, steps, ms, p.real_lead_ms > 0u32)
+        for i in 0u64..count {
+            if is_standing(p.players[i]) && p.dungeon.fighters[i].hp != p.players[i].hero_hp {
+                p.players[i].hero_hp = p.dungeon.fighters[i].hp
+                p.players[i].ui_rev += 1u32
+            }
+        }
+        if won_help.count > 0u32 {
+            share_xp(mut p, count, won_help.xp)
+            tell_cleared(mut p, was_cleared_help, count)
+        }
+    }
+    for i in 0u64..count {
+        if !is_standing(p.players[i]) { continue }
+        let old_keys = p.players[i].items[GOLDEN_KEY]
+        let is_lost = p.is_lost[i]
+        lend(mut p, i)
+        if !is_lost { use_chest(mut p.players[i]) }
+        let found = pick_up_stones(mut p.players[i].dungeon, i, p.floor)
+        give_back(mut p, i)
+        if !is_lost && p.players[i].items[GOLDEN_KEY] < old_keys { share_chest_gold(mut p, i, CHEST_GOLD + p.floor * CHEST_FLOOR_GOLD) }
+        share_found(mut p, found)
+    }
+    for i in count..p.dungeon.fighters.len() {
+        let a = p.dungeon.fighters[i]
+        if a.is_helper && a.role == SCOUT && !is_down(a) {
+            share_found(mut p, pick_up_stones(mut p.dungeon, i, p.floor))
+        }
+    }
+    let rush_event = rush_step(mut p.dungeon, p.floor, ms)
+    if rush_event == RUSH_EVENT_WARN {
+        for i in 0u64..count {
+            if !is_standing(p.players[i]) { continue }
+            p.players[i].message = "Monster rush!"
+            p.players[i].note = "Walls are shaking! South door stays open"
+            p.players[i].toast_ms = RUSH_WARN_MS + 1500u32
+            p.players[i].ui_rev += 1u32
+        }
+    } else if rush_event == RUSH_EVENT_SURVIVED {
+        let bonus = p.dungeon.rush_bonus_value
+        p.dungeon.rush_bonus_value = 0u32
+        for i in 0u64..count {
+            if !is_standing(p.players[i]) { continue }
+            p.players[i].trip_stones_value += bonus
+            p.players[i].message = "You survived!"
+            p.players[i].note = if bonus > 0u32 { "Double stones (+${bonus} g) · +1 crystal" } else { "Double stones · +1 crystal" }
+            p.players[i].toast_ms = 4500u32
+            p.players[i].ui_rev += 1u32
+        }
+    }
+    spawn_some(mut p.dungeon, p.floor, ms)
+    let was_fallen = [false; 4]
+    for i in 0u64..count { was_fallen[i] = !p.players[i].in_town && p.players[i].hero_hp == 0u32 }
+    let hits = move_foes(mut p.dungeon, room, p.floor, ms)
+    for i in 0u64..count {
+        if !is_standing(p.players[i]) || hits[i] == 0u32 { continue }
+        lend(mut p, i)
+        take_hit(mut p.players[i], hits[i], true)
+        if p.players[i].hero_hp == 0u32 {
+            p.falls[i] += 1u32
+            p.revive_ms[i] = 0u32
+            // party.js shows the time left there
+            p.players[i].toast_ms = 0u32
+        }
+        give_back(mut p, i)
+    }
+    for i in count..p.dungeon.fighters.len() {
+        let a = p.dungeon.fighters[i]
+        if !a.is_helper || a.is_gone || hits[i] == 0u32 { continue }
+        a.hp = hp_after_hit(a.hp, damage_dealt(hits[i], a.defense))
+        if a.hp == 0u32 {
+            a.fall_ms = 1u32
+            a.is_walking = false
+            end_skills(mut a)
+        }
+        p.dungeon.fighters[i] = a
+    }
+    let was_cleared_fall = is_cleared(p.dungeon, p.floor)
+    tick_fallen(mut p, was_fallen, ms)
+    if !is_boss_floor(p.floor) { tell_cleared(mut p, was_cleared_fall, count) }
+    let was_cleared_doors = is_cleared(p.dungeon, p.floor)
+    for i in 0u64..count {
+        if !is_standing(p.players[i]) || p.is_lost[i] { continue }
+        lend(mut p, i)
+        if takes_exit(mut p.players[i].dungeon.fighters[i]) { go_town(mut p.players[i]) }
+        give_back(mut p, i)
+    }
+    if !is_boss_floor(p.floor) { tell_cleared(mut p, was_cleared_doors, count) }
+    check_all_down(mut p)
+    party_stairs_step(mut p, ms)
+    true
+}

@@ -1,0 +1,206 @@
+/// Tests: heroes in one dungeon do not disturb each other, and one alone plays like the game alone.
+namespace preview
+
+test "4 bots clear floors 1 to 5 in one dungeon, each with his own hp, gold and items" {
+    for seed in 1u64..=5u64 {
+        let p = Party {}
+        p.dungeon.luck = seed * 7919u64
+        for i in 0u64..4u64 {
+            let gear = MID_GEAR
+            gear[POTION] = 5u32 + i.to_u32()
+            gear[BIG_POTION] = 3u32
+            let words = party_save(4u32 + i.to_u32(), gear, 100u32 * (i.to_u32() + 1u32))
+            assert party_join(mut p, words[0u64..65u64], i.to_u32()) == i.to_i32()
+        }
+        let ways = [Path {}; 4]
+        let killed = 0u32
+        let floor = 1u32
+        for _ in 0u32..12000u32 {
+            let was = p.dungeon.killed
+            for i in 0u64..4u64 { if p.is_started { p.keys[i] = bot_keys(p.dungeon, p.players[i], i, p.floor, mut ways[i]) } }
+            assert party_step(mut p, 50u32)
+            if p.floor != floor { assert p.floor == floor + 1u32; floor = p.floor; was = 0u32 }
+            killed += p.dungeon.killed - was
+            if p.floor == DEEP_CAVES_MINI_BOSS && is_cleared(p.dungeon, p.floor) { break }
+        }
+        assert p.floor == DEEP_CAVES_MINI_BOSS && is_cleared(p.dungeon, p.floor)
+        let won = 0u32
+        let are_hp_equal = true
+        for i in 0u64..4u64 {
+            let s = p.players[i]
+            assert !s.in_town && s.hero_hp > 0u32 && s.best_floor == DEEP_CAVES_MINI_BOSS
+            // nobody has a key, so gold only comes from his own save
+            assert s.gold == 100u32 * (i.to_u32() + 1u32) && s.items[POTION] <= 5u32 + i.to_u32() && s.hero_level == 4u32 + i.to_u32()
+            assert p.dungeon.fighters[i].dealt > 0u32 && s.trip_xp > 0u32
+            won += s.fights_won - POWER_STRIKE_AT
+            if s.hero_hp != p.players[0].hero_hp { are_hp_equal = false }
+        }
+        // every kill belongs to exactly one of them
+        assert won == killed && !are_hp_equal
+    }
+}
+
+test "a window makes only that hero stand still, the others go on" {
+    for tap in [TAPS_SHEET, TAPS_SETTINGS] {
+        let p = party_in_middle(2u64, 4u32)
+        p.dungeon.fighters[0].skill_ms[0] = 5000u32
+        p.dungeon.fighters[1].hero.x += 300.0
+        let foe = p.dungeon.fighters[1].hero
+        foe.x += 40.0
+        p.dungeon.foes.push(Foe { hp: 9000u32, at: foe, state: FOE_CHASE, target: 1u64 })
+        let still = p.dungeon.fighters[0].hero
+        p.keys[0] = PartyKeys { dx: -1, held: HOLDS_SWING, pressed: tap }
+        p.keys[1] = PartyKeys { dx: 1, held: HOLDS_SWING }
+        for _ in 0u32..100u32 { assert party_step(mut p, 50u32) }
+        assert p.players[0].show_stats || p.players[0].show_settings
+        assert distance(still, p.dungeon.fighters[0].hero) == 0.0 && p.dungeon.fighters[0].dealt == 0u32
+        assert p.dungeon.fighters[0].skill_ms[0] == 0u32
+        assert p.dungeon.fighters[1].dealt > 0u32 && p.players[1].hero_hp < p.players[1].hero_max_hp
+        // he is no safe place either
+        let at = p.dungeon.fighters[0].hero
+        p.dungeon.foes.push(Foe { hp: 9000u32, at, state: FOE_WINDUP, state_ms: WINDUP_MS, target: 0u64 })
+        assert party_step(mut p, 16u32) && p.players[0].hero_hp < p.players[0].hero_max_hp
+        // the same key closes it, and he walks again
+        p.keys[0].pressed = tap
+        for _ in 0u32..3u32 { assert party_step(mut p, 50u32) }
+        assert p.dungeon.fighters[0].hero.x < still.x
+    }
+}
+
+test "Esc never pauses in a party and says so only once" {
+    let p = party_in_middle(2u64, 4u32)
+    let start_x = p.dungeon.fighters[0].hero.x
+    p.keys[0] = PartyKeys { dx: 1, pressed: TAPS_ESCAPE }
+    assert party_step(mut p, 50u32)
+    assert !p.players[0].is_paused && p.dungeon.fighters[0].hero.x > start_x
+    assert p.players[0].message == "No pause in a party · rest on floor 6"
+    // second Esc does not repeat the message
+    p.players[0].message = "kept"
+    p.keys[0] = PartyKeys { pressed: TAPS_ESCAPE }
+    assert party_step(mut p, 50u32)
+    assert !p.players[0].is_paused && p.players[0].message == "kept"
+    // Esc still closes an open window without repeating the pause note
+    p.players[0].show_stats = true
+    p.players[0].message = "kept2"
+    p.keys[0] = PartyKeys { pressed: TAPS_ESCAPE }
+    assert party_step(mut p, 50u32)
+    assert !p.players[0].show_stats && !p.players[0].is_paused && p.players[0].message == "kept2"
+}
+
+test "the Victory window of one does not stop the others" {
+    let p = party_in_middle(2u64, 8u32)
+    p.players[0].show_victory = true
+    let old = p.dungeon.fighters[1].hero
+    p.keys[1].dx = 1
+    assert party_step(mut p, 50u32) && p.dungeon.fighters[1].hero.x > old.x
+    p.keys[0].pressed = TAPS_USE
+    assert party_step(mut p, 50u32) && !p.players[0].show_victory
+}
+
+test "a party of one plays like the game alone" {
+    let falls = 0u32
+    let floors = 0u32
+    for seed in 1u64..=12u64 {
+        // some die, some get far
+        let gear = MID_GEAR
+        for item in [POTION, BIG_POTION, BOMB, BLUE_POTION, SPELL_BOOK, GOLDEN_KEY] { gear[item] = SHOP[item].most }
+        let level = seed.to_u32() % 4u32 * 3u32
+        let words = party_save(level, if level == 0u32 { [0u32; 21] } else { gear }, 50u32)
+        let look = seed.to_u32() % LOOK_COUNT
+        let alone = Model { look }
+        assert read_save(mut alone, words[0u64..65u64])
+        let p = Party {}
+        assert party_join(mut p, words[0u64..65u64], look) == 0
+        alone.dungeon.luck = seed * 7919u64
+        p.dungeon.luck = seed * 7919u64
+        enter_dungeon(mut alone)
+        let bot = Path {}
+        let party_bot = Path {}
+        let is_synced = true
+        let mine: [u32; 65] = [0u32; 65]
+        let other: [u32; 65] = [0u32; 65]
+        let out = [0.0f32; 1024]
+        let party_out = [0.0f32; 1024]
+        for i in 0u32..4000u32 {
+            let ms = 16u32 + i % 5u32 * 11u32
+            if !is_synced {
+                let pkeys = bot_keys(p.dungeon, p.players[0], 0u64, p.floor, mut party_bot)
+                p.keys[0] = pkeys
+                if !party_step(mut p, ms) { break }
+                if p.floor > floors { floors = p.floor }
+                if p.players[0].show_victory || p.players[0].in_town { break }
+                continue
+            }
+            let keys = if i % 400u32 < 40u32 { PartyKeys { dx: 1, dy: -1, held: HOLDS_JUMP | HOLDS_SWING } } else { bot_keys(alone.dungeon, alone, ME, alone.floor, mut bot) }
+            if i % 60u32 == 5u32 { keys.held = keys.held | TAPS_BOMB | TAPS_BLUE_POTION }
+            if i % 3u32 == 0u32 { keys.held = keys.held | HOLDS_BOLT }
+            tick(mut alone, keys.dx, keys.dy, keys.held, ms)
+            p.keys[0] = keys
+            assert party_step(mut p, ms)
+            assert write_save(alone, mut mine[0u64..65u64]) == 65u32 && write_save(p.players[0], mut other[0u64..65u64]) == 65u32
+            // 021: party stairs trigger at 150 px instead of 44 px
+            if p.floor != alone.floor {
+                assert p.floor == alone.floor + 1u32 && is_floor_open(alone)
+                assert distance(alone.dungeon.fighters[0].hero, Walker { x: STAIRS_X, y: STAIRS_Y }) <= STAIRS_GROUP_REACH
+                if p.floor > floors { floors = p.floor }
+                is_synced = false
+                continue
+            }
+            for w in 0u64..OLD_53_SAVE_WORDS { assert mine[w] == other[w] }
+            // 024: a party trip records no titles or best times
+            for w in OLD_53_SAVE_WORDS..65u64 { assert other[w] == 0u32 }
+            // 021: a party of one dies at once instead of lying there 900 ms
+            if alone.hero_hp == 0u32 {
+                assert p.players[0].in_town
+                if !alone.has_fallen { falls += 1u32 }
+                break
+            }
+            assert alone.message == p.players[0].message && alone.note == p.players[0].note && alone.in_town == p.players[0].in_town
+            if alone.in_town { break }
+            lend(mut p, 0u64)
+            let count = write_tick(alone, mut out[0u64..1024u64])
+            assert write_tick(p.players[0], mut party_out[0u64..1024u64]) == count && alone.dungeon.luck == p.players[0].dungeon.luck
+            lend(mut p, 0u64)
+            for n in 0u64..count.to_u64() { assert out[n] == party_out[n] }
+            // the Victory window stops the world alone, so that is where it ends
+            if alone.show_victory { break }
+            if alone.floor > floors { floors = alone.floor }
+        }
+        if alone.has_fallen { falls += 1u32 }
+    }
+    assert falls > 0u32 && floors >= 4u32
+}
+
+test "one dies or goes home: he keeps what is his, the others go on, and nobody sees him" {
+    let p = party_in_middle(3u64, 4u32)
+    for i in 0u64..3u64 { p.players[i].trip_xp = 40u32 }
+    p.players[0].hero_hp = 1u32
+    p.dungeon.fighters[1].hero = Walker { x: EXIT_X, y: EXIT_Y - 30.0 }
+    p.dungeon.fighters[1].is_off_exit = true
+    let at = p.dungeon.fighters[0].hero
+    // it is after the one who falls: going home is no running away for the other
+    p.dungeon.foes.push(Foe { hp: 9000u32, at, state: FOE_WINDUP, state_ms: WINDUP_MS, target: 0u64 })
+    assert party_step(mut p, 16u32)
+    assert p.players[0].hero_hp == 0u32 && !p.players[0].in_town && p.players[0].trip_xp == 40u32
+    assert p.players[1].in_town && p.players[1].hero_xp == 40u32 && p.players[1].times_run == 0u32
+    assert p.dungeon.fighters.len() == 3u64 && p.dungeon.fighters[1].is_gone && !p.dungeon.fighters[2].is_gone
+    // with one on the floor the stairs wait
+    p.dungeon.killed = scaled_kills_needed(p.dungeon, 1u32)
+    p.dungeon.fighters[2].hero = Walker { x: STAIRS_X, y: STAIRS_Y }
+    p.dungeon.fighters[2].is_off_stairs = true
+    assert party_step(mut p, 16u32) && p.floor == 1u32
+    // first fall lasts 20 s (400 steps of 50 ms)
+    for _ in 0u32..400u32 { assert party_step(mut p, 50u32) }
+    assert p.players[0].in_town && p.players[0].trip_xp == 0u32 && p.players[0].hero_hp == p.players[0].hero_max_hp && p.dungeon.fighters[0].is_gone
+    assert p.floor == 2u32 && p.players[2].floor == 2u32 && p.players[2].trip_xp == 40u32 && p.players[0].in_town && p.players[1].in_town
+    // the only one left is who they go for, also when the others would be nearer
+    p.dungeon.props.clear()
+    for i in 0u64..3u64 { p.dungeon.fighters[i].hero = Walker {} }
+    p.dungeon.fighters[2].hero.x += 100.0
+    assert nearest_seen(p.dungeon, dungeon_room(2u32), Walker {}) == 2u64
+    // the last one leaves: it is over
+    p.players[2].items[SCROLL] = 1u32
+    p.keys[2].pressed = TAPS_SCROLL
+    assert party_step(mut p, 50u32) && p.players[2].in_town && p.players[2].hero_xp == 40u32
+    assert !party_step(mut p, 50u32)
+}
