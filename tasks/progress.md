@@ -191,3 +191,6 @@ Free hero switching. Skills not decided, so not changed.
   - Task file: `tasks/031-rooms-on-railway.md`
 - [~] `032-rooms-always-on` - no HAS_ROOMS switch, an old tab cannot save over a party trip, db:migrate (user, 2026-12-31)
   - Task file: `tasks/032-rooms-always-on.md`
+- [~] `025-monster-rush` - 1 floor in 8 wakes up: 2 s warning, 20 s of monsters, double stones and a crystal. No monsters come out at the south entrance any more
+  - Task file: `tasks/025-monster-rush.md`
+  - Validation: 196 Blood tests, 90 site tests, web tests, types and build pass. Alone the bot needs potions, floor 7 is the hardest (18%), running always works. The user has not played it yet
