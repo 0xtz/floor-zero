@@ -89,6 +89,7 @@ function make_save(random, floor) {
 
 const see = state => new Float32Array(state.buffer)
 const is_town = view => view[9] === 3
+const IN_GUILD = 4
 const foe_at = i => HEADER + i * 7
 function find_things(view) {
   const foes = [], stones = [], props = []
@@ -116,10 +117,11 @@ function pick_goal(random, view) {
 const way = far => Math.abs(far) < 8 ? 0 : Math.sign(far)
 
 // plays one run in every game at once. returns what happened, and the keys to play it again
-function play(games, seed, floor) {
+function play(modules, seed, floor) {
+  let games = modules.map(open_game)
   const random = make_random(seed * 100 + floor)
   const seen = { ticks: 0, fight_ticks: 0, foe_hits: 0, kills: 0, hero_hits: 0, deaths: 0, skill_v: 0, skill_z: 0, power: 0, bombs: 0, bolts: 0, jumps: 0, stairs: 0, homecomings: 0, pickups: 0, fangs: 0, chests: 0, new_heroes: 0 }
-  const script = []
+  const script = [], guild_visits = []
   let old = null, old_words = null, keys = 0, goal = { dx: 0, dy: 0 }, left = 0, ms = 16, town_ticks = 0, now = 1
   for (let step = 0; step < STEPS; step++) {
     const same = (values, what) => {
@@ -159,9 +161,22 @@ function play(games, seed, floor) {
     // paused: go on soon. a shop or the Victory panel: leave it after a while
     if (view && (view[21] === 1 && random.chance(0.2) || view[21] === 3 && random.chance(0.01))) held |= KEY.escape
     script.push({ dx, dy, held, ms })
-    const state = same(games.map(game => game.tick(dx, dy, held, ms)), 'the tick')
+    const states = games.map(game => game.tick(dx, dy, held, ms))
     const words = same(games.map(game => game.save()), 'the save')
     now += ms
+    // since 026 the Guild is a room: X at the stall or walking up its steps goes in, older builds opened the list or did nothing.
+    // where only one build has the room, the save was equal and new games go on with a new hero
+    if (states.some(state => see(state)[9] === IN_GUILD) && !states.every(state => see(state)[9] === IN_GUILD)) {
+      const [x, y] = see(old ?? states[0])
+      guild_visits.push(`seed ${seed} floor ${floor} step ${step}: at ${Math.round(x)},${Math.round(y)} in town, ${held & KEY.use ? 'X' : 'walking up'}`)
+      // new games, the count of drawings (number 16) went apart too
+      games = modules.map(open_game)
+      old = null
+      town_ticks = 0
+      left = 0
+      continue
+    }
+    const state = same(states, 'the tick')
     if (step % DRAW_EVERY === 0) same(games.map(game => game.draw(now)), 'the HUD')
 
     const is = see(state)
@@ -204,7 +219,7 @@ function play(games, seed, floor) {
     old = state
     old_words = words
   }
-  return { seen, script }
+  return { seen, script, guild_visits }
 }
 
 function time_script(module, script) {
@@ -225,7 +240,10 @@ function time_script(module, script) {
 if (!isMainThread) {
   const { files, jobs } = workerData
   const modules = files.map(file => new WebAssembly.Module(readFileSync(file)))
-  for (const { seed, floor } of jobs) parentPort.postMessage({ seed, floor, seen: play(modules.map(open_game), seed, floor).seen })
+  for (const { seed, floor } of jobs) {
+    const { seen, guild_visits } = play(modules, seed, floor)
+    parentPort.postMessage({ seed, floor, seen, guild_visits })
+  }
 } else {
   const is_speed = process.argv.includes('--speed')
   const [before, after = fileURLToPath(new URL('./surface.wasm', import.meta.url))] = process.argv.slice(2).filter(arg => !arg.startsWith('--'))
@@ -237,7 +255,7 @@ if (!isMainThread) {
   if (is_speed) {
     const modules = files.map(file => new WebAssembly.Module(readFileSync(file)))
     for (const floor of FLOORS) {
-      const { script } = play([open_game(modules[0])], 1, floor)
+      const { script } = play([modules[0]], 1, floor)
       const times = [[], []]
       for (let round = 0; round < 7; round++) for (const i of round % 2 ? [1, 0] : [0, 1]) times[i].push(time_script(modules[i], script))
       const [old, now] = times.map(list => list.sort((a, b) => a - b)[3])
@@ -250,10 +268,12 @@ if (!isMainThread) {
     const worker_count = Math.min(5, Math.max(1, Math.floor(availableParallelism() / 2)))
     const total = Object.fromEntries(FLOORS.map(floor => [`floor ${floor}`, {}]))
     let done = 0
+    const visits = []
     await Promise.all(Array.from({ length: worker_count }, (_, n) => new Promise((resolve, reject) => {
       const worker = new Worker(fileURLToPath(import.meta.url), { workerData: { files, jobs: jobs.filter((_, i) => i % worker_count === n) } })
-      worker.on('message', ({ floor, seen }) => {
+      worker.on('message', ({ floor, seen, guild_visits }) => {
         done++
+        visits.push(...guild_visits)
         const sum = total[`floor ${floor}`]
         for (const [name, count] of Object.entries(seen)) sum[name] = (sum[name] ?? 0) + count
       })
@@ -268,6 +288,7 @@ if (!isMainThread) {
     total.all = Object.fromEntries(names.map(name => [name, FLOORS.reduce((sum, floor) => sum + total[`floor ${floor}`][name], 0)]))
     console.table(Object.fromEntries(names.map(name => [name, Object.fromEntries(Object.entries(total).map(([floor, seen]) => [floor, seen[name]]))])))
     for (const name of names) assert(total.all[name] > 0, `${name} never happened, so this run proves nothing about it`)
+    if (visits.length) console.log(`the Guild opened a room in one build only, ${visits.length} times:\n${visits.sort().join('\n')}`)
     console.log(`equal: ${jobs.length} runs of ${STEPS} steps in ${Math.round((performance.now() - started) / 1000)} s`)
   }
 }

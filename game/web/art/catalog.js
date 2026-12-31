@@ -165,6 +165,12 @@ export default {
       "feet": 58,
       "rows": 4
     },
+    "mumble": {
+      "file": "heroes_map/mumble.png",
+      "cell": 64,
+      "feet": 57,
+      "rows": 3
+    },
     "pack_scout": {
       "file": "heroes_map/pack_scout.png",
       "cell": 64,

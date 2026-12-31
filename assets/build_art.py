@@ -3,6 +3,7 @@
 
 assets/heroes/NAME.jpg    6 rows: idle, walk, step back, attack, hurt, fall
 assets/heroes_map/NAME.jpg  3 rows, seen from above: walk down, walk up, walk right
+assets/heroes_map/mumble.jpg  no hero, the mole of the Guild. 3 rows, all seen from the front: waiting, waving, talking
 assets/heroes_map/NAME_1.jpg  4 rows, the same hero: attack down, attack up, attack right, hurt + 3 fall
 assets/monsters/NAME.jpg  4 rows: idle, attack, hurt, fall
 assets/items/shop.jpg     1 row: potion, iron sword, steel sword, magic sword
@@ -26,7 +27,7 @@ COLUMNS = 4
 ROWS = {"heroes": 6, "heroes_map": 3, "monsters": 4, "items": 1}
 MORE_ROWS = {"heroes_map": 4, "items": 2}  # NAME_1, NAME_2: more of the same sheet
 BACKGROUND = (1080, 405)  # twice the size it is shown at, for sharp screens
-MAPS = ["deep_caves", "deep_caves_boss"]  # not town: its webp is made by hand
+MAPS = ["deep_caves", "deep_caves_boss", "guild_hall"]  # not town: its webp is made by hand
 MAP_SIZE = (2016, 1344)
 # sheets drawn without a real pixel grid: art pixels per pose, set by hand
 CELLS = {

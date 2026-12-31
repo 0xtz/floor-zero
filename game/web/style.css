@@ -718,6 +718,18 @@ body {
   color: #62d18c;
 }
 
+/* the Guild's own door: its name is on the beam above, which is a .map_front */
+.map_heal.is_guild_door {
+  z-index: 1300;
+}
+
+.map_heal.is_guild_door::after {
+  left: 50%;
+  bottom: 176px;
+  margin: 0;
+  transform: translateX(-50%);
+}
+
 /* town east landmark: subtle interactive marker in front of the guild stall */
 .map_guild {
   width: 180px;
