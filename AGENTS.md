@@ -32,11 +32,11 @@ Town -> dungeon -> fight -> XP and magic stones -> sell at the Guild
 - In a party a fallen friend can be helped up. Too late = the normal death
 
 ## Tech
-- Blood compiled to WebAssembly, minimal JS/HTML
+- Blood compiled to WebAssembly for the game rules. Browser code in TypeScript (game/web/src), built with bun
 - Read https://github.com/anomalyco/blood before coding, don't guess syntax
 - Text and buttons, plus pixel art sprites
 - Laptop only (keyboard, big screen). No phone testing, no phone features
-- Sounds and music are made in code (game/web/sound.js), no audio files
+- Sounds and music are made in code (game/web/src/sound.ts), no audio files
 - Home page in site/ (TanStack Start), Play opens the game from game/web
 - `./run.sh build` builds the game, `./run.sh serve` starts home page and game on http://localhost:8080
 - One server program (Bun) for site, game, saves and party rooms

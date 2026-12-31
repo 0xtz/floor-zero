@@ -124,7 +124,7 @@ function LoginPage() {
           return
         }
 
-        // a guest who wanted to play with friends goes back to that room, see game/web/party.js.
+        // a guest who wanted to play with friends goes back to that room, see game/web/src/party.ts.
         // in the hash, because the router would read a code like 2E345 as a number
         const room = window.location.hash.match(/^#room=([A-Z2-9]{5}|new)$/)?.[1]
         if (room) {

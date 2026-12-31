@@ -57,3 +57,4 @@ The game runs on a real address, and an account made there works.
   wrong passwords stopped after 3 also with faked addresses, a foreign page gets 403. 2 accounts and 2 heroes as before
 - Open: a real phone. An old hero logs in. Tests still use the live database: a second, empty Neon project is missing.
   The database password was used for tests and is not changed yet. The game while the database is down was not tried online
+- 2026-12-31: the user wants everything to stay on Vercel and only the party server on Railway, see `031-rooms-on-railway.md`

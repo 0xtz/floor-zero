@@ -1,23 +1,40 @@
 // DOM selection is UTF-16, Blood uses UTF-8. Keep native clipboard, drag
 // selection, autocorrect and preedit. Only the committed range mutates Blood.
-import { EDIT_OP } from './abi.js'
+import { EDIT_OP } from './abi.ts'
+import type { Frame } from './types.ts'
+
+export type Commit = (id: bigint, op: number, anchor: number, caret: number, text: string, basis: bigint) => unknown
+export interface EditorSync {
+  (c: { value: string }, frame: Frame): void
+  rev: () => bigint
+}
+// what bindEditor puts on the element
+export interface EditorParts {
+  isComposing?: () => boolean
+  setReparenting?: (v: boolean) => void
+  cancelComposition?: (notify?: boolean) => void
+  // not in the DOM types: browsers have these events, but no on... property for them
+  oncompositionstart?: () => void
+  oncompositionend?: () => void
+}
+interface PendingSync { value: string; focused: boolean; rev: bigint; anchor: number; caret: number }
 
 const encode = new TextEncoder()
 const decode = new TextDecoder('utf-8', { ignoreBOM: true })
 const segmenter = typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
   ? new Intl.Segmenter('und', { granularity: 'grapheme' })
   : null
-const bytesTo = (s, n) => encode.encode(s.slice(0, n)).length
-const unitsTo = (s, n) => decode.decode(encode.encode(s).subarray(0, n)).length
+const bytesTo = (s: string, n: number | null) => encode.encode(s.slice(0, n!)).length
+const unitsTo = (s: string, n: number) => decode.decode(encode.encode(s).subarray(0, n)).length
 
-function graphemes(s) {
-  return [...segmenter.segment(s)].map(x => x.segment)
+function graphemes(s: string) {
+  return [...segmenter!.segment(s)].map(x => x.segment)
 }
 
 // Computes a UTF-8 byte splice `[startByte, endByte) -> replacement` aligned to
 // whole grapheme clusters so Blood's boundary snapping never truncates a shared base
 // scalar or emoji. Falls back to full-string replacement without `Intl.Segmenter`.
-function diffGraphemes(prev, next) {
+function diffGraphemes(prev: string, next: string): [number, number, string] {
   if (!segmenter) return [0, encode.encode(prev).length, next]
   const prevG = graphemes(prev)
   const nextG = graphemes(next)
@@ -34,9 +51,9 @@ function diffGraphemes(prev, next) {
   return [startByte, endByte, nextG.slice(start, right).join('')]
 }
 
-export function bindEditor(b, id, commit, onCompositionSettled = null) {
+export function bindEditor(b: HTMLInputElement & EditorParts, id: bigint, commit: Commit, onCompositionSettled: (() => void) | null = null): EditorSync {
   let composing = false, canceledComposition = false, reparenting = false, current = '', anchor = 0, caret = 0, rev = 0n
-  let pendingSync = null
+  let pendingSync: PendingSync | null = null
   b.autocomplete = 'off'
   b.spellcheck = false
   b.isComposing = () => composing
@@ -50,15 +67,15 @@ export function bindEditor(b, id, commit, onCompositionSettled = null) {
     if (notify) onCompositionSettled?.()
   }
   b.cancelComposition = cancelComposition
-  const range = () => {
+  const range = (): [number, number] => {
     const a = bytesTo(current, b.selectionStart), z = bytesTo(current, b.selectionEnd)
     return b.selectionDirection === 'backward' ? [z, a] : [a, z]
   }
-  const edit = (op, text = '') => commit(id, op, ...range(), text, rev)
-  const isCompInput = e => !!e && (e.isComposing === true ||
+  const edit = (op: number, text = '') => commit(id, op, ...range(), text, rev)
+  const isCompInput = (e: InputEvent | null) => !!e && (e.isComposing === true ||
     e.inputType === 'insertCompositionText' || e.inputType === 'deleteCompositionText' ||
     e.inputType === 'insertFromComposition' || e.inputType === 'deleteByComposition')
-  const applySync = (value, focused, nextRev, nextAnchor, nextCaret, updateSelection = true) => {
+  const applySync = (value: string, focused: boolean, nextRev: bigint, nextAnchor: number, nextCaret: number, updateSelection = true) => {
     current = value
     if (b.value !== current) b.value = current
     rev = nextRev
@@ -97,14 +114,14 @@ export function bindEditor(b, id, commit, onCompositionSettled = null) {
     if (b.readOnly || composing || e.isComposing) return
     if (!isCompInput(e)) canceledComposition = false
     if (!e.cancelable) return
-    const op = {
+    const op = ({
       insertText: EDIT_OP.type,
       deleteContentBackward: EDIT_OP.backspace,
       deleteContentForward: EDIT_OP.forwardDelete,
       deleteByCut: EDIT_OP.cut,
       historyUndo: EDIT_OP.undo,
       historyRedo: EDIT_OP.redo,
-    }[e.inputType]
+    } as Record<string, number>)[e.inputType]
     if (op === undefined || (op === EDIT_OP.type && !e.data)) return
     e.preventDefault()
     edit(op, e.data ?? '')
@@ -138,7 +155,8 @@ export function bindEditor(b, id, commit, onCompositionSettled = null) {
     if (composing) return
     try { reconcile(true) } finally { onCompositionSettled?.() }
   }
-  b.oninput = e => {
+  b.oninput = (event: Event) => {
+    const e = event as InputEvent
     if (reparenting) return
     if (canceledComposition && !b.readOnly && e && e.isComposing === false && !isCompInput(e)) {
       canceledComposition = false
@@ -164,7 +182,7 @@ export function bindEditor(b, id, commit, onCompositionSettled = null) {
     else if (b.value !== current) b.value = current
     onCompositionSettled?.()
   }
-  const sync = (c, frame) => {
+  const sync = (c: { value: string }, frame: Frame) => {
     const focused = frame.focus === id
     const nextRev = focused ? (frame.focusRev ?? 0n) : (pendingSync ? pendingSync.rev : rev)
     const nextAnchor = focused ? frame.selection[0] : (pendingSync ? pendingSync.anchor : anchor)

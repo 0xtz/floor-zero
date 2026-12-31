@@ -1,18 +1,33 @@
-import { EV, A11Y_ACT, ROLE, A11Y_FLAG, CTRL_OVERLAY, EDIT_OP, STRIDE } from './abi.js'
-import { bindEditor } from './editor.js'
-import { openWindow } from './window.js'
-import { load, renderer } from './render.js'
+import { EV, A11Y_ACT, ROLE, A11Y_FLAG, CTRL_OVERLAY, EDIT_OP, STRIDE } from './abi.ts'
+import { bindEditor, type Commit, type EditorParts, type EditorSync } from './editor.ts'
+import { openWindow, type GameWindow } from './window.ts'
+import { load, renderer } from './render.ts'
+import type { Frame, Point, Rect, Timer } from './types.ts'
+
+// a control of the hidden HTML copy of the Blood UI. the input parts are only there on a text field
+type AccessNode = HTMLButtonElement & EditorParts & { syncEditor?: EditorSync }
+  & Partial<Pick<HTMLInputElement, 'readOnly' | 'placeholder' | 'selectionStart' | 'selectionEnd' | 'selectionDirection' | 'setSelectionRange'>>
+type Send = (type?: number, mods?: number, a?: number, b?: number, now?: number) => Frame | null
+interface FocusMode { pointerMode: boolean; postBlur: boolean }
+type OnUserFocus = (node: AccessNode, input: boolean, fromTab: boolean, ambiguous: boolean) => FocusMode
+interface AnnouncerSlot { el: HTMLElement | null; pending: string[]; timer: Timer | null }
+interface HostStyleState { refs: number; ownedEl: HTMLElement | null }
+interface StartOptions { captureScroll?: boolean }
+type Announce = ReturnType<typeof createAnnouncer>['announce']
+export interface Teardown { (): void; announce?: Announce }
+// tests without a browser give elements that only have attrs
+type MaybeFake = HTMLElement & { attrs?: Record<string, string | undefined> }
 
 // Browsers wrap `setTimeout` delays past signed 32-bit int max to 1 ms.
 export const MAX_TIMEOUT_MS = 2_147_483_647
 
-export function clampTimeoutMs(delayMs) {
+export function clampTimeoutMs(delayMs: number) {
   if (typeof delayMs !== 'number' || Number.isNaN(delayMs) || delayMs <= 0) return 0
   if (!Number.isFinite(delayMs) || delayMs >= MAX_TIMEOUT_MS) return MAX_TIMEOUT_MS
   return Math.ceil(delayMs)
 }
 
-function applyOverlayBoxStyle(el) {
+function applyOverlayBoxStyle(el: HTMLElement) {
   el.style.position = 'absolute'
   el.style.inset = '0'
   el.style.width = '100%'
@@ -23,10 +38,10 @@ function applyOverlayBoxStyle(el) {
 // Mounts `#overlay`, `#overlay-labels`, and `#access-overlay` directly after `#access` so
 // opaque overlays paint above base HTML inputs while overlay-owned controls stay visible
 // above `#overlay-labels` and `pointer-events: none` keeps uncovered controls interactive.
-export function ensureOverlayCanvases(surface, access) {
-  const createdIds = []
-  const placeAfter = (id, tag, ariaHidden, after) => {
-    let c = document.getElementById(id)
+export function ensureOverlayCanvases(surface: HTMLElement, access: HTMLElement) {
+  const createdIds: string[] = []
+  const placeAfter = <K extends 'canvas' | 'div'>(id: string, tag: K, ariaHidden: boolean, after: HTMLElement): HTMLElementTagNameMap[K] => {
+    let c = document.getElementById(id) as HTMLElementTagNameMap[K] | null
     if (!c) {
       c = document.createElement(tag)
       c.id = id
@@ -66,7 +81,7 @@ const HOST_STYLE_CSS = `@layer blood-ui-host {
   :is(#access, #access-overlay).pointer-focus :is(input, button):focus { outline: none; }
   .blood-ui-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; pointer-events: none; }
 }`
-const hostStyleState = new WeakMap()
+const hostStyleState = new WeakMap<Document, HostStyleState>()
 
 // Prepends layered fallback CSS for the invisible accessibility mirror so host pages do not need
 // to duplicate mirror positioning/hiding rules; both later host @layers and unlayered CSS win.
@@ -103,7 +118,7 @@ export function ensureHostStyle() {
   }
 }
 
-function applySrOnlyStyle(el) {
+function applySrOnlyStyle(el: HTMLElement) {
   el.style.position = 'absolute'
   el.style.width = '1px'
   el.style.height = '1px'
@@ -119,13 +134,13 @@ function applySrOnlyStyle(el) {
 // Pre-mounts polite/assertive live regions as siblings before `surface` (outside `#access` and
 // `#access-overlay`) so modal `inert` masking never silences announcements and `surface.children`
 // ordering stays unchanged.
-export function ensureLiveRegions(surface) {
+export function ensureLiveRegions(surface: HTMLElement): { polite: HTMLElement | null; assertive: HTMLElement | null; createdIds: string[] } {
   const parent = surface?.parentNode
   if (typeof document === 'undefined' || !parent) {
     return { polite: null, assertive: null, createdIds: [] }
   }
-  const createdIds = []
-  const mount = (id, politeness) => {
+  const createdIds: string[] = []
+  const mount = (id: string, politeness: string) => {
     let node = document.getElementById(id)
     let created = false
     if (!node) {
@@ -153,19 +168,19 @@ export function ensureLiveRegions(surface) {
 
 // Clears synchronously and writes on a 0 ms timer (not requestAnimationFrame, which suspends in
 // hidden tabs) so repeated identical messages re-announce and same-tick messages coalesce.
-export function createAnnouncer(politeEl, assertiveEl) {
+export function createAnnouncer(politeEl: HTMLElement | null, assertiveEl: HTMLElement | null) {
   let destroyed = false
-  const makeSlot = el => ({ el, pending: [], timer: null })
+  const makeSlot = (el: HTMLElement | null): AnnouncerSlot => ({ el, pending: [], timer: null })
   const politeSlot = makeSlot(politeEl)
   const assertiveSlot = makeSlot(assertiveEl)
-  const flush = slot => {
+  const flush = (slot: AnnouncerSlot) => {
     slot.timer = null
     if (destroyed || !slot.el || !slot.pending.length) { slot.pending.length = 0; return }
     const msg = slot.pending.join('\n')
     slot.pending.length = 0
     slot.el.textContent = msg
   }
-  const announce = (text, polite = true) => {
+  const announce = (text: string, polite = true) => {
     if (destroyed || typeof text !== 'string') return false
     const cleaned = text.replace(/\u200B+$/g, '')
     if (!cleaned.trim()) return false
@@ -197,22 +212,22 @@ const encoder = new TextEncoder()
 
 const ev = { resize: EV.resize, move: EV.move, down: EV.down, up: EV.up, scroll: EV.scroll, key: EV.key, cancel: EV.blur, access: EV.a11yAction }
 const press = A11Y_ACT.press, focus = A11Y_ACT.focus
-const el = id => document.getElementById(id)
-const setText = (id, text) => { const n = el(id); if (n) n.textContent = text }
-const posFinite = v => Number.isFinite(v) && v > 0 ? v : 0
-const clampI32 = v => v > 0x7fffffff ? 0x7fffffff : v < -0x80000000 ? -0x80000000 : (Math.round(v) || 0)
-const isInputElement = node => !!node && (typeof HTMLInputElement !== 'undefined' ? node instanceof HTMLInputElement : node.tagName === 'INPUT')
-const isEditableTarget = node => isInputElement(node) || (!!node && (node.tagName === 'TEXTAREA' || !!node.isContentEditable))
-const isTextTarget = node => isEditableTarget(node) || (!!node && node.tagName === 'SELECT')
-const isNodeComposing = node => typeof node?.isComposing === 'function' && !!node.isComposing()
-const isFocusVisible = node => {
+const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T | null
+const setText = (id: string, text: string) => { const n = el(id); if (n) n.textContent = text }
+const posFinite = (v: number) => Number.isFinite(v) && v > 0 ? v : 0
+const clampI32 = (v: number) => v > 0x7fffffff ? 0x7fffffff : v < -0x80000000 ? -0x80000000 : (Math.round(v) || 0)
+const isInputElement = (node: EventTarget | null) => !!node && (typeof HTMLInputElement !== 'undefined' ? node instanceof HTMLInputElement : (node as Element).tagName === 'INPUT')
+const isEditableTarget = (node: EventTarget | null) => isInputElement(node) || (!!node && ((node as HTMLElement).tagName === 'TEXTAREA' || !!(node as HTMLElement).isContentEditable))
+const isTextTarget = (node: EventTarget | null) => isEditableTarget(node) || (!!node && (node as Element).tagName === 'SELECT')
+const isNodeComposing = (node: EventTarget | null) => typeof (node as AccessNode | null)?.isComposing === 'function' && !!(node as AccessNode).isComposing!()
+const isFocusVisible = (node: Element) => {
   if (typeof node?.matches !== 'function') return false
   try { return !!node.matches(':focus-visible') } catch { return false }
 }
 const INTERACTIVE_SELECTOR = 'a,button,summary,details,input,textarea,select,[contenteditable]:not([contenteditable="false"]),[tabindex]:not([tabindex="-1"])'
 const INTERACTIVE_TAGS = new Set(['A', 'BUTTON', 'SUMMARY', 'DETAILS', 'INPUT', 'TEXTAREA', 'SELECT'])
-const isInteractiveOutside = node => {
-  for (let cur = node; cur; cur = cur.parentNode) {
+const isInteractiveOutside = (node: EventTarget | null) => {
+  for (let cur = node as MaybeFake | null; cur; cur = cur.parentNode as MaybeFake | null) {
     if (typeof cur.closest === 'function') return !!cur.closest(INTERACTIVE_SELECTOR)
     if (INTERACTIVE_TAGS.has(cur.tagName) || cur.isContentEditable) return true
     const ce = cur.attrs?.contenteditable
@@ -228,28 +243,28 @@ const u32Scratch = new Uint32Array(f32Scratch.buffer)
 // Dual 32-bit FNV-1a snapshot of the rendered frame's geometry, text, and metadata planes,
 // evaluated only around synchronous `EV.scroll` steps when `captureScroll` is false so unconsumed
 // wheel/page-key events fall through to the host page without changing the ABI v2 wire contract.
-function frameDigest(frame) {
+function frameDigest(frame: Frame) {
   let h1 = 0x811c9dc5
   let h2 = 0x01000193
-  const mix = v => {
+  const mix = (v: number) => {
     const x = v >>> 0
     h1 = Math.imul(h1 ^ x, 0x01000193) >>> 0
     h2 = Math.imul(h2 ^ ((x >>> 16) | (x << 16)), 0x85ebca6b) >>> 0
   }
-  const mixF32 = v => { f32Scratch[0] = v; mix(u32Scratch[0]) }
-  const mixBytes = (view, count, stride) => {
+  const mixF32 = (v: number) => { f32Scratch[0] = v; mix(u32Scratch[0]) }
+  const mixBytes = (view: Uint8Array, count: number, stride: number) => {
     const n = (count || 0) * stride
     mix(n)
     if (!n || !view) return
     const len = Math.min(n, view.byteLength)
-    const u8 = view instanceof Uint8Array ? view : new Uint8Array(view.buffer, view.byteOffset, len)
+    const u8 = view instanceof Uint8Array ? view : new Uint8Array((view as DataView).buffer, (view as DataView).byteOffset, len)
     let i = 0
     for (; i + 4 <= len; i += 4) {
       mix(u8[i] | (u8[i + 1] << 8) | (u8[i + 2] << 16) | (u8[i + 3] << 24))
     }
     for (; i < len; i++) mix(u8[i])
   }
-  const mixStr = s => {
+  const mixStr = (s: string) => {
     if (!s) { mix(0); return }
     mix(s.length)
     for (let i = 0; i < s.length; i++) mix(s.charCodeAt(i))
@@ -302,30 +317,31 @@ function frameDigest(frame) {
   mix(frame.wakeup?.kind === 'now' ? 2 : frame.wakeup?.kind === 'at' ? 1 : 0)
   return `${h1}:${h2}`
 }
-const isNavKey = key => typeof key === 'string' && (
+const isNavKey = (key: string) => typeof key === 'string' && (
   key === 'Tab' || key === 'Enter' || key === ' ' ||
   key.startsWith('Arrow') || key === 'Home' || key === 'End' || key === 'PageUp' || key === 'PageDown'
 )
-const keyCode = key => key === 'Enter' ? 13
+const keyCode = (key: string): number => key === 'Enter' ? 13
   : key === 'Escape' ? 27
-  : typeof key === 'string' && key.length === 1 ? key.codePointAt(0)
+  : typeof key === 'string' && key.length === 1 ? key.codePointAt(0)!
   : 0
 
 // The DOM is a keyboard and accessibility surface split between base (`#access`) and overlay
 // (`#access-overlay`) containers. Pointer hits are resolved inside Window.input, even when
 // controls cross in the middle of a spring.
 export function semantics(
-  access, accessOverlay, send, commit, getPointerMode = null, onUserFocus = null,
+  access: HTMLElement, accessOverlay: HTMLElement | null, send: Send, commit: Commit,
+  getPointerMode: (() => boolean) | null = null, onUserFocus: OnUserFocus | null = null,
 ) {
   const containers = accessOverlay ? [access, accessOverlay] : [access]
-  const nodes = new Map()
-  const pendingMoves = new Map()
-  const pendingBlurDrops = new Map()
-  const parked = new Set()
-  let syncing = false, destroyed = false, lastFocus = 0n, syncedFocus = 0n, blurring = null
+  const nodes = new Map<bigint, AccessNode>()
+  const pendingMoves = new Map<bigint, { host: HTMLElement; idx: number }>()
+  const pendingBlurDrops = new Map<HTMLElement, { id: bigint; timer: Timer | null }>()
+  const parked = new Set<bigint>()
+  let syncing = false, destroyed = false, lastFocus = 0n, syncedFocus = 0n, blurring: HTMLElement | null = null
   let lastSyncOwned = false, hadExternalBlur = false
-  let focusVisibleSupported = false, unverifiedPointerFocus = null
-  const focusEl = (el, pointerMode = !!(getPointerMode && getPointerMode())) => {
+  let focusVisibleSupported = false, unverifiedPointerFocus: HTMLElement | null = null
+  const focusEl = (el: HTMLElement | null, pointerMode = !!(getPointerMode && getPointerMode())) => {
     if (!el || typeof el.focus !== 'function') return
     if (!pointerMode) {
       unverifiedPointerFocus = null
@@ -349,8 +365,8 @@ export function semantics(
     const stale = !focusVisibleSupported || (wasActive && isFocusVisible(el))
     unverifiedPointerFocus = stale ? el : null
   }
-  let pendingTab = null, pendingTabTimer = null
-  const noteTab = evOrOn => {
+  let pendingTab: KeyboardEvent | null = null, pendingTabTimer: Timer | null = null
+  const noteTab = (evOrOn: KeyboardEvent | false) => {
     if (pendingTabTimer !== null && typeof clearTimeout === 'function') {
       clearTimeout(pendingTabTimer)
       pendingTabTimer = null
@@ -365,9 +381,9 @@ export function semantics(
       }, 0)
     }
   }
-  let modalOpen = false, modalReturnId = 0n, modalReturnEl = null
-  let prevAccessInert = false, prevAccessAriaHidden = null
-  let prevOverlayRole = null, prevOverlayAriaModal = null, prevOverlayTabIndex = null, prevOverlayAriaLabel = null
+  let modalOpen = false, modalReturnId = 0n, modalReturnEl: HTMLElement | null = null
+  let prevAccessInert = false, prevAccessAriaHidden: string | null = null
+  let prevOverlayRole: string | null = null, prevOverlayAriaModal: string | null = null, prevOverlayTabIndex: string | null = null, prevOverlayAriaLabel: string | null = null
   const restoreModalAttrs = () => {
     if (!modalOpen || !accessOverlay) return
     modalOpen = false
@@ -383,10 +399,10 @@ export function semantics(
     if (prevOverlayAriaLabel === null) accessOverlay.removeAttribute?.('aria-label')
     else accessOverlay.setAttribute?.('aria-label', prevOverlayAriaLabel)
   }
-  const action = (kind, id) => send(ev.access, kind, Number(id & 0xffffffffn), Number(id >> 32n))
-  const inAccess = target => !!target && containers.some(c => c.contains(target))
-  const setClass = (name, on) => { for (const c of containers) c.classList.toggle(name, on) }
-  const parkNode = b => {
+  const action = (kind: number, id: bigint) => send(ev.access, kind, Number(id & 0xffffffffn), Number(id >> 32n))
+  const inAccess = (target: EventTarget | null) => !!target && containers.some(c => c.contains(target as Node))
+  const setClass = (name: string, on: boolean) => { for (const c of containers) c.classList.toggle(name, on) }
+  const parkNode = (b: AccessNode) => {
     b.dataset.offscreen = '1'
     b.style.position = 'fixed'
     b.style.left = '-9999px'
@@ -398,7 +414,7 @@ export function semantics(
     b.style.overflow = 'hidden'
     b.style.transform = ''
   }
-  const unparkNode = b => {
+  const unparkNode = (b: AccessNode) => {
     delete b.dataset.offscreen
     b.style.position = ''
     b.style.left = ''
@@ -409,14 +425,14 @@ export function semantics(
     b.style.pointerEvents = ''
     b.style.overflow = ''
   }
-  const clearBlurDrop = b => {
+  const clearBlurDrop = (b: HTMLElement) => {
     const entry = pendingBlurDrops.get(b)
     if (!entry) return undefined
     pendingBlurDrops.delete(b)
     if (entry.timer !== null && typeof clearTimeout === 'function') clearTimeout(entry.timer)
     return entry.id
   }
-  const dropNode = (id, b) => {
+  const dropNode = (id: bigint, b: AccessNode) => {
     parked.delete(id)
     pendingMoves.delete(id)
     clearBlurDrop(b)
@@ -424,7 +440,7 @@ export function semantics(
     if (nodes.get(id) === b) nodes.delete(id)
     b.remove()
   }
-  const scheduleBlurDrop = (id, b) => {
+  const scheduleBlurDrop = (id: bigint, b: AccessNode) => {
     if (!inAccess(b)) {
       const shouldClear = !syncing && lastFocus === id && !inAccess(document.activeElement)
       dropNode(id, b)
@@ -436,7 +452,7 @@ export function semantics(
     // external blur emits `action(focus, 0n)` before detaching; sweep on a macrotask (not a
     // microtask, which browsers run between `blur` and `focusout` while `activeElement` is
     // `body`) if a synthetic `blur` fires without a matching `focusout`.
-    const entry = { id, timer: null }
+    const entry: { id: bigint; timer: Timer | null } = { id, timer: null }
     pendingBlurDrops.set(b, entry)
     if (typeof setTimeout === 'function') {
       entry.timer = setTimeout(() => {
@@ -451,7 +467,7 @@ export function semantics(
       }, 0)
     }
   }
-  const dropParked = (id, b) => {
+  const dropParked = (id: bigint, b: AccessNode) => {
     if (blurring === b) {
       scheduleBlurDrop(id, b)
       return
@@ -461,9 +477,9 @@ export function semantics(
     if (shouldClear) action(focus, 0n)
   }
 
-  function insertPreservingFocus(b, host, ref, pointerMode) {
+  function insertPreservingFocus(b: AccessNode, host: HTMLElement, ref: ChildNode | null, pointerMode?: boolean) {
     const wasFocused = document.activeElement === b
-    let saved = null, savedScroll = null
+    let saved: { start: number; end: number; dir: HTMLInputElement['selectionDirection'] | undefined } | null = null, savedScroll: number | null = null
     if (wasFocused) {
       if (typeof b.setSelectionRange === 'function' && b.selectionStart != null && b.selectionEnd != null) {
         saved = { start: b.selectionStart, end: b.selectionEnd, dir: b.selectionDirection }
@@ -475,7 +491,7 @@ export function semantics(
       host.insertBefore(b, ref)
       if (wasFocused) {
         focusEl(b, pointerMode)
-        if (saved) b.setSelectionRange(saved.start, saved.end, saved.dir)
+        if (saved) b.setSelectionRange!(saved.start, saved.end, saved.dir!)
         if (savedScroll !== null) b.scrollLeft = savedScroll
       }
     } finally {
@@ -483,7 +499,7 @@ export function semantics(
     }
   }
 
-  function flushPendingMove(id, b) {
+  function flushPendingMove(id: bigint, b: AccessNode) {
     const pending = pendingMoves.get(id)
     if (!pending || destroyed || nodes.get(id) !== b || b.isComposing?.()) return
     pendingMoves.delete(id)
@@ -499,11 +515,11 @@ export function semantics(
     }
   }
 
-  function create(id, input) {
-    const b = document.createElement(input ? 'input' : 'button')
+  function create(id: bigint, input: boolean) {
+    const b = document.createElement(input ? 'input' : 'button') as AccessNode
     if (input) {
       b.syncEditor = bindEditor(
-        b,
+        b as unknown as HTMLInputElement & EditorParts,
         id,
         (cid, op, anchor, caret, text, basis) => {
           if (destroyed || nodes.get(id) !== b) return
@@ -519,11 +535,11 @@ export function semantics(
         },
       )
       const prevBlur = b.onblur
-      b.onblur = e => {
+      b.onblur = (e: FocusEvent) => {
         const prevBlurring = blurring
         blurring = b
         try {
-          prevBlur?.(e)
+          (prevBlur as ((e: FocusEvent) => void) | null)?.(e)
         } finally {
           blurring = prevBlurring
         }
@@ -561,7 +577,7 @@ export function semantics(
         const end = encoder.encode(b.value).length
         const selectAll = (!pointerMode || postBlur)
           && (fromTab || (preSelectedAll && b.value === preValue))
-        commit(id, EDIT_OP.select, selectAll ? 0 : end, end, '', b.syncEditor.rev())
+        commit(id, EDIT_OP.select, selectAll ? 0 : end, end, '', b.syncEditor!.rev())
       }
     }
     if (!input) b.onclick = () => action(press, id)
@@ -569,8 +585,8 @@ export function semantics(
     return b
   }
 
-  const onFocusOut = e => {
-    const target = e.target
+  const onFocusOut = (e: FocusEvent) => {
+    const target = e.target as AccessNode
     const dropId = target ? clearBlurDrop(target) : undefined
     // Window blur keeps activeElement === target; in-page blur (e.g. clicking a div) moves it.
     const leftTarget = !!e.relatedTarget
@@ -587,7 +603,7 @@ export function semantics(
     }
     if (emitClear) action(focus, 0n)
   }
-  const onKeyDown = e => {
+  const onKeyDown = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.metaKey || e.altKey || e.ctrlKey || e.isComposing) {
       noteTab(false)
       return
@@ -637,20 +653,20 @@ export function semantics(
     c.onkeydown = onKeyDown
   }
 
-  const sync = (frame, pointerDown) => {
+  const sync = (frame: Frame, pointerDown: boolean) => {
     const prevSyncing = syncing
     syncing = true
     let clearedParkedFocus = false
     let restoredFocusId = 0n
-    const active = document.activeElement
+    const active = document.activeElement as AccessNode | null
     const prevFocus = lastFocus
     const nextFocus = frame.focus ?? 0n
-    const surfaceEl = access.parentNode
-    const isSurfaceOwned = node => !!node && (inAccess(node) || (surfaceEl != null && node === surfaceEl))
+    const surfaceEl = access.parentNode as HTMLElement | null
+    const isSurfaceOwned = (node: Element | null) => !!node && (inAccess(node) || (surfaceEl != null && node === surfaceEl))
     const activeWasOwned = isSurfaceOwned(active)
     const activeWasInBase = !!(active && access.contains(active))
     const activeWasInAccess = inAccess(active)
-    const activeComposing = !!(activeWasInAccess && active.isComposing?.())
+    const activeComposing = !!(activeWasInAccess && active!.isComposing?.())
     // Capture the active control's ID before control reconciliation drops occluded/removed nodes.
     let activeId = 0n
     if (activeWasInAccess) {
@@ -665,7 +681,7 @@ export function semantics(
       setClass('blood-focus', !!frame.ring && !pointerFocus)
       if (pointerFocus) setClass('pointer-focus', true)
       else if (getPointerMode || frame.pointerFocus === false || frame.ring || !frame.focus) setClass('pointer-focus', false)
-      const live = new Set()
+      const live = new Set<bigint>()
       let baseIx = 0, ovIx = 0
       for (const c of frame.controls) {
         live.add(c.id)
@@ -673,7 +689,7 @@ export function semantics(
         const host = (isOverlay && accessOverlay) ? accessOverlay : access
         const idx = host === accessOverlay ? ovIx++ : baseIx++
         const input = c.role === ROLE.textField
-        let b = nodes.get(c.id)
+        let b: AccessNode | null | undefined = nodes.get(c.id)
         if (b && input !== isInputElement(b)) { dropNode(c.id, b); b = null }
         b ??= create(c.id, input)
         if (parked.delete(c.id)) {
@@ -695,7 +711,7 @@ export function semantics(
           if (b.placeholder !== placeholder) b.placeholder = placeholder
         }
         if (b.ariaLabel !== c.name) b.ariaLabel = c.name
-        if (input) b.syncEditor(c, frame)
+        if (input) b.syncEditor!(c, frame)
         const isPlainButton = !input && c.role !== ROLE.switch
         if (isPlainButton && (c.flags & A11Y_FLAG.selectable)) b.ariaPressed = String(!!(c.flags & A11Y_FLAG.selected))
         else b.removeAttribute('aria-pressed')
@@ -752,7 +768,7 @@ export function semantics(
           }
           if (frame.focus === id && frame.focusValue !== undefined && frame.focusValue !== null) {
             if (b.readOnly) b.readOnly = false
-            b.syncEditor({ value: frame.focusValue }, frame)
+            b.syncEditor!({ value: frame.focusValue }, frame)
           }
           continue
         }
@@ -761,20 +777,20 @@ export function semantics(
         }
         dropNode(id, b)
       }
-      const activeStillComposing = !!(activeWasInAccess && active.isComposing?.())
+      const activeStillComposing = !!(activeWasInAccess && active!.isComposing?.())
       const wantModal = !!(frame.modal && accessOverlay)
       let modalJustOpened = false
-      let modalRestoreTarget = null
+      let modalRestoreTarget: HTMLElement | null = null
       let modalRestoreId = 0n
       if (wantModal && !modalOpen) {
         modalOpen = true
         modalJustOpened = true
         prevAccessInert = !!access.inert
         prevAccessAriaHidden = access.getAttribute?.('aria-hidden') ?? null
-        prevOverlayRole = accessOverlay.getAttribute?.('role') ?? null
-        prevOverlayAriaModal = accessOverlay.getAttribute?.('aria-modal') ?? null
-        prevOverlayTabIndex = accessOverlay.getAttribute?.('tabindex') ?? null
-        prevOverlayAriaLabel = accessOverlay.getAttribute?.('aria-label') ?? null
+        prevOverlayRole = accessOverlay!.getAttribute?.('role') ?? null
+        prevOverlayAriaModal = accessOverlay!.getAttribute?.('aria-modal') ?? null
+        prevOverlayTabIndex = accessOverlay!.getAttribute?.('tabindex') ?? null
+        prevOverlayAriaLabel = accessOverlay!.getAttribute?.('aria-label') ?? null
         modalReturnId = 0n
         modalReturnEl = null
         if (active && (activeWasInBase || (surfaceEl != null && active === surfaceEl))) {
@@ -785,10 +801,10 @@ export function semantics(
         }
         access.inert = true
         access.setAttribute?.('aria-hidden', 'true')
-        accessOverlay.setAttribute?.('role', 'dialog')
-        accessOverlay.setAttribute?.('aria-modal', 'true')
-        if (prevOverlayAriaLabel === null && accessOverlay.getAttribute?.('aria-labelledby') == null) {
-          accessOverlay.setAttribute?.('aria-label', 'Dialog')
+        accessOverlay!.setAttribute?.('role', 'dialog')
+        accessOverlay!.setAttribute?.('aria-modal', 'true')
+        if (prevOverlayAriaLabel === null && accessOverlay!.getAttribute?.('aria-labelledby') == null) {
+          accessOverlay!.setAttribute?.('aria-label', 'Dialog')
         }
       } else if (!wantModal && modalOpen) {
         restoreModalAttrs()
@@ -803,9 +819,9 @@ export function semantics(
         )
         if (canRestore && (nextFocus === 0n || nextFocus === savedId)) {
           const byId = savedId !== 0n && !parked.has(savedId) ? nodes.get(savedId) ?? null : null
-          let cand = savedId !== 0n ? byId : savedEl
+          let cand = (savedId !== 0n ? byId : savedEl) as AccessNode | null
           if (!cand || cand.dataset?.offscreen === '1' || cand.disabled || cand.isConnected === false || !isSurfaceOwned(cand)) {
-            cand = surfaceEl ?? null
+            cand = (surfaceEl ?? null) as AccessNode | null
           }
           if (cand && typeof cand.focus === 'function') {
             modalRestoreTarget = cand
@@ -819,18 +835,18 @@ export function semantics(
       const target = nextFocus !== 0n && !parked.has(nextFocus) ? nodes.get(nextFocus) ?? null : null
       const targetUsable = !!(target && !target.disabled && (!modalOpen || !access.contains(target)))
       const effectiveComposing = activeStillComposing && !(modalOpen && activeWasInBase)
-      const focusDom = el => {
+      const focusDom = (el: AccessNode | HTMLElement | null) => {
         if (!el || typeof el.focus !== 'function') return
-        el.setReparenting?.(true)
+        ;(el as AccessNode).setReparenting?.(true)
         try {
           focusEl(el, pointerFocus)
         } finally {
-          el.setReparenting?.(false)
+          ;(el as AccessNode).setReparenting?.(false)
         }
       }
       const focusOverlayFallback = () => {
         if (!accessOverlay) return
-        const firstOv = [...(accessOverlay.children ?? [])].find(ch => !ch.disabled && !ch.dataset?.offscreen && typeof ch.focus === 'function')
+        const firstOv = ([...(accessOverlay.children ?? [])] as AccessNode[]).find(ch => !ch.disabled && !ch.dataset?.offscreen && typeof ch.focus === 'function')
         if (firstOv) {
           if (document.activeElement !== firstOv) focusDom(firstOv)
           for (const [id, b] of nodes) {
@@ -856,7 +872,7 @@ export function semantics(
           syncedFocus = nextFocus
         } else if (targetUsable && document.activeElement === target) {
           syncedFocus = nextFocus
-        } else if (modalJustOpened && activeWasOwned && (!accessOverlay.contains(active) || active.isConnected === false)) {
+        } else if (modalJustOpened && activeWasOwned && (!accessOverlay!.contains(active) || active!.isConnected === false)) {
           focusOverlayFallback()
         } else if (modalRestoreTarget && document.activeElement !== modalRestoreTarget) {
           focusDom(modalRestoreTarget)
@@ -867,8 +883,8 @@ export function semantics(
         } else if (focusMoved && nextFocus === 0n && activeWasInAccess) {
           if (modalOpen) focusOverlayFallback()
           else if (surfaceEl && typeof surfaceEl.focus === 'function') focusDom(surfaceEl)
-          else active.blur?.()
-        } else if (modalOpen && activeWasOwned && (!accessOverlay.contains(document.activeElement) || document.activeElement?.isConnected === false)) {
+          else active!.blur?.()
+        } else if (modalOpen && activeWasOwned && (!accessOverlay!.contains(document.activeElement) || document.activeElement?.isConnected === false)) {
           focusOverlayFallback()
         }
       }
@@ -903,8 +919,9 @@ export function semantics(
   return sync
 }
 
-export async function start(opts = {}) {
-  const surface = el('surface'), access = el('access'), back = el('back'), labelsEl = el('labels')
+export async function start(opts: StartOptions = {}): Promise<Teardown> {
+  // the check below throws when one is missing
+  const surface = el('surface')!, access = el('access')!, back = el<HTMLCanvasElement>('back')!, labelsEl = el<HTMLCanvasElement>('labels')!
   const missing = [
     ['#surface', surface],
     ['#access', access],
@@ -919,11 +936,11 @@ export async function start(opts = {}) {
   const fixedHeight = surface.dataset.height && surface.dataset.height !== 'auto'
     ? posFinite(Number(surface.dataset.height)) : 0
   if (fixedHeight > 0) surface.style.height = `${fixedHeight}px`
-  const ink = labelsEl.getContext('2d')
+  const ink = labelsEl.getContext('2d')!
   const { overlayBack, overlayLabels, accessOverlay, createdIds: createdOverlayIds } = ensureOverlayCanvases(surface, access)
   const overlayInk = overlayLabels.getContext('2d')
   let releaseHostStyle = () => {}
-  let createdLiveIds = []
+  let createdLiveIds: string[] = []
   let announcer = createAnnouncer(null, null)
   const removeCreatedOverlays = () => {
     announcer.destroy()
@@ -941,9 +958,9 @@ export async function start(opts = {}) {
     throw err
   }
 
-  let startupLoss = null
+  let startupLoss: unknown = null
   let runtimeReady = false
-  const onDeviceLost = err => {
+  const onDeviceLost = (err: unknown) => {
     if (!runtimeReady) {
       startupLoss ??= err
       return
@@ -961,12 +978,12 @@ export async function start(opts = {}) {
   const bytes = wasmRes.value
   const [kind, draw] = renRes.value
   let width = 0, height = fixedHeight || posFinite(surface.clientHeight) || 134
-  let scale = 1, serial = 0, sendSeq = 0, raf = 0, timer = 0, pointer = null, pointerCaptured = false
-  let detachWindowPointer = null, observer = null, sync = null, tornDown = false
+  let scale = 1, serial = 0, sendSeq = 0, raf = 0, timer: Timer = 0, pointer: number | null = null, pointerCaptured = false
+  let detachWindowPointer: (() => void) | null = null, observer: ResizeObserver | null = null, sync: ReturnType<typeof semantics> | null = null, tornDown = false
   let lastInputWasPointer = false, bloodPointerMode = false
   let blurredSinceInput = false, syncKeyModeOnFocus = false
-  let lastFrame = null, lastStepNow = 0
-  let showShapes = el('back-toggle')?.checked !== false, showLabels = el('labels-toggle')?.checked !== false, lastInterleaved = false
+  let lastFrame: Frame | null = null, lastStepNow = 0
+  let showShapes = el<HTMLInputElement>('back-toggle')?.checked !== false, showLabels = el<HTMLInputElement>('labels-toggle')?.checked !== false, lastInterleaved = false
   function applyShapesVis() {
     const vis = showShapes ? 'visible' : 'hidden'
     const backEl = el('back')
@@ -983,13 +1000,13 @@ export async function start(opts = {}) {
     const ovl = el('overlay-labels')
     if (ovl) ovl.style.visibility = vis
   }
-  const cleanups = []
-  const listen = (target, type, fn, opts) => {
+  const cleanups: (() => void)[] = []
+  const listen = <E extends Event>(target: EventTarget | null, type: string, fn: (e: E) => void, opts?: AddEventListenerOptions) => {
     if (!target) return
-    target.addEventListener(type, fn, opts)
-    cleanups.push(() => target.removeEventListener(type, fn, opts))
+    target.addEventListener(type, fn as EventListener, opts)
+    cleanups.push(() => target.removeEventListener(type, fn as EventListener, opts))
   }
-  let ui
+  let ui: GameWindow
   try {
     ui = await openWindow(bytes, posFinite(surface.clientWidth), height, matchMedia('(prefers-reduced-motion: reduce)').matches, () => send())
   } catch (err) {
@@ -1010,7 +1027,7 @@ export async function start(opts = {}) {
     if (timer) { clearTimeout(timer); timer = 0 }
   }
 
-  function paint(frame) {
+  function paint(frame: Frame) {
     lastInterleaved = !!draw(frame, width, height, scale, { baseInk: ink, overlayInk, showShapes, showLabels })
   }
 
@@ -1042,7 +1059,7 @@ export async function start(opts = {}) {
     observer?.disconnect()
     clearSchedule()
     sync?.destroy()
-    while (cleanups.length) cleanups.pop()()
+    while (cleanups.length) cleanups.pop()!()
     destroyRenderer()
     while (access.firstChild) access.firstChild.remove()
     while (accessOverlay.firstChild) accessOverlay.firstChild.remove()
@@ -1050,7 +1067,7 @@ export async function start(opts = {}) {
     try { ui?.close() } catch {}
   }
 
-  function failRuntime(err, forceTeardown = false) {
+  function failRuntime(err: unknown, forceTeardown = false) {
     lastFrame = null
     lastInterleaved = false
     if (forceTeardown || ui?.dead) teardown()
@@ -1058,12 +1075,12 @@ export async function start(opts = {}) {
     fail(err)
   }
 
-  function send(type = 0, mods = 0, a = 0, b = 0, now = performance.now()) {
+  function send(type = 0, mods = 0, a = 0, b = 0, now = performance.now()): Frame | null {
     const syncFocusKeyMode = syncKeyModeOnFocus
     syncKeyModeOnFocus = false
     if (tornDown || ui.dead) return null
     const mySeq = ++sendSeq
-    let frame
+    let frame!: Frame
     lastFrame = null
     lastInterleaved = false
     try {
@@ -1094,7 +1111,7 @@ export async function start(opts = {}) {
       lastFrame = frame
       frame.pointerFocus = lastInputWasPointer
       paint(frame)
-      sync(frame, type === ev.down)
+      sync!(frame, type === ev.down)
     } catch (err) {
       failRuntime(err, serial === 0)
       return null
@@ -1125,7 +1142,7 @@ export async function start(opts = {}) {
 
   // Reuses the same timestamp for the preceding `EV.move` and `EV.scroll` so `route_event_tick`
   // never injects a `Tick` between them; an unconsumed scroll leaves `FrameBuffers` untouched.
-  function dispatchScroll(movePt, sx, sy) {
+  function dispatchScroll(movePt: Point | null, sx: number, sy: number) {
     const now = movePt ? performance.now() : lastStepNow
     if (movePt && !send(ev.move, 0, movePt[0], movePt[1], now)) return false
     if (tornDown || ui.dead) return false
@@ -1152,7 +1169,7 @@ export async function start(opts = {}) {
     send(ev.resize, 0, Math.round(width * 16), Math.round(height * 16))
   }
 
-  function readPoint(e) {
+  function readPoint(e: MouseEvent): Point | null {
     const box = surface.getBoundingClientRect()
     const bw = posFinite(box?.width)
     const bh = posFinite(box?.height)
@@ -1162,7 +1179,7 @@ export async function start(opts = {}) {
     return Number.isFinite(x) && Number.isFinite(y) ? [x, y] : null
   }
 
-  function point(type, e) {
+  function point(type: number, e: MouseEvent) {
     const pt = readPoint(e)
     if (!pt) return false
     send(type, 0, pt[0], pt[1])
@@ -1171,9 +1188,9 @@ export async function start(opts = {}) {
 
   // floor zero: a finger moving up or down scrolls the list under it, and then presses nothing
   const PAN_START = 8 * 16
-  let panFrom = null
+  let panFrom: Point | null = null
   let panning = false
-  function panTouch(e) {
+  function panTouch(e: PointerEvent) {
     const pt = readPoint(e)
     if (!panFrom || !pt) return false
     const dx = pt[0] - panFrom[0]
@@ -1192,8 +1209,8 @@ export async function start(opts = {}) {
   try {
     const hasTabIndex = (typeof surface.getAttribute === 'function'
       ? surface.getAttribute('tabindex')
-      : surface.attrs?.tabindex) != null
-    const addAttrOnce = (node, name, val) => {
+      : (surface as MaybeFake).attrs?.tabindex) != null
+    const addAttrOnce = (node: MaybeFake, name: string, val: string) => {
       const had = (typeof node.getAttribute === 'function' ? node.getAttribute(name) : node.attrs?.[name]) != null
       if (!had && typeof node.setAttribute === 'function') {
         node.setAttribute(name, val)
@@ -1213,7 +1230,7 @@ export async function start(opts = {}) {
         cleanups.push(() => c.classList.remove('notranslate'))
       }
     }
-    const resolveFocusMode = (node, input, fromTab, ambiguous = false) => {
+    const resolveFocusMode: OnUserFocus = (node, input, fromTab, ambiguous = false) => {
       const postBlur = blurredSinceInput
       blurredSinceInput = false
       if (postBlur && lastInputWasPointer
@@ -1238,13 +1255,13 @@ export async function start(opts = {}) {
     }, () => lastInputWasPointer, resolveFocusMode)
     setText('status', `Blood / Wasm / ${kind}`)
     setText('renderer', kind === 'WebGPU' ? 'WebGPU uses the shared WGSL shader' : 'Canvas 2D draws the shapes here')
-    const onPointerUp = e => {
+    const onPointerUp = (e: PointerEvent) => {
       if (pointer === null || pointer !== e.pointerId) return
       releasePointer()
       if (panning || !point(ev.up, e)) send(ev.cancel)
       panning = false
     }
-    const onPointerCancel = e => {
+    const onPointerCancel = (e: PointerEvent) => {
       if (pointer === null || e.pointerId !== pointer) return
       releasePointer()
       send(ev.cancel)
@@ -1256,7 +1273,7 @@ export async function start(opts = {}) {
       blurredSinceInput = false
       sync?.noteTab(false)
     }, { capture: true })
-    listen(surface, 'pointerdown', e => {
+    listen(surface, 'pointerdown', (e: PointerEvent) => {
       if (tornDown) return
       lastInputWasPointer = true
       blurredSinceInput = false
@@ -1292,13 +1309,13 @@ export async function start(opts = {}) {
         }
       }
       const frame = send(ev.down, 0, pt[0], pt[1])
-      if (frame && !tornDown && !access.contains(e.target) && !accessOverlay.contains(e.target)
+      if (frame && !tornDown && !access.contains(e.target as Node) && !accessOverlay.contains(e.target as Node)
           && (!frame.focus || (!access.contains(document.activeElement) && !accessOverlay.contains(document.activeElement)))
           && document.activeElement !== surface) {
         sync?.focusEl(surface, true)
       }
     })
-    listen(surface, 'pointermove', e => {
+    listen(surface, 'pointermove', (e: PointerEvent) => {
       if (isInputElement(e.target)) return
       if (pointer !== null && e.pointerId === pointer && panTouch(e)) return
       if (e.isPrimary && (pointer === null || e.pointerId === pointer)) point(ev.move, e)
@@ -1309,7 +1326,7 @@ export async function start(opts = {}) {
     // floor zero: a lost graphics card empties the canvases, so draw the hud again when it is back
     for (const canvas of surface.querySelectorAll('canvas')) listen(canvas, 'contextrestored', () => send())
     listen(surface, 'pointercancel', onPointerCancel)
-    listen(surface, 'wheel', e => {
+    listen(surface, 'wheel', (e: WheelEvent) => {
       if (tornDown || ui.dead || e.defaultPrevented || e.ctrlKey || e.metaKey) return
       if (!Number.isFinite(e.deltaX) || !Number.isFinite(e.deltaY)) return
       const mult = e.deltaMode === 1 ? 24 : e.deltaMode === 2 ? (height || 600) : 1
@@ -1322,11 +1339,11 @@ export async function start(opts = {}) {
       if ((dx === 0 && dy === 0) || (sx === 0 && sy === 0)) return
       if (dispatchScroll(readPoint(e), sx, sy)) e.preventDefault()
     }, { passive: false })
-    const isRootTarget = node => !node || node === window || node === document
+    const isRootTarget = (node: EventTarget | null) => !node || node === window || node === document
       || (document.body != null && node === document.body)
       || (document.documentElement != null && node === document.documentElement)
-    const inSurface = node => !!node && (surface.contains(node) || access.contains(node) || accessOverlay.contains(node))
-    listen(window, 'keydown', e => {
+    const inSurface = (node: EventTarget | null) => !!node && (surface.contains(node as Node) || access.contains(node as Node) || accessOverlay.contains(node as Node))
+    listen(window, 'keydown', (e: KeyboardEvent) => {
       if (tornDown || ui.dead) return
       const noMod = !e.metaKey && !e.ctrlKey && !e.altKey
       const isTab = noMod && !e.isComposing && !e.defaultPrevented && e.key === 'Tab'
@@ -1363,7 +1380,7 @@ export async function start(opts = {}) {
         }
         return
       }
-      if (access.contains(e.target) || accessOverlay.contains(e.target)) { syncKeyMode(); return }
+      if (access.contains(e.target as Node) || accessOverlay.contains(e.target as Node)) { syncKeyMode(); return }
       const active = document.activeElement
       const targetIn = inSurface(e.target)
       const activeIn = inSurface(active)
@@ -1378,7 +1395,7 @@ export async function start(opts = {}) {
         else syncKeyMode()
       } else if (typeof e.key === 'string' && e.key.length === 1) {
         e.preventDefault()
-        if (!e.repeat) send(ev.key, e.shiftKey ? 2 : 0, e.key.codePointAt(0))
+        if (!e.repeat) send(ev.key, e.shiftKey ? 2 : 0, e.key.codePointAt(0)!)
         else syncKeyMode()
       } else {
         syncKeyMode()
@@ -1393,27 +1410,27 @@ export async function start(opts = {}) {
     observer = new ResizeObserver(resize)
     observer.observe(surface)
     listen(window, 'resize', resize)
-    listen(window, 'pagehide', e => {
+    listen(window, 'pagehide', (e: PageTransitionEvent) => {
       if (e.persisted) return
       teardown()
     })
     listen(el('back-toggle'), 'change', e => {
-      showShapes = !!e.target.checked
+      showShapes = !!(e.target as HTMLInputElement).checked
       applyShapesVis()
       repaintIfInterleaved()
     })
     listen(el('labels-toggle'), 'change', e => {
-      showLabels = !!e.target.checked
+      showLabels = !!(e.target as HTMLInputElement).checked
       applyLabelsVis()
       repaintIfInterleaved()
     })
-    showShapes = el('back-toggle')?.checked !== false
-    showLabels = el('labels-toggle')?.checked !== false
+    showShapes = el<HTMLInputElement>('back-toggle')?.checked !== false
+    showLabels = el<HTMLInputElement>('labels-toggle')?.checked !== false
     listen(el('inspect'), 'change', e => {
-      access.classList.toggle('inspect', e.target.checked)
-      accessOverlay.classList.toggle('inspect', e.target.checked)
+      access.classList.toggle('inspect', (e.target as HTMLInputElement).checked)
+      accessOverlay.classList.toggle('inspect', (e.target as HTMLInputElement).checked)
     })
-    teardown.announce = announcer.announce
+    ;(teardown as Teardown).announce = announcer.announce
     if (!showShapes) applyShapesVis()
     if (!showLabels) applyLabelsVis()
     resize()
@@ -1424,11 +1441,11 @@ export async function start(opts = {}) {
   }
 }
 
-function fail(err) {
+function fail(err: unknown) {
   setText('status', 'Preview unavailable')
-  const errEl = el('error')
+  const errEl = el<HTMLDialogElement>('error')
   if (errEl) {
-    el('error_detail').textContent = err?.message ?? String(err)
+    el('error_detail')!.textContent = (err as Error | null)?.message ?? String(err)
     if (!errEl.open) errEl.showModal()
   }
 }

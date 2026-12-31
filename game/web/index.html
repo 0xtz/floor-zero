@@ -18,7 +18,7 @@
     />
     <link rel="stylesheet" href="./style.css" />
     <link rel="stylesheet" href="./party.css" />
-    <link rel="modulepreload" href="./host.js" />
+    <link rel="modulepreload" href="./dist/host.js" />
     <link rel="preload" href="./surface.wasm" as="fetch" crossorigin />
     <style>
       /* sync choice dialog: kept here because style.css is owned by another task */
@@ -117,7 +117,7 @@
         <div id="access"></div>
       </div>
 
-      <!-- filled by account.js. the game waits while the menu is open -->
+      <!-- filled by account.ts. the game waits while the menu is open -->
       <button id="profile_button" class="profile_button" type="button" popovertarget="profile_menu" aria-label="Profile">
         <span id="profile_avatar" class="profile_avatar"></span>
       </button>
@@ -183,7 +183,7 @@
       const error_el = document.getElementById('error')
       const sync_el = document.getElementById('sync_dialog')
 
-      // keep map.js capture keys from eating Tab, Space or Enter while choosing a hero
+      // keep map.ts capture keys from eating Tab, Space or Enter while choosing a hero
       addEventListener('keydown', e => {
         if (sync_el?.open) e.stopImmediatePropagation()
       }, { capture: true })
@@ -211,7 +211,7 @@
         new Promise(resolve => setTimeout(resolve, 1200)),
       ])
       try {
-        await Promise.all([import('./host.js'), fonts_ready])
+        await Promise.all([import('./dist/host.js'), fonts_ready])
 
         // 2. dismiss as soon as blood mounts its first accessible control or after a short paint frame
         const access_el = document.getElementById('access')

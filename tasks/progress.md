@@ -185,3 +185,7 @@ Free hero switching. Skills not decided, so not changed.
   - Depends on: `001` to `004`
   - Update: Done, level hints lowered to what bots measured
   - Validation: Bots won 70 of 72 campaigns, 2 hit the time limit
+- [~] `030-typescript` - game/web from JS to TypeScript, same game, asked by the user 2026-12-31
+  - Task file: `tasks/030-typescript.md`
+- [ ] `031-rooms-on-railway` - party server on Railway, everything else stays on Vercel (user, 2026-12-31)
+  - Task file: `tasks/031-rooms-on-railway.md`

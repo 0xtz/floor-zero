@@ -23,10 +23,12 @@ cmd_build() {
   cp "${tmp_dir}/surface.wasm" "${tmp_dir}/view.txt" "${out_dir}/"
   rm -rf "${tmp_dir}"
   echo "ok: updated ${out_dir}/surface.wasm and ${out_dir}/view.txt"
+  bun run --cwd site build:game
 }
 
 cmd_serve() {
-  # the home page, and the game behind its Play button (site/public/game links to game/web)
+  # the home page, and the game behind its Play button (site/public/game links to game/web).
+  # dev first builds game/web/src into game/web/dist. after an edit there: bun run --cwd site build:game, then reload
   [ -d site/node_modules ] || bun install --cwd site
   exec bun run --cwd site dev
 }
@@ -68,11 +70,12 @@ cmd_vercel() {
       exit 1
     fi
     [ -d node_modules ] || bun install
+    bun run build:game
     # the settings of my own computer must not get into the build
     env -u DATABASE_URL -u BETTER_AUTH_SECRET -u BETTER_AUTH_URL VERCEL=1 bunx vite build
     # nobody needs the tests and the game source there
     cd .vercel/output/static/game
-    rm -f ./*.test.mjs view.txt room_test.html room_test.js sounds.html
+    rm -rf src tsconfig.json view.txt room_test.html dist/room_test.js dist/audio.js sounds.html
     cd - >/dev/null
     if grep -rqE 'neon\.tech|BETTER_AUTH_SECRET=' .vercel/output; then
       echo "error: a secret got into the build, nothing was sent" >&2

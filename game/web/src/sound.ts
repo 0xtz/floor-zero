@@ -1,5 +1,5 @@
 // sound effects and music, made from numbers: no audio files. listen to them on /game/sounds.html
-// audio.js plays them, this file runs without a browser too
+// audio.ts plays them, this file runs without a browser too
 // a sound is a list of layers. each layer sweeps pitch/cutoff over time with its own envelope:
 //   wave         square, saw, sine, tri or noise
 //   from, to     start and end pitch in Hz (for noise: filter cutoff Hz)
@@ -12,6 +12,21 @@
 //   filter       for noise or tones: 'lp' (lowpass), 'bp' (bandpass), 'hp' (highpass)
 //   cutoff       fixed lowpass cutoff in Hz for warming square/saw/tri waves
 //   q            filter resonance (default 0.9)
+export interface Layer {
+  wave: 'square' | 'saw' | 'sine' | 'tri' | 'noise'
+  from: number
+  to: number
+  ms: number
+  vol: number
+  at?: number
+  rise?: number
+  hold?: number
+  decay?: number
+  pitch_curve?: number
+  filter?: 'lp' | 'bp' | 'hp'
+  cutoff?: number
+  q?: number
+}
 export const SOUNDS = {
   // moves
   step: [
@@ -147,10 +162,11 @@ export const SOUNDS = {
     { wave: 'sine', from: 170, to: 52, ms: 260, vol: 0.36, rise: 8, decay: 2.4, pitch_curve: 0.5 },
     { wave: 'noise', filter: 'bp', from: 950, to: 280, q: 1.2, ms: 210, vol: 0.24, rise: 14, decay: 2.2 },
   ],
-}
+} satisfies Record<string, Layer[]>
+export type SoundName = keyof typeof SOUNDS
 
 // anti-aliased polyBLEP helper so square/saw don't buzz harshly
-function poly_blep(t, dt) {
+function poly_blep(t: number, dt: number) {
   if (t < dt) {
     const x = t / dt
     return x + x - x * x - 1
@@ -162,7 +178,7 @@ function poly_blep(t, dt) {
   return 0
 }
 
-function sample_wave(wave, turn, dt) {
+function sample_wave(wave: Layer['wave'], turn: number, dt: number) {
   const phase = turn - Math.floor(turn)
   if (wave === 'sine') return Math.sin(2 * Math.PI * phase)
   if (wave === 'tri') return 4 * Math.abs(phase - 0.5) - 1
@@ -175,14 +191,14 @@ function sample_wave(wave, turn, dt) {
 }
 
 // gentle soft knee limiter so quiet tails stay clear and loud peaks don't crunch
-function soft_limit(x) {
+function soft_limit(x: number) {
   const abs = Math.abs(x)
   if (abs <= 0.78) return x
   return Math.sign(x) * (0.78 + 0.22 * Math.tanh((abs - 0.78) / 0.22))
 }
 
 // the samples of one sound, -1 to 1. pitch 1.05 is a little higher and shorter
-export function make_samples(layers, rate, pitch = 1) {
+export function make_samples(layers: Layer[], rate: number, pitch = 1) {
   let end_ms = 0
   for (let i = 0; i < layers.length; i++) {
     const layer = layers[i]
@@ -260,7 +276,17 @@ export function make_samples(layers, rate, pitch = 1) {
 
 // music: one bar of 8 steps for each chord. a note rings until the next one, a dot is a rest.
 // arp picks notes from the chord, 0 is its lowest
-export const MUSIC = {
+interface Voice { wave: Layer['wave']; vol: number; ms: number; steps: (number | undefined)[]; cutoff?: number }
+export interface Song {
+  step_ms: number
+  chords: string[]
+  arp: Voice
+  bass: Voice
+  melody: { wave: Layer['wave']; vol: number; cutoff?: number; notes: string }
+  drums?: { low: number[]; high: number[] }
+}
+export type SongName = 'town' | 'dungeon' | 'boss'
+export const MUSIC: Record<SongName, Song> = {
   town: {
     step_ms: 230,
     chords: ['G2 B3 D4 G4', 'E2 B3 E4 G4', 'C3 G3 C4 E4', 'D3 A3 D4 F#4', 'G2 B3 D4 G4', 'E2 B3 E4 G4', 'A2 C4 E4 A4', 'D3 A3 D4 F#4',
@@ -294,25 +320,25 @@ export const MUSIC = {
   },
 }
 
-const SEMITONES = { C: 0, 'C#': 1, D: 2, 'D#': 3, E: 4, F: 5, 'F#': 6, G: 7, 'G#': 8, A: 9, 'A#': 10, B: 11 }
-export function note_hz(note) {
+const SEMITONES: Record<string, number | undefined> = { C: 0, 'C#': 1, D: 2, 'D#': 3, E: 4, F: 5, 'F#': 6, G: 7, 'G#': 8, A: 9, 'A#': 10, B: 11 }
+export function note_hz(note: string) {
   const semitone = SEMITONES[note.slice(0, -1)]
   if (semitone === undefined) throw Error(`sound: no note ${note}`)
   return 440 * 2 ** ((semitone - 9) / 12 + Number(note.at(-1)) - 4)
 }
 
 // one round of the song. the end of it rings on over the start, so the loop has no gap
-export function make_music({ step_ms, chords, arp, bass, melody, drums }, rate) {
-  const layers = []
-  const add = (wave, note, step, ms, vol, cutoff = 0) => {
+export function make_music({ step_ms, chords, arp, bass, melody, drums }: Song, rate: number) {
+  const layers: Layer[] = []
+  const add = (wave: Layer['wave'], note: string, step: number, ms: number, vol: number, cutoff = 0) => {
     const hz = note_hz(note)
     layers.push({ wave, from: hz, to: hz, at: step * step_ms, ms, vol, rise: 10, decay: 2.0, cutoff })
   }
   chords.forEach((chord, bar) => {
     const notes = chord.split(' ')
     const start = bar * 8
-    arp.steps.forEach((pick, i) => add(arp.wave, notes[pick], start + i, arp.ms, arp.vol, arp.cutoff ?? 0))
-    for (const i of bass.steps) add(bass.wave, notes[0], start + i, bass.ms, bass.vol, bass.cutoff ?? 0)
+    arp.steps.forEach((pick, i) => add(arp.wave, notes[pick!], start + i, arp.ms, arp.vol, arp.cutoff ?? 0))
+    for (const i of bass.steps) add(bass.wave, notes[0], start + i!, bass.ms, bass.vol, bass.cutoff ?? 0)
     for (const i of drums?.low ?? []) layers.push({ wave: 'sine', from: 135, to: 42, at: (start + i) * step_ms, ms: 150, vol: 0.36, rise: 1, decay: 3.0, pitch_curve: 0.45 })
     for (const i of drums?.high ?? []) layers.push({ wave: 'noise', filter: 'hp', from: 3200, to: 2200, at: (start + i) * step_ms, ms: 80, vol: 0.14, rise: 1, decay: 3.2 })
   })
@@ -338,8 +364,31 @@ const WINDUP = 2
 const REST = 3
 const DYING = 4
 const EMERGE = 5
-export function find_sounds(old, now) {
-  const names = new Set()
+export interface Heard {
+  floor: number
+  height: number
+  swing_ms: number
+  is_power: number
+  safe_ms: number
+  fall_ms: number
+  power_part: number
+  stones: number
+  explosions: number
+  bolts: number
+  glows?: number
+  chests: number
+  foes: { state: number; state_ms: number; hp: number }[]
+  dash?: number
+  stairs_state?: number
+  heals?: number
+  chills?: number
+  shots?: number
+  rings?: number
+  is_guard?: boolean
+  is_rage?: boolean
+}
+export function find_sounds(old: Heard | null, now: Heard) {
+  const names = new Set<SoundName>()
   // another room, nothing in it can be compared
   if (!old || old.floor !== now.floor) return names
   if (old.height === 0 && now.height > 0) names.add('jump')
@@ -359,7 +408,7 @@ export function find_sounds(old, now) {
     if ((now.chills ?? 0) > (old.chills ?? 0)) names.add('chill')
     if (now.is_guard && !old.is_guard) names.add('guard')
     if (now.is_rage && !old.is_rage) names.add('rage')
-  } else if (now.glows > old.glows) {
+  } else if (now.glows! > old.glows!) {
     // backwards compatible with callers that only pass combined glows
     names.add('power_ready')
   }

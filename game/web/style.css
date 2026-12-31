@@ -335,7 +335,7 @@ body {
   }
 }
 
-/* the hero resting in town, see stage.js */
+/* the hero resting in town, see stage.ts */
 #stage {
   position: absolute;
   /* a bit larger than the box, so the path in the picture meets the feet */
@@ -354,7 +354,7 @@ body {
   display: none;
 }
 
-/* the full-screen world (town or dungeon), see map.js. plain squares until there are tile images */
+/* the full-screen world (town or dungeon), see map.ts. plain squares until there are tile images */
 .map {
   position: absolute;
   overflow: hidden;
@@ -401,7 +401,7 @@ body {
   top: 0;
 }
 
-/* the painting of the town or of this floor, set by map.js */
+/* the painting of the town or of this floor, set by map.ts */
 .map_world,
 .map_front {
   background: center / 100% 100% no-repeat;
@@ -415,7 +415,7 @@ body {
   pointer-events: none;
 }
 
-/* the light of this floor, --light is set by map.js. only the hue changes, so everything stays as bright */
+/* the light of this floor, --light is set by map.ts. only the hue changes, so everything stays as bright */
 .map_world {
   --tint: color-mix(in srgb, var(--light, transparent) 22%, transparent);
 }
@@ -426,7 +426,7 @@ body {
   background-blend-mode: color, normal;
 }
 
-/* a stone that stands in the way: the rock in the middle of the painting, half as big. map.js sets the painting */
+/* a stone that stands in the way: the rock in the middle of the painting, half as big. map.ts sets the painting */
 .map_block {
   width: 58px;
   height: 61px;
@@ -1092,7 +1092,7 @@ body {
   }
 }
 
-/* a monster is about to come out of this wall, see draw_crack in map.js. it has no z-index: it lies on the painting,
+/* a monster is about to come out of this wall, see draw_crack in map.ts. it has no z-index: it lies on the painting,
    under everyone. the element itself is the dust and the glow */
 .map_crack {
   width: 96px;
@@ -1152,7 +1152,7 @@ body {
   transform: translate(calc(-20px * var(--fall)), calc(-50px * var(--fall)));
 }
 
-/* bombs, chests and the fire bolt, see draw_prop in map.js. one picture cell is 60px, its foot at 51px */
+/* bombs, chests and the fire bolt, see draw_prop in map.ts. one picture cell is 60px, its foot at 51px */
 .map_prop.is_bomb,
 .map_prop.is_chest {
   width: 60px;
@@ -1231,7 +1231,7 @@ body {
   background: linear-gradient(to right, #c23a1c, #f28c38 40%, var(--color_gold) 62%, #fff6d8 85%);
 }
 
-/* the seven kinds of hero skills, each with a shape of its own in the hero's --hero and --hero_light, see build in map.js */
+/* the seven kinds of hero skills, each with a shape of its own in the hero's --hero and --hero_light, see build in map.ts */
 
 /* SHOT: a long spear of light */
 .map_prop.is_shot::before,
@@ -1261,7 +1261,7 @@ body {
   background: color-mix(in srgb, var(--hero_light) 45%, transparent);
 }
 
-/* a helper's bolt is smaller and half as bright as mine (opacity is set in map.js) */
+/* a helper's bolt is smaller and half as bright as mine (opacity is set in map.ts) */
 .map_prop.is_shot.is_helper::before {
   left: -30px;
   top: -36px;

@@ -1,7 +1,7 @@
 // floor zero: the profile menu in the corner, and the hero's save in the account (/api/stats)
 // keeps Blood WASM pure and validates loaded save words inside Blood read_save
-import { toggle_settings, toggle_sheet } from './map.js'
-import { create_sync_runner, hero_summary } from './sync_choice.js'
+import { toggle_settings, toggle_sheet } from './map.ts'
+import { create_sync_runner, hero_summary, type HeroChoice, type Profile, type SyncRunnerOptions, type Words } from './sync_choice.ts'
 
 // background and border behind each hero the player can choose, same as site/src/lib/avatars.ts
 export const AVATARS = {
@@ -23,20 +23,20 @@ export const AVATARS = {
   axe_bulwark: ['#242126', '#9898a8'],
   twin_blades: ['#1e2434', '#3276b8'],
   giant_sword: ['#2b2118', '#d8a83c'],
-}
+} satisfies Record<string, [string, string]>
 
-const by_id = id => document.getElementById(id)
+const by_id = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T // all of them are in index.html
 
-let on_status_text = () => {} // the settings window shows it too
+let on_status_text: (text: string) => void = () => {} // the settings window shows it too
 
-function show_status(text, is_error = false) {
+function show_status(text: string, is_error = false) {
   on_status_text(text)
   by_id('profile_status').textContent = text
   by_id('profile_status').classList.toggle('is_error', is_error)
 }
 
-function show_profile({ signed_in, user_name, avatar_id }) {
-  const [background, border] = AVATARS[avatar_id]
+function show_profile({ signed_in, user_name, avatar_id }: Profile) {
+  const [background, border] = AVATARS[avatar_id as keyof typeof AVATARS]
   by_id('profile_avatar').style.backgroundColor = background
   by_id('profile_avatar').style.backgroundImage = `url('./art/heroes_map/${avatar_id}.webp')`
   by_id('profile_button').style.borderColor = signed_in ? border : ''
@@ -45,13 +45,13 @@ function show_profile({ signed_in, user_name, avatar_id }) {
   by_id('profile_sign_in').hidden = signed_in
 }
 
-function format_summary(words) {
+function format_summary(words: Words | null) {
   const { level, gold } = hero_summary(words)
   return `Lv ${level} · ${gold} gold`
 }
 
-function ask_hero_choice({ local_words, remote_words }) {
-  const dialog = by_id('sync_dialog')
+function ask_hero_choice({ local_words, remote_words }: HeroChoice): Promise<'local' | 'cloud'> {
+  const dialog = by_id<HTMLDialogElement>('sync_dialog')
   const local_btn = by_id('sync_keep_local')
   const cloud_btn = by_id('sync_keep_cloud')
   by_id('sync_local_stats').textContent = format_summary(local_words)
@@ -61,8 +61,8 @@ function ask_hero_choice({ local_words, remote_words }) {
   try { by_id('profile_menu')?.hidePopover?.() } catch {}
 
   return new Promise(resolve => {
-    const keep_open = e => e.preventDefault()
-    const choose = picked => {
+    const keep_open = (e: Event) => e.preventDefault()
+    const choose = (picked: 'local' | 'cloud') => {
       dialog.removeEventListener('cancel', keep_open)
       local_btn.onclick = null
       cloud_btn.onclick = null
@@ -79,10 +79,18 @@ function ask_hero_choice({ local_words, remote_words }) {
 export function toggle_fullscreen() {
   if (document.fullscreenElement) return document.exitFullscreen()
   // Esc closes a window of the game first, holding it leaves full screen. only some browsers can do this
-  return document.documentElement.requestFullscreen().then(() => navigator.keyboard?.lock?.(['Escape'])).catch(error => console.error('account:fullscreen', error))
+  return document.documentElement.requestFullscreen().then(() => (navigator as Navigator & { keyboard?: { lock?: (keys: string[]) => Promise<void> } }).keyboard?.lock?.(['Escape'])).catch(error => console.error('account:fullscreen', error))
 }
 
-export function createCloudSync({ onStatus, onRemoteSave, onFreshHero, getLocalWords, onProfile }) {
+export interface CloudSyncOptions {
+  onStatus: (text: string) => void
+  onRemoteSave: SyncRunnerOptions['on_remote_save']
+  onFreshHero: () => unknown
+  getLocalWords: () => Words | null
+  onProfile: (profile: Profile) => void
+}
+export type CloudSync = ReturnType<typeof createCloudSync>
+export function createCloudSync({ onStatus, onRemoteSave, onFreshHero, getLocalWords, onProfile }: CloudSyncOptions) {
   on_status_text = onStatus
   const runner = create_sync_runner({
     valid_avatars: AVATARS,
@@ -139,7 +147,7 @@ export function createCloudSync({ onStatus, onRemoteSave, onFreshHero, getLocalW
   return {
     signOut: sign_out,
     getAvatarId: () => runner.get_avatar_id(),
-    saveAvatar: id => runner.save_avatar(id),
+    saveAvatar: (id: string) => runner.save_avatar(id),
     getState: () => runner.get_state(),
     // true once the account has the newest save
     sendLastSave: async () => await runner.flush() && runner.get_state() === 'ready',
@@ -147,12 +155,12 @@ export function createCloudSync({ onStatus, onRemoteSave, onFreshHero, getLocalW
     reloadFromAccount: () => runner.reload_from_account(),
     isWaiting: () => runner.is_waiting(),
     isInParty: () => runner.is_in_party(),
-    onSave: words => runner.on_save(words),
+    onSave: (words: Words) => runner.on_save(words),
     close() {
       runner.close()
       window.removeEventListener('pagehide', handle_pagehide)
       window.removeEventListener('online', handle_online)
-      const dialog = by_id('sync_dialog')
+      const dialog = by_id<HTMLDialogElement>('sync_dialog')
       if (dialog?.open) dialog.close()
     },
   }

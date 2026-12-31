@@ -2,20 +2,30 @@ import {
   ABI_VERSION, HEADER_WORDS, HEADER_BYTES, MAX_EDIT_BYTES, EV,
   FLAG_RING, FLAG_QUIT, FLAG_HAS_FOCUS_VALUE, FLAG_MODAL, SURFACE_VISIBLE, SURFACE_OVERLAY, CTRL_OVERLAY,
   HEADER, STRIDE, A11Y, SURFACE, decodeWakeup,
-} from './abi.js'
-import { readRuns } from './render.js'
-import { formatTrap } from './trap.js'
-// before map.js: the party window must get the keys first
-import { create_party } from './party.js'
-import { update_stage } from './stage.js'
-import { update_map } from './map.js'
-import { update_icons } from './icons.js'
-import { AVATARS, createCloudSync, toggle_fullscreen } from './account.js'
-import { open_save_slot } from './sync_choice.js'
-import { change_settings, get_settings, play, watch_settings } from './audio.js'
-import { get_zoom, set_zoom } from './zoom.js'
+} from './abi.ts'
+import { readRuns } from './render.ts'
+import { formatTrap } from './trap.ts'
+// before map.ts: the party window must get the keys first
+import { create_party } from './party.ts'
+import { update_stage } from './stage.ts'
+import { update_map, type MapGame } from './map.ts'
+import { update_icons } from './icons.ts'
+import { AVATARS, createCloudSync, toggle_fullscreen, type CloudSync } from './account.ts'
+import { open_save_slot, type Words } from './sync_choice.ts'
+import { change_settings, get_settings, play, watch_settings } from './audio.ts'
+import { get_zoom, set_zoom } from './zoom.ts'
+import type { Control, Frame, GameExports, SurfaceSlot } from './types.ts'
 
 export { ABI_VERSION, HEADER_WORDS, MAX_EDIT_BYTES }
+
+// one buffer in the memory of the game. readFn is null for the one we write into
+interface Plane {
+  stride: number
+  readFn: ((handle: bigint, ptr: number, cap: number) => number) | null
+  ptr: number
+  cap: number
+}
+export type GameWindow = Awaited<ReturnType<typeof openWindow>>
 
 const EMPTY_U8 = new Uint8Array(0)
 const MAX_I32 = 0x7fffffff
@@ -26,14 +36,14 @@ const encoder = new TextEncoder()
 
 // Converts milliseconds to a non-negative u64 nanosecond timestamp.
 // Non-finite (`NaN`, `±Infinity`) and non-positive values clamp to `0n` instead of wrapping.
-function msToNs(now) {
+function msToNs(now: number) {
   if (typeof now !== 'number' || !Number.isFinite(now) || now <= 0) return 0n
   if (now >= MAX_U64_MS) return MAX_U64
   const ns = BigInt(Math.round(now * 1e6))
   return ns <= 0n ? 0n : ns > MAX_U64 ? MAX_U64 : ns
 }
 
-function toBasisU64(basis, fallback) {
+function toBasisU64(basis: bigint | number | undefined | null, fallback: bigint) {
   if (basis === undefined || basis === null) return fallback
   if (typeof basis === 'bigint') {
     if (basis < 0n || basis > MAX_U64) throw RangeError(`Invalid edit basis (${basis})`)
@@ -46,8 +56,8 @@ function toBasisU64(basis, fallback) {
 // The control names, ordering, values and clipped positions all come from Blood.
 // Every plane buffer grows lazily on demand via `blood_alloc` / `blood_free` so no
 // fixed item cap exists and unused planes allocate nothing.
-export async function openWindow(source, width, height, reduced, onSync = null) {
-  let compiled
+export async function openWindow(source: Response | BufferSource, width: number, height: number, reduced: boolean, onSync: (() => unknown) | null = null) {
+  let compiled: WebAssembly.WebAssemblyInstantiatedSource
   if (typeof Response !== 'undefined' && source instanceof Response) {
     if (typeof WebAssembly.instantiateStreaming === 'function') {
       try {
@@ -59,9 +69,9 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
       compiled = await WebAssembly.instantiate(await source.arrayBuffer(), {})
     }
   } else {
-    compiled = await WebAssembly.instantiate(source, {})
+    compiled = await WebAssembly.instantiate(source as BufferSource, {})
   }
-  const { module, instance: { exports: e } } = compiled
+  const { module, instance: { exports: e } } = compiled as unknown as { module: WebAssembly.Module; instance: { exports: GameExports } }
   if (WebAssembly.Module.imports(module).length) throw Error('Unexpected imports')
   let dead = false
   let lastFocus = 0n
@@ -69,7 +79,7 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
 
   // Only a genuine Wasm trap (`WebAssembly.RuntimeError`) poisons the instance as dead;
   // JS-side validation or allocation errors leave the surface usable.
-  function guard(fn) {
+  function guard<T>(fn: () => T): T {
     if (dead) throw Error('Blood Wasm surface trapped and must be reopened')
     try {
       return fn()
@@ -82,7 +92,7 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
     }
   }
 
-  function alloc(bytesLen) {
+  function alloc(bytesLen: number) {
     if (!Number.isSafeInteger(bytesLen) || bytesLen <= 0 || bytesLen > MAX_I32) {
       throw RangeError(`Wasm allocation size exceeds 32-bit limit (${bytesLen} bytes)`)
     }
@@ -94,11 +104,11 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
     return ptr
   }
 
-  function makePlane(stride, readFn) {
+  function makePlane(stride: number, readFn: Plane['readFn']): Plane {
     return { stride, readFn, ptr: 0, cap: 0 }
   }
 
-  function ensurePlane(plane, count) {
+  function ensurePlane(plane: Plane, count: number) {
     if (!Number.isSafeInteger(count) || count < 0 || count > 0xffffffff) {
       throw RangeError(`Invalid plane count (${count})`)
     }
@@ -127,15 +137,15 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
   // Returns the number of valid items written into `plane.ptr` (in `0..count`).
   // `read_surface_*` copies only when `cap >= n` and returns `n` (or `0` on failure),
   // so `got > plane.cap` means zero items were copied and stale heap bytes must stay hidden.
-  function pull(plane, count) {
+  function pull(plane: Plane, count: number) {
     if (count === 0) return 0
     ensurePlane(plane, count)
-    const got = plane.readFn(handle, plane.ptr, plane.cap) >>> 0
+    const got = plane.readFn!(handle, plane.ptr, plane.cap) >>> 0
     if (got > plane.cap) return 0
     return got < count ? got : count
   }
 
-  if (typeof e.__wasm_call_ctors === 'function') guard(() => e.__wasm_call_ctors())
+  if (typeof e.__wasm_call_ctors === 'function') guard(() => e.__wasm_call_ctors!())
   const handle = guard(() => e.open_surface(width, height, reduced ? 1 : 0))
   if (!handle) throw Error('Failed to open window')
 
@@ -146,20 +156,20 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
   const FRESH_SAVE = [1, 0, 20, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0]
   let savePtr = 0
   let lastSave = ''
-  let loadedWords = null
+  let loadedWords: Words | null = null
   function readCurrentWords() {
     const n = e.read_surface_save(handle, savePtr, SAVE_CAP) >>> 0
     if (!n) return null
     return [...new Uint32Array(e.memory.buffer, savePtr, n)]
   }
-  function isValidWords(words) {
+  function isValidWords(words: unknown): words is Words {
     if (!Array.isArray(words) || words.length === 0 || words.length > SAVE_CAP) return false
     for (const w of words) {
       if (typeof w !== 'number' || !Number.isInteger(w) || w < 0 || w > 0xffffffff) return false
     }
     return true
   }
-  function loadWords(words) {
+  function loadWords(words: Words) {
     if (dead || !isValidWords(words)) return false
     new Uint32Array(e.memory.buffer, savePtr, words.length).set(words)
     return !!guard(() => e.read_surface_load(handle, savePtr, words.length))
@@ -171,7 +181,7 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
     const current = readCurrentWords()
     if (current) lastSave = JSON.stringify(current)
   }
-  function applyWords(words) {
+  function applyWords(words: Words) {
     if (!loadWords(words)) return false
     const saved = readCurrentWords()
     if (saved) {
@@ -199,18 +209,18 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
   const LOOK_IDS = Object.keys(AVATARS)
   loadGame()
 
-  // the settings window is drawn by blood, the volumes live in audio.js and the hero in the account
+  // the settings window is drawn by blood, the volumes live in audio.ts and the hero in the account
   const LOOK_IDLE = 0, LOOK_SAVING = 1, LOOK_SAVED = 2, LOOK_FAILED = 3
-  let lookId = LOOK_IDS[0]
+  let lookId: string = LOOK_IDS[0]
   let lookState = LOOK_IDLE
   let hasAccount = false
   let accountName = 'Guest'
   let accountStatus = ''
   // what the settings window can ask for, by its ASK_ number
-  const ASKS = [null, () => cloudSync.signOut(), () => location.assign('/login'), toggle_fullscreen, () => location.assign('/'), () => location.assign('/settings')]
-  // host.js cannot draw again before its first step
+  const ASKS: ((() => unknown) | null)[] = [null, () => cloudSync.signOut(), () => location.assign('/login'), toggle_fullscreen, () => location.assign('/'), () => location.assign('/settings')]
+  // host.ts cannot draw again before its first step
   let hasStepped = false
-  const percent = volume => Math.round(volume * 100)
+  const percent = (volume: number) => Math.round(volume * 100)
   // same order as read_settings in floor_zero_ui.blood
   function showSettings() {
     if (dead) return
@@ -233,9 +243,9 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
     }
     set_zoom(zoom)
     if (wanted && lookState !== LOOK_SAVING) void saveLook(LOOK_IDS[wanted - 1])
-    if (asked) void ASKS[asked]()
+    if (asked) void ASKS[asked]!()
   }
-  async function saveLook(id) {
+  async function saveLook(id: string) {
     lookState = LOOK_SAVING
     const is_saved = await cloudSync.saveAvatar(id)
     lookState = is_saved ? LOOK_SAVED : LOOK_FAILED
@@ -243,7 +253,7 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
   }
   watch_settings(showSettings)
 
-  const cloudSync = createCloudSync({
+  const cloudSync: CloudSync = createCloudSync({
     onProfile: ({ signed_in, user_name, avatar_id }) => {
       accountName = user_name
       hasAccount = signed_in
@@ -262,7 +272,7 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
   const TEXT_CAP = 1000
   let partyStatePtr = 0
   let partyTextPtr = 0
-  function applyPartyState(floats, textBytes) {
+  function applyPartyState(floats: Float32Array, textBytes: Uint8Array) {
     if (dead) return 0
     partyStatePtr ||= guard(() => alloc(STATE_CAP * 4))
     partyTextPtr ||= guard(() => alloc(TEXT_CAP))
@@ -274,7 +284,7 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
     // a window closed or opened with the mouse, the server has to hear it too
     return Math.max(0, keys)
   }
-  function walkLocal(x, y, dx, dy, ms) {
+  function walkLocal(x: number, y: number, dx: number, dy: number, ms: number) {
     if (dead) return null
     partyStatePtr ||= guard(() => alloc(STATE_CAP * 4))
     const ok = !!guard(() => e.read_surface_party_walk(handle, x, y, dx, dy, ms, partyStatePtr, 3))
@@ -310,13 +320,13 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
     const n = e.read_surface_art(handle, savePtr, SAVE_CAP * 4) >>> 0
     return decoder.decode(new Uint8Array(e.memory.buffer, savePtr, n)).split(' ')
   }
-  // dungeon calls, see map.js
+  // dungeon calls, see map.ts
   // 25 + 8 monsters * 7 + 60 stones * 3 + 4 fighters * 13 props * 5 + 3 helpers * 8 = 545
   const TICK_CAP = 1024
   let tickPtr = 0
-  // same bit as in map.js
+  // same bit as in map.ts
   const IS_TOUCH = 32
-  const map_game = {
+  const map_game: MapGame = {
     room() {
       const cap = 8192
       const ptr = guard(() => alloc(cap))
@@ -336,6 +346,7 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
     friend_names: () => party.friend_names(),
     is_party: () => party.is_playing(),
     party_overlays: () => party.overlays(),
+    at_gate: () => party.is_asking(),
     tick(dx, dy, actions, ms) {
       if (party.is_playing()) {
         const state = party.tick(dx, dy, actions, ms)
@@ -396,13 +407,13 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
   // Zero-copy view directly into Wasm linear memory. Valid only until the next `step()`,
   // `edit()`, or `close()` call, which may reuse the buffer or detach `memory.buffer` on
   // `memory.grow`. Callers keeping bytes across frames must copy with `.slice()`.
-  function viewBytes(plane, count) {
+  function viewBytes(plane: Plane, count: number) {
     if (count === 0 || !plane.ptr) return EMPTY_U8
     return new Uint8Array(e.memory.buffer, plane.ptr, count * plane.stride)
   }
 
-  function readControls(buffer, count, nameBytes) {
-    const controls = []
+  function readControls(buffer: ArrayBuffer, count: number, nameBytes: number) {
+    const controls: Control[] = []
     for (let i = 0; i < count; i++) {
       const p = planes.controls.ptr + i * STRIDE.control
       const d = new DataView(buffer, p, STRIDE.control)
@@ -425,8 +436,8 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
     return controls
   }
 
-  function readSurfaces(buffer, count) {
-    const out = []
+  function readSurfaces(buffer: ArrayBuffer, count: number) {
+    const out: SurfaceSlot[] = []
     for (let i = 0; i < count; i++) {
       const p = planes.surfaces.ptr + i * STRIDE.surface
       const d = new DataView(buffer, p, STRIDE.surface)
@@ -445,7 +456,7 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
 
   return {
     get dead() { return dead },
-    edit(now, id, command, anchor, caret, data = '', basis = undefined) {
+    edit(now: number, id: bigint, command: number, anchor: number, caret: number, data = '', basis: bigint | number | undefined = undefined) {
       const payload = encoder.encode(data)
       if (payload.length > MAX_EDIT_BYTES) return false
       const nowNs = msToNs(now)
@@ -479,7 +490,7 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
     },
     // Returns the stepped frame snapshot. Borrowed `Uint8Array` plane views are invalidated
     // (or detached if Wasm linear memory grows) on the next `step()`, `edit()`, or `close()`.
-    step(now, kind = 0, mods = 0, a = 0, b = 0) {
+    step(now: number, kind = 0, mods = 0, a = 0, b = 0): Frame {
       const nowNs = msToNs(now)
       const wait = cloudSync.isWaiting()
       const allow = !wait || kind === 0 || kind === EV.resize
@@ -537,14 +548,14 @@ export async function openWindow(source, width, height, reduced, onSync = null) 
         const controls = readControls(buffer, nctrl, nnames)
         const surfaces = readSurfaces(buffer, nsurf)
         const runs = readRuns(buffer, planes.runs.ptr, nr, planes.text.ptr, ntext, clips, nc)
-        let focusValue = null
+        let focusValue: string | null = null
         if (hasFocusValue) {
           if (focusValueAt + focusValueLen > ntext) throw Error('Invalid focus value range')
           focusValue = focusValueLen > 0
             ? decoder.decode(new Uint8Array(buffer, planes.text.ptr + focusValueAt, focusValueLen))
             : ''
         }
-        update_stage(surfaces.find(s => s.slotId === 1), ...readArt())
+        update_stage(surfaces.find(s => s.slotId === 1), ...readArt() as [string, string])
         update_map(surfaces.find(s => s.slotId === 2), map_game)
         update_icons(surfaces)
         lastFocus = focus

@@ -1,8 +1,8 @@
-// run: node game/web/sound.test.mjs
+// run: bun game/web/src/sound.test.ts
 import assert from 'node:assert/strict'
-import { MUSIC, SOUNDS, find_sounds, make_music, make_samples, note_hz } from './sound.js'
+import { MUSIC, SOUNDS, find_sounds, make_music, make_samples, note_hz, type Heard } from './sound.ts'
 
-const peak = samples => samples.reduce((most, value) => {
+const peak = (samples: Float32Array) => samples.reduce((most, value) => {
   assert(Number.isFinite(value))
   return Math.max(most, Math.abs(value))
 }, 0)
@@ -19,8 +19,8 @@ for (const [name, song] of Object.entries(MUSIC)) {
   assert(loudest > 0.2 && loudest <= 1, `${name} ${loudest}`)
 }
 
-const still = { floor: 1, height: 0, swing_ms: 380, is_power: 0, safe_ms: 0, fall_ms: 0, power_part: 0, stones: 0, explosions: 0, bolts: 0, glows: 0, chests: 0, foes: [] }
-const hears = (old, now, names) => assert.deepEqual([...find_sounds({ ...still, ...old }, { ...still, ...now })].sort(), names.sort())
+const still: Heard = { floor: 1, height: 0, swing_ms: 380, is_power: 0, safe_ms: 0, fall_ms: 0, power_part: 0, stones: 0, explosions: 0, bolts: 0, glows: 0, chests: 0, foes: [] }
+const hears = (old: Partial<Heard>, now: Partial<Heard>, names: string[]) => assert.deepEqual([...find_sounds({ ...still, ...old }, { ...still, ...now })].sort(), names.sort())
 hears({}, {}, [])
 hears({ stones: 3 }, { floor: 2 }, [])
 hears({}, { height: 2 }, ['jump'])
@@ -44,7 +44,7 @@ hears({ heals: 0, is_guard: false }, { heals: 1, is_guard: false }, ['heal'])
 hears({ chills: 0 }, { chills: 1 }, ['chill'])
 hears({ is_guard: false, is_rage: true }, { is_guard: true, is_rage: false }, ['guard'])
 hears({ is_guard: true, is_rage: false }, { is_guard: false, is_rage: true }, ['rage'])
-const foe = (state, state_ms = 0, hp = 1) => ({ state, state_ms, hp })
+const foe = (state: number, state_ms = 0, hp = 1) => ({ state, state_ms, hp })
 hears({ foes: [foe(1)] }, { foes: [foe(1), foe(5)] }, ['wall_crack'])
 hears({ foes: [foe(1)] }, { foes: [foe(4, 0, 0)] }, ['hit', 'monster_fall'])
 hears({ foes: [foe(2, 440)] }, { foes: [foe(3)] }, ['monster_attack'])

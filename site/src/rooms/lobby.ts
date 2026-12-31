@@ -23,7 +23,7 @@ const MAX_TEXT_LENGTH = 64
 export const CODE_SIGNS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 export const CODE_LENGTH = 5
 
-// why the server closed the connection. game/web/party.js has a text for each
+// why the server closed the connection. game/web/src/party.ts has a text for each
 export const CLOSE_STOPPING = 1001
 export const CLOSE_BAD_MESSAGE = 1002
 export const CLOSE_BROKEN = 1011

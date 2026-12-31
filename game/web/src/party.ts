@@ -1,8 +1,56 @@
 // playing with friends: the choice at the dungeon gate, the room with its code, and fighting together in the dungeon.
 // the server decides everything (site/src/rooms/lobby.ts + party_game.ts), this window shows it and sends only keys.
-// must be loaded before map.js, so that no key reaches the game while the window is open
-import catalog from './art/catalog.js'
-import { KEY_BITS } from './room_view.js'
+// must be loaded before map.ts, so that no key reaches the game while the window is open
+import catalog from '../art/catalog.js'
+import type { CloudSync } from './account.ts'
+import type { HelperOverlay, PartyOverlays } from './map.ts'
+import { KEY_BITS } from './room_view.ts'
+import type { Point, Timer } from './types.ts'
+
+// the messages of site/src/rooms/lobby.ts. the edge to the server: they come in as JSON
+interface Seat { seat: number; name: string; hero: string; level: number; floor: number; is_ready: boolean }
+interface HelperCard { plate: number; name: string; hero: string; role: string; rank: string; level: number; price: number }
+interface RoomHelper extends HelperCard { owner_seat: number; owner_name: string }
+interface HelperOffer extends HelperCard { taken: boolean }
+interface RoomMessage {
+  t: 'room'
+  code: string
+  me: number
+  count: number
+  is_playing: boolean
+  seats: Seat[]
+  helpers?: RoomHelper[]
+  my_offers?: { gold: number; offers: HelperOffer[] } | null
+}
+interface RefusalMessage { t: 'no'; why: string; seconds?: number }
+type ServerMessage =
+  | RoomMessage
+  | RefusalMessage
+  | { t: 'hello'; version: number; heroes: { id: string; label: string }[] }
+  | { t: 'notice'; text: string }
+  | { t: 'helper_skip'; why: string; owner_name: string; name: string }
+  | { t: 'done'; why?: string; watching?: boolean }
+type ClientMessage =
+  | { t: 'new' | 'leave' }
+  | { t: 'join'; code: string }
+  | { t: 'ready'; on: boolean }
+  | { t: 'hero'; id: string }
+  | { t: 'helper_add' | 'helper_remove'; plate: number }
+
+// the numbers of read_surface_tick, as the server sent them at t
+interface Snapshot { t: number; state: number[] }
+interface PartyOptions {
+  account: CloudSync
+  save: () => void
+  // gives back the keys of windows that were opened or closed here
+  apply_state?: (floats: Float32Array, text: Uint8Array) => number
+  // x, y and facing after a walk past the walls
+  walk_local?: (x: number, y: number, dx: number, dy: number, ms: number) => number[] | null
+  on_start?: () => void
+  on_rejoin_start?: () => void
+  on_other_tab?: () => void
+  on_end?: () => Promise<void>
+}
 
 export const PARTY_VERSION = 4
 
@@ -13,6 +61,8 @@ const NO_CODE = 'new'
 // same numbers as DOOR_REACH and DOOR_AWAY in dungeon.blood
 const GATE_REACH = 44
 const GATE_AWAY = 60
+// the "X With friends" hint shows this close to the gate
+const GATE_HINT = 140
 const IS_GATE = 3
 // faster than any hero, so the question always comes before blood lets him in
 const MAX_SPEED = 0.35
@@ -63,14 +113,14 @@ const WALKED_MS = 600
 const DOWN = 2
 const REMOTE_SNAP_PX = 300
 
-const REFUSALS = {
+const REFUSALS: Record<string, ((message: RefusalMessage) => string) | undefined> = {
   code: () => 'No room has this code. Check it with your friend.',
   full: () => 'This room is full. 3 friends are the most.',
   wait: ({ seconds }) => `Too many wrong codes. Try again in ${seconds} seconds.`,
   rooms: () => 'All rooms are taken. Try again in a few minutes.',
   hero: () => 'Could not load your hero. Try again.',
 }
-const CLOSED = {
+const CLOSED: Record<number, string | undefined> = {
   1001: 'The game was updated. Your hero is back in town with what he had.',
   1002: 'The room closed because of a bad message.',
   1011: 'The room stopped. Please make a new one.',
@@ -78,7 +128,7 @@ const CLOSED = {
   4001: 'Nobody did anything for a long time. The room is closed.',
 }
 
-function encode_party_keys(dx, dy, held, seq) {
+function encode_party_keys(dx: number, dy: number, held: number, seq: number) {
   const buf = new ArrayBuffer(PARTY_CLIENT_MSG_BYTES)
   const view = new DataView(buf)
   view.setUint8(0, MSG_PARTY_KEYS)
@@ -91,10 +141,10 @@ function encode_party_keys(dx, dy, held, seq) {
 }
 
 // linearly interpolate two snapshots 100 ms in the past
-function pick_interp_pair(history, now) {
+function pick_interp_pair(history: Snapshot[], now: number) {
   if (history.length === 0) return null
   const late = now - INTERP_DELAY_MS
-  const last = history.at(-1)
+  const last = history.at(-1)!
   if (late <= history[0].t) return { a: history[0], b: history[0], part: 0 }
   if (late >= last.t) return { a: last, b: last, part: 0 }
   const i = history.findLastIndex(sample => sample.t <= late)
@@ -104,7 +154,7 @@ function pick_interp_pair(history, now) {
   return { a, b, part: (late - a.t) / (b.t - a.t) }
 }
 
-function lerp_pos(ax, ay, bx, by, part) {
+function lerp_pos(ax: number, ay: number, bx: number, by: number, part: number): Point {
   if (Math.hypot(bx - ax, by - ay) > REMOTE_SNAP_PX) return [bx, by]
   return [ax + (bx - ax) * part, ay + (by - ay) * part]
 }
@@ -187,16 +237,16 @@ const HTML = `
 
 const STILL_AWAY = 'Your hero is still in the dungeon with friends. Go back to that tab, or wait here until he is home.'
 
-const wait_ms = ms => new Promise(resolve => { setTimeout(resolve, ms) })
+const wait_ms = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms) })
 
-function set_room_in_address(code) {
+function set_room_in_address(code: string) {
   const address = new URL(location.href)
   if (code) address.searchParams.set('room', code)
   else address.searchParams.delete('room')
   history.replaceState(history.state, '', address)
 }
 
-function show_picture(el, hero) {
+function show_picture(el: HTMLElement, hero: string) {
   const file = catalog.heroes_map[hero]?.file
   el.style.backgroundImage = file ? `url('./art/${file}')` : ''
 }
@@ -207,14 +257,14 @@ dialog.className = 'party'
 dialog.innerHTML = HTML
 document.body.append(dialog)
 
-// compact bar shown during a live dungeon party (map.js draws the game underneath)
+// compact bar shown during a live dungeon party (map.ts draws the game underneath)
 const playing_bar = document.createElement('div')
 playing_bar.className = 'party_playing_bar'
 playing_bar.hidden = true
 playing_bar.innerHTML = '<span class="party_bar_label">Room <span class="party_code"></span></span><button class="party_button" type="button">Leave</button>'
 document.body.append(playing_bar)
-const playing_label_el = playing_bar.querySelector('.party_bar_label')
-playing_bar.querySelector('button').addEventListener('click', () => {
+const playing_label_el = playing_bar.querySelector('.party_bar_label')!
+playing_bar.querySelector('button')!.addEventListener('click', () => {
   leave_party()
 })
 
@@ -225,10 +275,10 @@ down_banner.hidden = true
 down_banner.setAttribute('role', 'status')
 down_banner.innerHTML = '<p class="party_down_title">A friend can help you up</p><p class="party_down_time"></p><div class="party_revive_bar" hidden><div class="party_revive_fill"></div></div>'
 document.body.append(down_banner)
-const down_title_el = down_banner.querySelector('.party_down_title')
-const down_time_el = down_banner.querySelector('.party_down_time')
-const down_bar_el = down_banner.querySelector('.party_revive_bar')
-const down_fill_el = down_banner.querySelector('.party_revive_fill')
+const down_title_el = down_banner.querySelector('.party_down_title')!
+const down_time_el = down_banner.querySelector('.party_down_time')!
+const down_bar_el = down_banner.querySelector<HTMLElement>('.party_revive_bar')!
+const down_fill_el = down_banner.querySelector<HTMLElement>('.party_revive_fill')!
 
 // banner shown to a dead player watching friends until they return
 const watch_banner = document.createElement('div')
@@ -244,7 +294,7 @@ lost_banner.hidden = true
 lost_banner.setAttribute('role', 'status')
 lost_banner.innerHTML = '<p class="party_lost_title">Connection lost</p><p class="party_lost_time"></p>'
 document.body.append(lost_banner)
-const lost_time_el = lost_banner.querySelector('.party_lost_time')
+const lost_time_el = lost_banner.querySelector('.party_lost_time')!
 
 // short notice when a friend loses connection or comes back
 const party_toast = document.createElement('div')
@@ -252,9 +302,9 @@ party_toast.className = 'party_toast'
 party_toast.hidden = true
 party_toast.setAttribute('role', 'status')
 document.body.append(party_toast)
-let toast_timer = null
+let toast_timer: Timer | null = null
 
-function show_party_toast(text) {
+function show_party_toast(text: string) {
   party_toast.textContent = text
   party_toast.hidden = false
   // an open window covers everything outside of it
@@ -267,7 +317,7 @@ function show_party_toast(text) {
   }, TOAST_SHOW_MS)
 }
 
-function save_rejoin_code(code) {
+function save_rejoin_code(code: string) {
   try {
     if (code) sessionStorage.setItem(REJOIN_KEY, code)
     else sessionStorage.removeItem(REJOIN_KEY)
@@ -317,9 +367,10 @@ function update_party_banners() {
   if (revive_part > 0) down_fill_el.style.width = `${Math.min(100, revive_part * 100)}%`
 }
 
-const find = selector => dialog.querySelector(selector)
-const views = [...dialog.querySelectorAll('[data-view]')]
-const code_input = find('#party_code')
+// for what is always in HTML above
+const find = <T extends HTMLElement = HTMLElement>(selector: string) => dialog.querySelector<T>(selector)!
+const views = [...dialog.querySelectorAll<HTMLElement>('[data-view]')]
+const code_input = find<HTMLInputElement>('#party_code')
 const message_el = find('.party_message')
 const status_el = find('.party_status')
 const ready_button = find('[data-do="ready"]')
@@ -329,18 +380,19 @@ const offer_list_el = find('.party_offer_list')
 const offers_gold_el = find('.party_offers_gold')
 
 let view = ''
-let account = null
+// set by create_party, before anything here can run
+let account: CloudSync = null!
 let save = () => {}
-let apply_party_state = () => false
-let walk_local = () => null
+let apply_party_state: NonNullable<PartyOptions['apply_state']> = () => 0
+let walk_local: NonNullable<PartyOptions['walk_local']> = () => null
 let on_party_start = () => {}
 let on_rejoin_start = () => {}
 let on_other_tab = () => {}
-let on_party_end = () => {}
-let socket = null
+let on_party_end: () => Promise<void> | void = () => {}
+let socket: WebSocket | null = null
 // the last { t: 'room' } of the server, null outside of a room
-let room = null
-let heroes = []
+let room: RoomMessage | null = null
+let heroes: { id: string; label: string }[] = []
 // true while fighting together inside the real dungeon (dialog is closed)
 let is_playing = false
 let is_watching = false
@@ -352,8 +404,8 @@ let reconnect_code = ''
 let reconnect_attempt = 0
 let reconnect_deadline_ms = 0
 let reconnect_next_ms = 0
-let reconnect_timer = null
-let reconnect_tick_timer = null
+let reconnect_timer: Timer | null = null
+let reconnect_tick_timer: Timer | null = null
 let my_who = 0
 let watch_who = 0
 let version_mismatch = false
@@ -366,7 +418,7 @@ let sent_held = 0
 let heard_ms = 0
 
 // latest server state + history for 100 ms late rendering of others & monsters
-let last_tick_state = null
+let last_tick_state: number[] | null = null
 let last_floor = -1
 let server_x = 0
 let server_y = 0
@@ -375,22 +427,22 @@ let pred_x = 0
 let pred_y = 0
 let pred_facing = 0
 let has_pos = false
-let state_history = []
-let last_places = []
-let last_falls = []
+let state_history: Snapshot[] = []
+let last_places: number[] = []
+let last_falls: number[] = []
 let last_stairs_wait_ms = 0
 let last_stairs_miss_bits = 0
 let last_lost_bits = 0
 let has_seen_state = false
 // by place, from the start of the trip: seats get empty when somebody leaves
-let names = []
-let seat_heroes = []
+let names: string[] = []
+let seat_heroes: string[] = []
 // where my hero walked here in the last moments, to compare with where the server says he is
-let walked = []
+let walked: { t: number; x: number; y: number }[] = []
 let is_still = false
 let window_keys = 0
 
-function show_view(name) {
+function show_view(name: string) {
   if (view === name && dialog.open) return
   view = name
   for (const el of views) el.hidden = el.dataset.view !== name
@@ -408,18 +460,18 @@ function show_friends(text = '') {
   show_view('friends')
 }
 
-function show_busy(text, can_close = true) {
+function show_busy(text: string, can_close = true) {
   find('[data-view="busy"] .party_text').textContent = text
   find('[data-view="busy"] button').hidden = !can_close
   show_view('busy')
   if (!can_close) dialog.closedBy = 'none'
 }
 
-const is_busy_with = text => dialog.open && view === 'busy' && find('[data-view="busy"] .party_text').textContent === text
+const is_busy_with = (text: string) => dialog.open && view === 'busy' && find('[data-view="busy"] .party_text').textContent === text
 
-function show_login(code) {
+function show_login(code: string) {
   // after the hash, which login.tsx reads. the server never sees it
-  find('[data-view="login"] a').href = `/login#room=${code || NO_CODE}`
+  find<HTMLAnchorElement>('[data-view="login"] a').href = `/login#room=${code || NO_CODE}`
   show_view('login')
 }
 
@@ -449,7 +501,7 @@ function update_lost_banner() {
     : `Trying again... · ${left_s}s left`
 }
 
-function start_reconnect(code) {
+function start_reconnect(code: string) {
   if (is_other_tab || is_leaving || version_mismatch) return
   if (!is_reconnecting) {
     is_reconnecting = true
@@ -502,7 +554,7 @@ async function try_reconnect() {
   }
 }
 
-async function try_rejoin_on_reload(code) {
+async function try_rejoin_on_reload(code: string) {
   on_rejoin_start()
   show_busy('Rejoining your room...', false)
   save_rejoin_code(code)
@@ -527,7 +579,7 @@ async function try_rejoin_on_reload(code) {
 }
 
 // code is empty for a new room
-async function enter(code) {
+async function enter(code: string) {
   const mine = ++attempt
   const is_old = () => mine !== attempt
   show_busy('Saving your hero...')
@@ -564,7 +616,7 @@ async function enter(code) {
 function connect() {
   if (socket?.readyState === WebSocket.OPEN) return
   disconnect()
-  return new Promise((resolve, reject) => {
+  return new Promise<unknown>((resolve, reject) => {
     // the dev server (vite) has no rooms, and leaves the question open for ever
     setTimeout(() => {
       reject(new Error('no answer'))
@@ -582,7 +634,7 @@ function connect() {
   })
 }
 
-function send(message) {
+function send(message: ClientMessage | ArrayBuffer) {
   if (socket?.readyState === WebSocket.OPEN) socket.send(message instanceof ArrayBuffer ? message : JSON.stringify(message))
 }
 
@@ -642,7 +694,7 @@ async function come_home(text = '') {
   else dialog.close()
 }
 
-function handle_close(code) {
+function handle_close(code: number) {
   socket = null
   if (version_mismatch) {
     stop_reconnect()
@@ -700,12 +752,12 @@ setInterval(() => {
 
 // ---- what the server says
 
-function receive(data) {
+function receive(data: string | ArrayBuffer) {
   if (data instanceof ArrayBuffer) {
     receive_binary(new Uint8Array(data))
     return
   }
-  const message = JSON.parse(data)
+  const message = JSON.parse(data) as ServerMessage
   if (message.t === 'hello') {
     if (message.version !== PARTY_VERSION) {
       version_mismatch = true
@@ -765,7 +817,7 @@ function receive(data) {
   }
 }
 
-function receive_binary(bytes) {
+function receive_binary(bytes: Uint8Array) {
   heard_ms = performance.now()
   if (bytes.byteLength < PARTY_STATE_HEADER_BYTES) return
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
@@ -831,7 +883,7 @@ function receive_binary(bytes) {
   window_keys |= apply_party_state(floats, text)
 }
 
-function show_room(next) {
+function show_room(next: RoomMessage) {
   if (!room) {
     attempt++
     set_room_in_address(next.code)
@@ -842,20 +894,20 @@ function show_room(next) {
   update_playing_bar()
   if (room.is_playing) return start_playing()
 
-  const me = room.seats.find(({ seat }) => seat === room.me)
+  const me = room.seats.find(({ seat }) => seat === room!.me)!
   const room_helpers = room.helpers ?? []
   const filled = room.seats.length + room_helpers.length
   const has_empty = filled < PLACES
   if (!has_empty) is_picking_helper = false
   let helper_cursor = 0
   find('.party_places').replaceChildren(...Array.from({ length: PLACES }, (_, i) => {
-    const player = room.seats.find(({ seat }) => seat === i + 1)
+    const player = room!.seats.find(({ seat }) => seat === i + 1)
     if (player) return build_place(player, null, false)
     const helper = room_helpers[helper_cursor++] ?? null
     return build_place(null, helper, has_empty)
   }))
   render_offers(has_empty)
-  heroes_el.querySelector(`[value="${me.hero}"]`).checked = true
+  heroes_el.querySelector<HTMLInputElement>(`[value="${me.hero}"]`)!.checked = true
   ready_button.textContent = me.is_ready ? 'Not ready' : 'Ready'
   ready_button.classList.toggle('is_primary', !me.is_ready)
   const status = room.count > 0 ? `Going in: ${room.count}`
@@ -867,11 +919,11 @@ function show_room(next) {
   show_view('room')
 }
 
-function build_place(player, helper, can_add_helper) {
-  const make = (tag, name, text) => Object.assign(document.createElement(tag), { className: name, textContent: text })
+function build_place(player: Seat | null, helper: RoomHelper | null, can_add_helper: boolean) {
+  const make = <K extends keyof HTMLElementTagNameMap>(tag: K, name: string, text: string) => Object.assign(document.createElement(tag), { className: name, textContent: text })
   const li = make('li', 'party_place', '')
   if (helper) {
-    const is_mine = helper.owner_seat === room.me
+    const is_mine = helper.owner_seat === room!.me
     li.classList.add('is_helper')
     if (is_mine) li.classList.add('is_me')
     const picture = make('span', 'party_picture', '')
@@ -904,7 +956,7 @@ function build_place(player, helper, can_add_helper) {
     return li
   }
   li.classList.toggle('is_ready', player.is_ready)
-  li.classList.toggle('is_me', player.seat === room.me)
+  li.classList.toggle('is_me', player.seat === room!.me)
   const picture = make('span', 'party_picture', '')
   picture.setAttribute('aria-hidden', 'true')
   show_picture(picture, player.hero)
@@ -912,25 +964,25 @@ function build_place(player, helper, can_add_helper) {
   li.append(
     picture,
     make('bdi', 'party_name', player.name),
-    make('span', 'party_label', player.seat === room.me ? `${label} (you)` : label),
+    make('span', 'party_label', player.seat === room!.me ? `${label} (you)` : label),
     make('span', 'party_numbers', `Level ${player.level} · ${player.floor > 0 ? `Floor ${player.floor}` : 'No floor yet'}`),
     make('span', 'party_ready', player.is_ready ? 'Ready' : 'Not ready'),
   )
   return li
 }
 
-function render_offers(has_empty) {
+function render_offers(has_empty: boolean) {
   const mine = room?.my_offers
   offers_el.hidden = !is_picking_helper || !mine || !has_empty
   if (offers_el.hidden) return
-  const make = (tag, name, text) => Object.assign(document.createElement(tag), { className: name, textContent: text })
-  offers_gold_el.textContent = `Gold: ${mine.gold}`
-  offer_list_el.replaceChildren(...mine.offers.map((offer) => {
+  const make = <K extends keyof HTMLElementTagNameMap>(tag: K, name: string, text: string) => Object.assign(document.createElement(tag), { className: name, textContent: text })
+  offers_gold_el.textContent = `Gold: ${mine!.gold}`
+  offer_list_el.replaceChildren(...mine!.offers.map((offer) => {
     const li = make('li', 'party_offer', '')
     const picture = make('span', 'party_picture', '')
     picture.setAttribute('aria-hidden', 'true')
     show_picture(picture, offer.hero)
-    const can_afford = mine.gold >= offer.price
+    const can_afford = mine!.gold >= offer.price
     const btn = make('button', 'party_button is_small', offer.taken ? 'In room' : !can_afford ? 'Not enough gold' : 'Hire')
     btn.type = 'button'
     btn.disabled = offer.taken || !can_afford
@@ -969,8 +1021,8 @@ function start_playing() {
   // who stayed behind is told while the room closes
   document.body.append(party_toast)
   if (is_playing) {
-    save_rejoin_code(room.code)
-    set_room_in_address(room.code)
+    save_rejoin_code(room!.code)
+    set_room_in_address(room!.code)
     update_playing_bar()
     playing_bar.hidden = false
     if (dialog.open) dialog.close()
@@ -978,8 +1030,8 @@ function start_playing() {
   }
   is_playing = true
   is_watching = false
-  save_rejoin_code(room.code)
-  const sorted = [...room.seats].sort((a, b) => a.seat - b.seat)
+  save_rejoin_code(room!.code)
+  const sorted = [...room!.seats].sort((a, b) => a.seat - b.seat)
   names = sorted.map(({ name }) => name)
   seat_heroes = sorted.map(({ hero }) => hero)
   update_playing_bar()
@@ -988,7 +1040,7 @@ function start_playing() {
   on_party_start()
 }
 
-function send_party_keys(dx, dy, actions) {
+function send_party_keys(dx: number, dy: number, actions: number) {
   if (is_watching || is_reconnecting) return
   const held = actions & ALLOWED_PARTY_KEYS_MASK
   const taps = held & ALL_TAPS
@@ -1000,10 +1052,10 @@ function send_party_keys(dx, dy, actions) {
   send(encode_party_keys(dx, dy, held, ++seq))
 }
 
-// build the state array for map.js:
+// build the state array for map.ts:
 // - my own hero uses locally predicted (pred_x, pred_y, pred_facing)
 // - monsters and other heroes are drawn 100 ms late between two known snapshots
-function build_draw_state(now) {
+function build_draw_state(now: number) {
   if (!last_tick_state) return null
   const out = last_tick_state.slice()
   if (!is_watching) {
@@ -1058,9 +1110,9 @@ function get_friend_names() {
   return names.filter((_, i) => i !== watch_who && [1, DOWN].includes(last_places[i * 2]))
 }
 
-function get_party_overlays() {
+function get_party_overlays(): PartyOverlays | null {
   if (!room || !is_playing || !last_tick_state) return null
-  const helpers = []
+  const helpers: HelperOverlay[] = []
   for (let i = 0; i < names.length; i += 1) {
     if (i === watch_who || ![1, DOWN].includes(last_places[i * 2])) continue
     helpers.push({
@@ -1084,8 +1136,8 @@ function get_party_overlays() {
   return { helpers, stairs_wait_text }
 }
 
-// called every frame by window.js while in a party dungeon
-function tick_party(dx, dy, actions, ms) {
+// called every frame by window.ts while in a party dungeon
+function tick_party(dx: number, dy: number, actions: number, ms: number) {
   send_party_keys(dx, dy, actions | window_keys)
   window_keys = 0
   if (has_pos && ms > 0) {
@@ -1120,7 +1172,7 @@ function tick_party(dx, dy, actions, ms) {
   return build_draw_state(performance.now())
 }
 
-// capture on window and before map.js: keys stay in the lobby dialog while open
+// capture on window and before map.ts: keys stay in the lobby dialog while open
 addEventListener('keydown', e => {
   if (!dialog.open) return
   if (e.code === 'Escape' && is_picking_helper) {
@@ -1136,7 +1188,7 @@ addEventListener('keydown', e => {
 
 async function copy_link() {
   // with index.html it also works on the dev server
-  const link = `${location.origin}/game/index.html?room=${room.code}`
+  const link = `${location.origin}/game/index.html?room=${room!.code}`
   try {
     await navigator.clipboard.writeText(link)
     status_el.textContent = 'Link copied. Send it to a friend.'
@@ -1146,7 +1198,7 @@ async function copy_link() {
   }
 }
 
-const ACTIONS = {
+const ACTIONS: Record<string, (() => void) | undefined> = {
   alone: () => { dialog.close(); let_in() },
   // a guest hears it before typing anything
   friends: () => account.getState() === 'guest' ? show_login('') : show_friends(),
@@ -1155,33 +1207,34 @@ const ACTIONS = {
   open_hire: () => {
     is_picking_helper = true
     render_offers((room?.seats.length ?? 0) + (room?.helpers?.length ?? 0) < PLACES)
-    offer_list_el.querySelector('button:not(:disabled)')?.focus()
+    offer_list_el.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
   },
   cancel_hire: () => {
     is_picking_helper = false
     render_offers(true)
     find('[data-do="open_hire"]')?.focus()
   },
-  ready: () => send({ t: 'ready', on: !room.seats.find(({ seat }) => seat === room.me).is_ready }),
+  ready: () => send({ t: 'ready', on: !room!.seats.find(({ seat }) => seat === room!.me)!.is_ready }),
   reload: () => location.reload(),
   close: () => dialog.close(),
 }
 dialog.addEventListener('click', e => {
-  const hire_btn = e.target.closest('[data-hire-plate]')
+  const target = e.target as Element
+  const hire_btn = target.closest<HTMLButtonElement>('[data-hire-plate]')
   if (hire_btn && !hire_btn.disabled) {
     send({ t: 'helper_add', plate: Number(hire_btn.dataset.hirePlate) })
     is_picking_helper = false
     render_offers(true)
     return
   }
-  const remove_btn = e.target.closest('[data-remove-plate]')
+  const remove_btn = target.closest<HTMLElement>('[data-remove-plate]')
   if (remove_btn) {
     send({ t: 'helper_remove', plate: Number(remove_btn.dataset.removePlate) })
     return
   }
-  ACTIONS[e.target.closest('[data-do]')?.dataset.do]?.()
+  ACTIONS[target.closest<HTMLElement>('[data-do]')?.dataset.do!]?.()
 })
-heroes_el.addEventListener('change', e => send({ t: 'hero', id: e.target.value }))
+heroes_el.addEventListener('change', e => send({ t: 'hero', id: (e.target as HTMLInputElement).value }))
 code_input.addEventListener('input', () => {
   code_input.removeAttribute('aria-invalid')
   message_el.textContent = ''
@@ -1211,13 +1264,25 @@ dialog.addEventListener('close', () => {
 let has_rooms = false
 fetch('/api/rooms')
   .then(response => response.json())
-  .then(answer => { has_rooms = answer.has_rooms === true })
+  .then((answer: { has_rooms?: boolean }) => { has_rooms = answer.has_rooms === true })
   .catch(error => console.warn('party:rooms', error))
 
-const gate = { is_town: false, x: 0, y: 0, hero_x: 0, hero_y: 0, is_off: false, let_in_until: 0 }
+const gate = { is_town: false, x: 0, y: 0, hero_x: 0, hero_y: 0, is_off: false, let_in_until: 0, is_asking: false }
+// near the gate a hint shows: X (or a click on it) opens the friends window. walking in is alone
+function ask_at_gate(e: KeyboardEvent | PointerEvent) {
+  if (!gate.is_asking || dialog.open || (e as KeyboardEvent).repeat) return
+  const is_key = e.type === 'keydown' && ((e as KeyboardEvent).code === 'KeyX' || (e as KeyboardEvent).code === 'Enter')
+  const is_tap = e.type === 'pointerdown' && (e.target as Element).closest?.('.map_prompt')
+  if (!is_key && !is_tap) return
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  is_by_button = false
+  ACTIONS.friends?.()
+}
+for (const type of ['keydown', 'pointerdown'] as const) addEventListener(type, ask_at_gate, { capture: true })
 // on a touch screen nobody walks in, blood has a button there (enter_btn)
 let is_by_button = false
-const find_gate_button = () => [...document.querySelectorAll('#access button')]
+const find_gate_button = () => [...document.querySelectorAll<HTMLElement>('#access button')]
   .find(button => (button.getAttribute('aria-label') || button.textContent) === 'Dungeon')
 
 function let_in() {
@@ -1227,23 +1292,23 @@ function let_in() {
   gate.let_in_until = 0
 }
 
-function catch_gate_button(e) {
+function catch_gate_button(e: PointerEvent) {
   if (!has_rooms || dialog.open || !gate.is_town || performance.now() < gate.let_in_until) return
   const button = find_gate_button()
   if (!button) return
   // blood draws the button, the real one lies unseen above it and lets taps through
   const { left, right, top, bottom } = button.getBoundingClientRect()
-  const is_hit = e.target.closest?.('#surface') && e.clientX >= left && e.clientX <= right && e.clientY >= top && e.clientY <= bottom
+  const is_hit = (e.target as Element).closest?.('#surface') && e.clientX >= left && e.clientX <= right && e.clientY >= top && e.clientY <= bottom
   if (e.target !== button && !is_hit) return
   e.stopImmediatePropagation()
   if (e.type !== 'click') return
   is_by_button = true
   show_view('gate')
 }
-for (const type of ['pointerdown', 'click']) addEventListener(type, catch_gate_button, { capture: true })
+for (const type of ['pointerdown', 'click'] as const) addEventListener(type, catch_gate_button, { capture: true })
 
 // account has getState() and sendLastSave(), save() hands it what the game has now
-export function create_party(options) {
+export function create_party(options: PartyOptions) {
   ({ account, save } = options)
   if (options.apply_state) apply_party_state = options.apply_state
   if (options.walk_local) walk_local = options.walk_local
@@ -1267,7 +1332,7 @@ export function create_party(options) {
       show_busy('Rejoining your room...', false)
       setTimeout(() => { void try_rejoin_on_reload(wanted) })
     } else {
-      // after window.js is ready: a save asks for all of it
+      // after window.ts is ready: a save asks for all of it
       setTimeout(() => { void enter(wanted) })
     }
   }
@@ -1280,7 +1345,7 @@ export function create_party(options) {
     overlays: get_party_overlays,
     watch_hero: () => is_watching ? (seat_heroes[watch_who] ?? null) : null,
     // after each tick. the numbers are those of read_surface_tick
-    see(state) {
+    see(state: number[]) {
       if (is_playing) return
       // the game was opened while he is still down there: nothing moves until he is home, so it says why
       const is_away = !is_reconnecting && account.isInParty()
@@ -1291,19 +1356,18 @@ export function create_party(options) {
       if (!gate.is_town) { gate.is_off = false; gate.let_in_until = 0 }
       else if (Math.hypot(hero_x - gate.x, hero_y - gate.y) > GATE_AWAY) gate.is_off = true
     },
-    // before each tick: gives back where he walks. just before blood would let him in, it asks first
-    at_gate(dx, dy, ms) {
-      if (!has_rooms || !gate.is_town || !gate.is_off || dialog.open || is_playing) return [dx, dy]
+    // before each tick: gives back where he walks. near the gate a hint offers friends, walking on goes in alone
+    is_asking: () => gate.is_asking,
+    at_gate(dx: number, dy: number, _ms: number): Point {
+      gate.is_asking = false
+      if (!has_rooms || !gate.is_town || dialog.open || is_playing) return [dx, dy]
       const x = gate.x - gate.hero_x
       const y = gate.y - gate.hero_y
-      const to_gate = part => Math.abs(part) < 4 ? 0 : Math.sign(part)
-      // "Alone": he goes the last steps by himself
+      const to_gate = (part: number) => Math.abs(part) < 4 ? 0 : Math.sign(part)
+      // "Alone" from the touch button: he goes the last steps by himself
       if (performance.now() < gate.let_in_until) return [to_gate(x), to_gate(y)]
-      const is_near = Math.hypot(x, y) < GATE_REACH + 4 + ms * MAX_SPEED
-      if (!is_near || dx * x + dy * y <= 0) return [dx, dy]
-      is_by_button = false
-      show_view('gate')
-      return [0, 0]
+      gate.is_asking = Math.hypot(x, y) < GATE_HINT
+      return [dx, dy]
     },
   }
 }

@@ -1,8 +1,10 @@
+import type { GameExports } from './types.ts'
+
 const decoder = new TextDecoder()
 
 // Reads `@__blood_last_trap = { i32 kind, i32 expr_id, ptr fn_name_or_id, i32 fn_len }`
 // from freestanding wasm32 linear memory (16 bytes, align 4).
-export function decodeTrap(exports) {
+export function decodeTrap(exports: GameExports) {
   if (!exports || typeof exports.__blood_last_trap_ptr !== 'function' || !exports.memory) return null
   const ptr = exports.__blood_last_trap_ptr() >>> 0
   const buf = exports.memory.buffer
@@ -19,7 +21,7 @@ export function decodeTrap(exports) {
   return { kind, exprId, fnWord, fnLen, fn }
 }
 
-export function formatTrap(exports, err) {
+export function formatTrap(exports: GameExports, err: unknown) {
   const trap = decodeTrap(exports)
   if (!trap || (!trap.kind && !trap.exprId && !trap.fnWord && !trap.fnLen)) {
     return err instanceof Error ? err : Error(String(err))
