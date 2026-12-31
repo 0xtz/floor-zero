@@ -4,6 +4,7 @@ import { get_db_pool } from './db'
 // a crashed server stops heartbeating; after 15 s the lock is treated as gone
 export const PARTY_LOCK_STALE_SECONDS = 15
 export const PARTY_LOCK_STALE_MS = PARTY_LOCK_STALE_SECONDS * 1000
+// a running party says so this often
 export const PARTY_HEARTBEAT_MS = 5_000
 export const PARTY_COL_RETRY_MS = 60_000
 

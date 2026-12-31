@@ -70,14 +70,6 @@ const HTML = `
     <h1 class="party_title">Opened in another tab</h1>
     <p class="party_text">You opened this hero in another tab, so you left this one.</p>
     <button class="party_button is_primary" type="button" data-do="reload">Reload this tab</button>
-  </section>
-  <section class="party_walk" data-view="walk" tabindex="-1" aria-label="Floor 6 with friends">
-    <div></div>
-    <div class="party_bar">
-      <p>Room <span class="party_code"></span></p>
-      <p class="party_hint"></p>
-      <button class="party_button" type="button" data-do="close">Leave</button>
-    </div>
   </section>`
 
 export function set_room_in_address(code: string) {
@@ -116,9 +108,8 @@ export function show_view(name: string) {
   if (view === name && dialog.open) return
   view = name
   for (const el of views) el.hidden = el.dataset.view !== name
-  dialog.classList.toggle('is_walking', name === 'walk')
   // escape goes back to town, but must not throw anybody out of a room or override other-tab lock
-  dialog.closedBy = name === 'room' || name === 'walk' || name === 'other_tab' || name === 'reload' ? 'none' : 'closerequest'
+  dialog.closedBy = name === 'room' || name === 'other_tab' || name === 'reload' ? 'none' : 'closerequest'
   if (!dialog.open) dialog.showModal()
   const first = name === 'friends' && code_input.value ? code_input : find(`[data-view="${name}"] :is(.is_primary, .is_quiet)`)
   first?.focus()

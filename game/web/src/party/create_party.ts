@@ -1,8 +1,9 @@
 // playing with friends: what window.ts gets of it.
 // the server decides everything (site/src/rooms), this only sends keys and shows the answer
+import { DOOR_AWAY } from '../../../../site/src/shared/blood_numbers.ts'
 import type { Point } from '../types.ts'
 import { enter, try_reconnect, try_rejoin_on_reload } from './connection.ts'
-import { CODE, GATE_AWAY, IS_GATE, gate, has_rooms } from './gate.ts'
+import { CODE, IS_GATE, gate, has_rooms } from './gate.ts'
 import { read_rejoin_code } from './rejoin_code.ts'
 import { type PartyOptions, net, party, trip } from './state.ts'
 import { get_friend_names, get_party_overlays, tick_party } from './trip.ts'
@@ -61,7 +62,7 @@ export function create_party(options: PartyOptions) {
       const [hero_x, hero_y] = state
       Object.assign(gate, { hero_x, hero_y, x: state[7], y: state[8], is_town: state[9] === IS_GATE })
       if (!gate.is_town) { gate.is_off = false; gate.let_in_until = 0 }
-      else if (Math.hypot(hero_x - gate.x, hero_y - gate.y) > GATE_AWAY) gate.is_off = true
+      else if (Math.hypot(hero_x - gate.x, hero_y - gate.y) > DOOR_AWAY) gate.is_off = true
     },
     // before each tick: gives back where he walks. near the gate a hint offers friends, walking on goes in alone
     is_asking: () => gate.is_asking,

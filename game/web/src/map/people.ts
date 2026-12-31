@@ -1,8 +1,9 @@
 // draws heroes, helpers and who is for hire
+import { FALL_MS, SAFE_MS, SWING_MS } from '../../../../site/src/shared/blood_numbers.ts'
 import catalog, { type Sheet } from '../../art/catalog.js'
 import { find_sheet, paint, preload } from './art.ts'
 import { faces, helpers, make, make_person, me, offers } from './elements.ts'
-import { DASHES, FALL_MS, GUARDS, IS_ANGRY, IS_DOWN, IS_HIT, SAFE_MS, SWING_MS, WALKS } from './rules.ts'
+import { DASHES, GUARDS, IS_ANGRY, IS_DOWN, IS_HIT, WALKS } from './rules.ts'
 import { last_drawn, reduced_motion, screen } from './state.ts'
 import type { HelperOverlay, Person, Pose } from './types.ts'
 

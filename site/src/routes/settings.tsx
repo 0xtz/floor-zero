@@ -3,7 +3,9 @@ import { Link, createFileRoute, redirect, useNavigate } from '@tanstack/react-ro
 import { SpriteSheet } from '../components/sprite_sheet'
 import { auth_client } from '../lib/auth-client'
 import { auth_only_middleware, fetch_is_authenticated } from '../lib/auth-middleware'
-import { AVATAR_OPTIONS, get_avatar_option, get_hero_skills } from '../lib/avatars'
+import type { HeroStatsRow } from '../lib/save-hero'
+import { AVATAR_OPTIONS, get_avatar_option, get_hero_skills } from '../shared/avatars'
+import { DEFAULT_SOUND, type SoundSettings, read_sound_settings, save_sound_settings } from '../shared/sound_settings'
 
 export const Route = createFileRoute('/settings')({
   server: {
@@ -20,43 +22,12 @@ export const Route = createFileRoute('/settings')({
   component: SettingsPage,
 })
 
-interface HeroStats {
-  avatar_id: string
-  level: number
-  deepest_floor: number
-  gold: number
-  skills: string[]
-}
-
-interface SoundSettings {
-  sound: number
-  music: number
-  is_muted: boolean
-}
-
 type LoadState = 'loading' | 'ready' | 'failed'
 
-// same key, shape and defaults as game/web/src/audio.ts, so the game picks these up when it opens
-const SOUND_STORE_KEY = 'floor_zero_sound'
-const DEFAULT_SOUND: SoundSettings = { sound: 0.6, music: 0.4, is_muted: false }
 const VOLUME_ROWS = [
   { key: 'sound', label: 'Sounds' },
   { key: 'music', label: 'Music' },
 ] as const
-
-function read_sound_settings(): SoundSettings {
-  const settings = { ...DEFAULT_SOUND }
-  try {
-    const saved = JSON.parse(localStorage.getItem(SOUND_STORE_KEY) ?? 'null')
-    for (const key of ['sound', 'music'] as const) {
-      if (saved?.[key] >= 0 && saved[key] <= 1) settings[key] = saved[key]
-    }
-    settings.is_muted = saved?.is_muted === true
-  } catch (error) {
-    console.error('settings:sound_load', error)
-  }
-  return settings
-}
 
 async function save_avatar(avatar_id: string) {
   const response = await fetch('/api/stats', {
@@ -76,7 +47,7 @@ function SettingsPage() {
   const user_name = session?.user?.name ?? ''
 
   // 2. local state
-  const [stats, set_stats] = useState<HeroStats | null>(null)
+  const [stats, set_stats] = useState<HeroStatsRow | null>(null)
   const [load_state, set_load_state] = useState<LoadState>('loading')
   const [saved_avatar_id, set_saved_avatar_id] = useState('explorer')
   const [avatar_id, set_avatar_id] = useState('explorer') // picked, shown before it is saved
@@ -97,7 +68,7 @@ function SettingsPage() {
     fetch('/api/stats', { credentials: 'include' })
       .then((response) => {
         if (!response.ok) throw new Error(`status ${response.status}`)
-        return response.json() as Promise<{ stats: HeroStats | null }>
+        return response.json() as Promise<{ stats: HeroStatsRow | null }>
       })
       .then((data) => {
         if (!active) return
@@ -160,11 +131,7 @@ function SettingsPage() {
   const handle_sound = (change: Partial<SoundSettings>) => {
     const next = { ...sound, ...change }
     set_sound(next)
-    try {
-      localStorage.setItem(SOUND_STORE_KEY, JSON.stringify(next))
-    } catch (error) {
-      console.error('settings:sound_save', error)
-    }
+    save_sound_settings(next)
   }
 
   const handle_sign_out = async () => {

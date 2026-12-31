@@ -1,7 +1,8 @@
 // real page elements for everything Blood draws: focus, clicks, keys and screen readers. one long function, it shares its variables
-import { A11Y_FLAG, CTRL_OVERLAY, EDIT_OP, ROLE } from '../abi.ts'
+import { CTRL_OVERLAY, EDIT_OP, ROLE } from '../abi.ts'
 import { type Commit, type EditorParts, bindEditor } from '../editor.ts'
 import type { Frame, Timer } from '../types.ts'
+import { dressNode, keepAttrs, parkNode, unparkNode } from './access_node.ts'
 import {
   type AccessNode, encoder, ev, focus, isEditableTarget, isFocusVisible, isInputElement, isNavKey,
   isNodeComposing, isTextTarget, keyCode, press,
@@ -67,49 +68,16 @@ export function semantics(
     }
   }
   let modalOpen = false, modalReturnId = 0n, modalReturnEl: HTMLElement | null = null
-  let prevAccessInert = false, prevAccessAriaHidden: string | null = null
-  let prevOverlayRole: string | null = null, prevOverlayAriaModal: string | null = null, prevOverlayTabIndex: string | null = null, prevOverlayAriaLabel: string | null = null
+  let prevAccessInert = false, modalAttrs: ReturnType<typeof keepAttrs> | null = null
   const restoreModalAttrs = () => {
     if (!modalOpen || !accessOverlay) return
     modalOpen = false
     access.inert = !!prevAccessInert
-    if (prevAccessAriaHidden === null) access.removeAttribute?.('aria-hidden')
-    else access.setAttribute?.('aria-hidden', prevAccessAriaHidden)
-    if (prevOverlayRole === null) accessOverlay.removeAttribute?.('role')
-    else accessOverlay.setAttribute?.('role', prevOverlayRole)
-    if (prevOverlayAriaModal === null) accessOverlay.removeAttribute?.('aria-modal')
-    else accessOverlay.setAttribute?.('aria-modal', prevOverlayAriaModal)
-    if (prevOverlayTabIndex === null) accessOverlay.removeAttribute?.('tabindex')
-    else accessOverlay.setAttribute?.('tabindex', prevOverlayTabIndex)
-    if (prevOverlayAriaLabel === null) accessOverlay.removeAttribute?.('aria-label')
-    else accessOverlay.setAttribute?.('aria-label', prevOverlayAriaLabel)
+    modalAttrs?.restore()
   }
   const action = (kind: number, id: bigint) => send(ev.access, kind, Number(id & 0xffffffffn), Number(id >> 32n))
   const inAccess = (target: EventTarget | null) => !!target && containers.some(c => c.contains(target as Node))
   const setClass = (name: string, on: boolean) => { for (const c of containers) c.classList.toggle(name, on) }
-  const parkNode = (b: AccessNode) => {
-    b.dataset.offscreen = '1'
-    b.style.position = 'fixed'
-    b.style.left = '-9999px'
-    b.style.top = '-9999px'
-    b.style.width = '1px'
-    b.style.height = '1px'
-    b.style.opacity = '0'
-    b.style.pointerEvents = 'none'
-    b.style.overflow = 'hidden'
-    b.style.transform = ''
-  }
-  const unparkNode = (b: AccessNode) => {
-    delete b.dataset.offscreen
-    b.style.position = ''
-    b.style.left = ''
-    b.style.top = ''
-    b.style.width = ''
-    b.style.height = ''
-    b.style.opacity = ''
-    b.style.pointerEvents = ''
-    b.style.overflow = ''
-  }
   const clearBlurDrop = (b: HTMLElement) => {
     const entry = pendingBlurDrops.get(b)
     if (!entry) return undefined
@@ -381,45 +349,7 @@ export function semantics(
           clearBlurDrop(b)
           unparkNode(b)
         }
-        const [x, y, w, h] = c.rect
-        b.style.transform = `translate3d(${x}px,${y}px,0)`
-        b.style.width = `${w}px`
-        b.style.height = `${h}px`
-        const disabled = !!(c.flags & A11Y_FLAG.disabled)
-        if (b.disabled !== disabled) b.disabled = disabled
-        const readOnly = !!(c.flags & A11Y_FLAG.readOnly)
-        if (input) {
-          if (b.readOnly !== readOnly) b.readOnly = readOnly
-          // Match View.field: empty editable fields show their label as hint;
-          // read-only fields stay blank. A11yNode carries field_label only.
-          const placeholder = readOnly ? '' : (c.name ?? '')
-          if (b.placeholder !== placeholder) b.placeholder = placeholder
-        }
-        if (b.ariaLabel !== c.name) b.ariaLabel = c.name
-        if (input) b.syncEditor!(c, frame)
-        const isPlainButton = !input && c.role !== ROLE.switch
-        if (isPlainButton && (c.flags & A11Y_FLAG.selectable)) b.ariaPressed = String(!!(c.flags & A11Y_FLAG.selected))
-        else b.removeAttribute('aria-pressed')
-        // Only emit aria-expanded="true" on plain buttons: the 6-bit A11Y_FLAG ABI has no EXPANDABLE
-        // bit, and ARIA 1.2 disallows aria-expanded on textbox/switch (and aria-posinset/aria-setsize
-        // on button/switch/checkbox/textbox; posInSet/setSize stay decoded for Phase 1 set roles).
-        if (isPlainButton && (c.flags & A11Y_FLAG.expanded)) b.setAttribute('aria-expanded', 'true')
-        else b.removeAttribute('aria-expanded')
-        b.removeAttribute('aria-posinset')
-        b.removeAttribute('aria-setsize')
-        const isMixedSwitch = c.role === ROLE.switch && c.value === 'mixed'
-        if (c.role === ROLE.switch) {
-          const wantRole = isMixedSwitch ? 'checkbox' : 'switch'
-          const checked = isMixedSwitch ? 'mixed' : String(!!(c.flags & A11Y_FLAG.checked))
-          if (b.role !== wantRole) b.role = wantRole
-          if (b.ariaChecked !== checked) b.ariaChecked = checked
-        } else if (b.role) {
-          b.removeAttribute('role')
-          b.removeAttribute('aria-checked')
-        }
-        const desc = !input && c.value && c.value !== c.name && !isMixedSwitch ? c.value : ''
-        if (desc) b.setAttribute('aria-description', desc)
-        else b.removeAttribute('aria-description')
+        dressNode(b, c, input, frame)
         const ref = host.children[idx] ?? null
         if (b.parentNode === host && (ref === b || b.nextSibling === ref)) {
           pendingMoves.delete(c.id)
@@ -471,11 +401,7 @@ export function semantics(
         modalOpen = true
         modalJustOpened = true
         prevAccessInert = !!access.inert
-        prevAccessAriaHidden = access.getAttribute?.('aria-hidden') ?? null
-        prevOverlayRole = accessOverlay!.getAttribute?.('role') ?? null
-        prevOverlayAriaModal = accessOverlay!.getAttribute?.('aria-modal') ?? null
-        prevOverlayTabIndex = accessOverlay!.getAttribute?.('tabindex') ?? null
-        prevOverlayAriaLabel = accessOverlay!.getAttribute?.('aria-label') ?? null
+        modalAttrs = keepAttrs([[access, 'aria-hidden'], [accessOverlay!, 'role'], [accessOverlay!, 'aria-modal'], [accessOverlay!, 'tabindex'], [accessOverlay!, 'aria-label']])
         modalReturnId = 0n
         modalReturnEl = null
         if (active && (activeWasInBase || (surfaceEl != null && active === surfaceEl))) {
@@ -488,7 +414,7 @@ export function semantics(
         access.setAttribute?.('aria-hidden', 'true')
         accessOverlay!.setAttribute?.('role', 'dialog')
         accessOverlay!.setAttribute?.('aria-modal', 'true')
-        if (prevOverlayAriaLabel === null && accessOverlay!.getAttribute?.('aria-labelledby') == null) {
+        if (modalAttrs.was(accessOverlay!, 'aria-label') === null && accessOverlay!.getAttribute?.('aria-labelledby') == null) {
           accessOverlay!.setAttribute?.('aria-label', 'Dialog')
         }
       } else if (!wantModal && modalOpen) {
@@ -538,7 +464,7 @@ export function semantics(
             if (b === firstOv) { syncedFocus = id; if (nextFocus !== id) restoredFocusId = id; break }
           }
         } else if (typeof accessOverlay.focus === 'function') {
-          if (prevOverlayTabIndex === null) accessOverlay.setAttribute?.('tabindex', '-1')
+          if (!modalAttrs || modalAttrs.was(accessOverlay, 'tabindex') === null) accessOverlay.setAttribute?.('tabindex', '-1')
           if (document.activeElement !== accessOverlay) focusDom(accessOverlay)
         } else if (surfaceEl && document.activeElement !== surfaceEl) {
           focusDom(surfaceEl)

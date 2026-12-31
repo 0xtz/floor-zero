@@ -1,7 +1,7 @@
 /// What the map draws, as a list of numbers for the browser.
 namespace preview
 
-// SCENE_ states in web/map.js. victory uses 3 (shop) so Enter/X close it and the hero stands still
+// SCENE_ states in web/src/map/rules.ts. victory uses 3 (shop) so Enter/X close it and the hero stands still
 priv fn scene_state(s: Model) -> f32 {
     if s.is_paused { 1.0 } else if s.is_at_guild || s.show_victory { 3.0 } else if (is_near_guild(s) || s.is_in_guild && place_near(s.guild_hero) != NO_PLACE) && !s.show_stats && !s.show_settings { 2.0 } else { 0.0 }
 }
@@ -13,7 +13,7 @@ priv fn scene_state(s: Model) -> f32 {
 // and HELPER_SIZE for each helper, in a party for each friend (x, y, facing, look, time of his swing, hp part, what he does, its time).
 // what he does is a sum: 1 walks, 2 guard, 4 dash, 8 lies there, 16 just hit, 32 rage. its time is what is left of the guard or
 // the pixels left of the dash, or the time since he fell.
-// nothing says how many helpers there are, they are what is left at the end. web/map.js reads them in the same order.
+// nothing says how many helpers there are, they are what is left at the end. web/src/map/draw.ts reads them in the same order.
 // inside the Guild there are only the hero's numbers and then OFFER_SIZE for each helper for hire (x, y, look, rank, 1 when hired)
 priv const TICK_HEADER: u64 = 25u64
 priv const PROP_OWNER_STEP: u32 = 100u32
@@ -21,7 +21,7 @@ priv const HELPER_SIZE: u64 = 8u64
 priv const OFFER_SIZE: u64 = 5u64
 // number 9 is the stairs: 0 none, 1 closed, 2 open, 3 the gate in town, 4 none, he is in the Guild
 priv const IS_GUILD_ROOM: f32 = 4.0
-// the first 200 of SAFE_MS after a hit, as web/map.js shows it for me
+// the first 200 of SAFE_MS after a hit, as web/src/map/people.ts shows it for me
 priv const HURT_SHOWN_FROM: u32 = 400u32
 
 // a helper, or a friend of a party who is still down here

@@ -1,31 +1,10 @@
 // floor zero: the profile menu in the corner, and the hero's save in the account (/api/stats)
 // keeps Blood WASM pure and validates loaded save words inside Blood read_save
+import { VALID_AVATAR_IDS, get_avatar_option } from '../../../site/src/shared/avatars.ts'
 import { toggle_settings, toggle_sheet } from './map/keys.ts'
 import { create_sync_runner, type SyncRunnerOptions } from './save/sync_runner.ts'
 import { hero_summary } from './save/hero_words.ts'
 import type { HeroChoice, Profile, Words } from './save/types.ts'
-
-// background and border behind each hero the player can choose, same as site/src/lib/avatars.ts
-export const AVATARS = {
-  explorer: ['#1f2e2e', '#c99658'],
-  moss_scout: ['#1a2d26', '#3c8c5e'],
-  ember_blade: ['#2c1d1c', '#b85c3a'],
-  iron_delver: ['#1e252c', '#6d8394'],
-  lantern_sage: ['#211c2c', '#7e63a3'],
-  rose_blade: ['#3b2230', '#e89bb0'],
-  dawn_patron: ['#1a2433', '#4f8fd8'],
-  pack_scout: ['#23251e', '#8c6239'],
-  spark_runner: ['#1a232b', '#4caeb6'],
-  forge_smith: ['#26181a', '#d86838'],
-  dusk_blade: ['#16262a', '#7b5ca8'],
-  gold_fox: ['#2e181e', '#f0b858'],
-  wind_rapier: ['#1b2533', '#8fa8c8'],
-  gold_captain: ['#192438', '#4888c8'],
-  green_archmage: ['#14261e', '#48a878'],
-  axe_bulwark: ['#242126', '#9898a8'],
-  twin_blades: ['#1e2434', '#3276b8'],
-  giant_sword: ['#2b2118', '#d8a83c'],
-} satisfies Record<string, [string, string]>
 
 const by_id = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T // all of them are in index.html
 
@@ -38,8 +17,8 @@ function show_status(text: string, is_error = false) {
 }
 
 function show_profile({ signed_in, user_name, avatar_id }: Profile) {
-  const [background, border] = AVATARS[avatar_id as keyof typeof AVATARS]
-  by_id('profile_avatar').style.backgroundColor = background
+  const { bg, border } = get_avatar_option(avatar_id)
+  by_id('profile_avatar').style.backgroundColor = bg
   by_id('profile_avatar').style.backgroundImage = `url('./art/heroes_map/${avatar_id}.webp')`
   by_id('profile_button').style.borderColor = signed_in ? border : ''
   by_id('profile_name').textContent = signed_in ? user_name : 'Guest'
@@ -95,7 +74,7 @@ export type CloudSync = ReturnType<typeof createCloudSync>
 export function createCloudSync({ onStatus, onRemoteSave, onFreshHero, getLocalWords, onProfile }: CloudSyncOptions) {
   on_status_text = onStatus
   const runner = create_sync_runner({
-    valid_avatars: AVATARS,
+    valid_avatars: VALID_AVATAR_IDS,
     get_local_words: getLocalWords,
     on_remote_save: onRemoteSave,
     on_fresh_hero: onFreshHero,

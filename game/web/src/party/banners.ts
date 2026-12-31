@@ -1,10 +1,10 @@
 // the bars over the game: playing with friends, lying down, watching, connection lost
+import { PLACE_DOWN } from '../../../../site/src/shared/game_exports.ts'
 import type { Timer } from '../types.ts'
 import { net, party, trip } from './state.ts'
 import { dialog } from './window.ts'
 
 const TOAST_SHOW_MS = 3500
-export const DOWN = 2
 
 // compact bar shown during a live dungeon party (the map draws the game underneath)
 export const playing_bar = document.createElement('div')
@@ -82,7 +82,7 @@ export function update_party_banners() {
     return
   }
   watch_banner.hidden = true
-  const is_down = trip.last_places[party.my_who * 2] === DOWN
+  const is_down = trip.last_places[party.my_who * 2] === PLACE_DOWN
   const left_ms = trip.last_falls[party.my_who * 2] ?? 0
   const revive_part = trip.last_falls[party.my_who * 2 + 1] ?? 0
   down_banner.hidden = !is_down || left_ms <= 0

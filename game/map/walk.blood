@@ -8,7 +8,7 @@ const NEWLINE: u8 = 0x0au8
 
 // all sizes are screen pixels
 const TILE: f32 = 48.0
-// smaller, so the walls fit the painted houses. web/map.js has both numbers too
+// smaller, so the walls fit the painted houses. both numbers are in site/src/shared/blood_numbers.ts too
 const TOWN_TILE: f32 = 24.0
 // the feet are what bumps into walls: half their width, and their depth
 const FEET_HALF: f32 = 15.0

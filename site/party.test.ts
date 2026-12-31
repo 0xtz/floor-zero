@@ -4,8 +4,7 @@ import { spawn } from 'node:child_process'
 import net from 'node:net'
 import { after, before, describe, test } from 'node:test'
 import { start_server } from './server'
-import { CLOSE_BAD_MESSAGE, CLOSE_STOPPING } from './src/rooms/lobby_messages'
-import { MSG_PARTY_STATE } from './src/rooms/party_wire'
+import { CLOSE_BAD_MESSAGE, CLOSE_STOPPING, MSG_PARTY_STATE } from './src/shared/party_protocol'
 import { make_ticket } from './src/rooms/ticket'
 
 // who comes is in the ticket. the site itself has nothing to say here
@@ -22,7 +21,7 @@ describe('/ws/party of site/server.ts', () => {
   let started: Awaited<ReturnType<typeof start_server>>
   let port = 0
   before(async () => {
-    started = await start_server({ port: 0, room_test: false, ...fake() })
+    started = await start_server({ port: 0, ...fake() })
     port = started.server.port!
   })
   after(() => started.stop())
@@ -88,7 +87,7 @@ describe('/ws/party of site/server.ts', () => {
 
   test('as party server only: the pages of ROOMS_ORIGINS come in, and there is no site', async () => {
     const page = 'https://game.example'
-    const rooms = await start_server({ port: 0, room_test: false, ...fake(), rooms_origins: `${page}/, https://two.example` })
+    const rooms = await start_server({ port: 0, ...fake(), rooms_origins: `${page}/, https://two.example` })
     const on_port = rooms.server.port!
     try {
       assert.equal(await ask({ origin: `http://127.0.0.1:${on_port}` }, { on_port }), 403)
@@ -153,7 +152,7 @@ describe('/ws/party of site/server.ts', () => {
   })
 
   test('who never answers a ping is dropped, who answers stays', async () => {
-    const quick = await start_server({ port: 0, room_test: false, ping_ms: 50, ...fake() })
+    const quick = await start_server({ port: 0, ping_ms: 50, ...fake() })
     const quick_port = quick.server.port!
     const dead = net.connect(quick_port, '127.0.0.1')
     try {
@@ -182,10 +181,6 @@ describe('/ws/party of site/server.ts', () => {
       dead.destroy()
       await quick.stop()
     }
-  })
-
-  test('without ROOM_TEST the party works and the test page does not', async () => {
-    assert.equal((await fetch(`http://127.0.0.1:${port}/ws/room-test`)).status, 404)
   })
 
   test('the program stops within a second with players in a room, and tells them', async () => {

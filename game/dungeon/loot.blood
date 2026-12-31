@@ -20,7 +20,7 @@ const CRYSTAL_ASIDE: f32 = 14.0
 // one non-boss kill in this many drops a rare fang worth 20 times its stone
 const FANG_ODDS: u64 = 60u64
 const FANG_WORTH: u32 = 20u32
-// TICK_CAP in web/window.js is 1024 numbers: stop dropping new stones once this many lie on the floor
+// TICK_CAP in web/src/window/map_game.ts is 1024 numbers: stop dropping new stones once this many lie on the floor
 const MAX_FLOOR_STONES: u64 = 60u64
 
 fn drop_stone(mut d: Dungeon, stone: Stone) {

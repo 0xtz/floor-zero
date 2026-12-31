@@ -1,14 +1,13 @@
 // the room: who is here, which hero I take, and hiring a helper
+import { MAX_PARTY_FIGHTERS } from '../../../../site/src/shared/blood_numbers.ts'
+import { MIN_PLAYERS, type RoomHelper, type RoomMessage, type Seat } from '../../../../site/src/shared/party_protocol.ts'
 import { party_toast, playing_bar, stop_reconnect, update_playing_bar } from './banners.ts'
-import type { RoomHelper, RoomMessage, Seat } from './messages.ts'
 import { save_rejoin_code } from './rejoin_code.ts'
 import { net, party } from './state.ts'
 import {
   dialog, find, heroes_el, offer_list_el, offers_el, offers_gold_el, ready_button,
   set_room_in_address, show_picture, show_view, status_el,
 } from './window.ts'
-
-export const PLACES = 3
 
 export function show_room(next: RoomMessage) {
   if (!party.room) {
@@ -24,10 +23,10 @@ export function show_room(next: RoomMessage) {
   const me = party.room.seats.find(({ seat }) => seat === party.room!.me)!
   const room_helpers = party.room.helpers ?? []
   const filled = party.room.seats.length + room_helpers.length
-  const has_empty = filled < PLACES
+  const has_empty = filled < MAX_PARTY_FIGHTERS
   if (!has_empty) party.is_picking_helper = false
   let helper_cursor = 0
-  find('.party_places').replaceChildren(...Array.from({ length: PLACES }, (_, i) => {
+  find('.party_places').replaceChildren(...Array.from({ length: MAX_PARTY_FIGHTERS }, (_, i) => {
     const player = party.room!.seats.find(({ seat }) => seat === i + 1)
     if (player) return build_place(player, null, false)
     const helper = room_helpers[helper_cursor++] ?? null
@@ -38,7 +37,7 @@ export function show_room(next: RoomMessage) {
   ready_button.textContent = me.is_ready ? 'Not ready' : 'Ready'
   ready_button.classList.toggle('is_primary', !me.is_ready)
   const status = party.room.count > 0 ? `Going in: ${party.room.count}`
-    : party.room.seats.length < 2 ? 'Send the link or the code to a friend.'
+    : party.room.seats.length < MIN_PLAYERS ? 'Send the link or the code to a friend.'
     : me.is_ready ? 'Waiting until all are ready.'
     : 'Press Ready when you are done.'
   status_el.classList.toggle('is_counting', party.room.count > 0)

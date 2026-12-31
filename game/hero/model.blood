@@ -104,7 +104,7 @@ pub struct Model {
     // only an account can keep another look
     has_account: bool = false
     settings_tab: u32 = TAB_HERO
-    // waits for web/window.js, which does it once
+    // waits for web/src/window.ts, which does it once
     asked: u32 = 0u32
     account_name: str = "Guest"
     account_status: str = ""

@@ -1,3 +1,7 @@
+// what the site tells about the game: monsters, floors, gear, helpers. same_numbers.test.ts checks it against the Blood code
+import { TITLE_NAMES } from '../lib/titles'
+import * as RULES from '../shared/blood_numbers'
+
 export type MonsterArtName =
   | 'cave_slime'
   | 'bone_rat'
@@ -103,80 +107,6 @@ export const HERO_SHEET: SpriteSheetMeta = {
   rows: 3,
   feet_ratio: 58 / 64,
 }
-
-// numbers the page prints. each key is a constant of the same name in the Blood code (or site/src/rooms), web/src/same_numbers.test.ts checks every one
-export const RULES = {
-  // game/content
-  MOST_HELPERS: 2,
-  HELPER_SHARE: 10,
-  HELPER_AHEAD: 2,
-  HELPER_KILLS_PCT: 15,
-  PARTY_HELPER_HP_PCT: 30,
-  PARTY_HP_PCT: [100, 135, 160, 185],
-  PARTY_KILLS_PCT: [100, 135, 165, 195],
-  PARTY_BOSS_HP_PCT: [100, 180, 260, 340],
-  PARTY_EXTRA_MOST: 2,
-  PARTY_EXTRA_PACK: 1,
-  SECOND_SKILL_LEVEL: 4,
-  SLIME_SWEEPER_AT: 100,
-  FAST_FEET_MS: 360000,
-  FANG_COLLECTOR_AT: 3,
-  MIN_RECORD_TENTHS: 50,
-  RUSH_ODDS: 8,
-  RUSH_FIRST_FLOOR: 2,
-  RUSH_WARN_MS: 2000,
-  RUSH_ACTIVE_MS: 20000,
-  RUSH_SPAWN_MS: 500,
-  RUSH_MOST: 8,
-  RUSH_HP_PCT: 70,
-  // game/dungeon
-  POTION_WAIT_MS: 8000,
-  POWER_MS: 4000,
-  JUMP_MS: 450,
-  JUMP_WAIT_MS: 1350,
-  SAFE_MS: 600,
-  WINDUP_MS: 450,
-  REST_MS: 700,
-  BOSS_REST_MS: 400,
-  BOSS_CLEAVE_REACH: 82,
-  BOMB_DAMAGE: 10,
-  BOLT_WAIT_MS: 1500,
-  SHIELD_REACH: 200,
-  LEAD_MS: 6000,
-  LEAD_REACH: 350,
-  HEAL_BELOW: 70,
-  HEAL_PART: 10,
-  HEALER_WAIT_MS: 8000,
-  CRYSTAL_ODDS: 40,
-  FANG_ODDS: 60,
-  FANG_WORTH: 20,
-  CHEST_ODDS: 4,
-  CHEST_GEAR_ODDS: 4,
-  CHEST_GEAR_PRICE: 70,
-  CHEST_GOLD: 20,
-  CHEST_FLOOR_GOLD: 10,
-  // game/hero and game/town
-  TOUGH_SKIN_AT: 30,
-  POWER_STRIKE_AT: 10,
-  QUICK_FEET_AT: 3,
-  POINTS_PER_LEVEL: 2,
-  NEW_OFFERS_AFTER: 4,
-  MOST_GOLD: 1000000,
-  // game/party/types.blood
-  MAX_PARTY_FIGHTERS: 3,
-  REVIVE_FALL_MS: [20000, 15000, 10000],
-  REVIVE_REACH: 50,
-  REVIVE_HOLD_MS: 3000,
-  REVIVE_HP_PCT: 30,
-  REVIVE_GUARD_MS: 2000,
-  STAIRS_GROUP_REACH: 150,
-  STAIRS_WAIT_MS: 10000,
-  // site/src/rooms
-  MIN_PLAYERS: 2,
-  CODE_LENGTH: 5,
-  LOST_AFTER_MS: 5000,
-  LOST_HOME_MS: 60000,
-} as const
 
 // explorer() in content/heroes.blood: every hero starts with these, +5 max HP and +1 of the rest for each level
 export const HERO_START = { hp: 20, attack: 5, defense: 2, speed: 3 } as const
@@ -375,7 +305,7 @@ export const CAVE_FLOORS: readonly FloorEntry[] = [
   { floor: 10, monster: 'deep_wraith', other: null, kills_to_open: 1, level_hint: 8, is_boss: true },
 ] as const
 
-export const SAFE_FLOOR = { floor: 6, level_hint: 4 } as const
+export const SAFE_FLOOR = { floor: RULES.DEEP_CAVES_SAFE, level_hint: 4 } as const
 
 // thresholds are TOUGH_SKIN_AT, POWER_STRIKE_AT and QUICK_FEET_AT in hero/stats.blood, the effects are in game/hero
 export const SKILLS: readonly SkillEntry[] = [
@@ -437,18 +367,16 @@ export const HELPER_ROLE_OF: Readonly<Record<string, string>> = {
   axe_bulwark: 'Shield',
 }
 
-// same order and names as TITLES in content/titles.blood
-export const TITLE_RULES = [
-  { name: 'Slime Sweeper', rule: `Defeat ${RULES.SLIME_SWEEPER_AT} monsters yourself.` },
-  { name: 'Untouched', rule: 'Beat the mini boss on floor 5 or the boss on floor 10 without one hit on that floor.' },
-  {
-    name: 'Fast Feet',
-    rule: `Clear floors 1 to 5 in one trip in under ${RULES.FAST_FEET_MS / 60000} minutes. The clock starts with your first move.`,
-  },
-  { name: 'Empty Pockets', rule: 'Clear floor 10 in a trip where you drank no potion.' },
-  { name: 'Fang Collector', rule: `Have ${RULES.FANG_COLLECTOR_AT} rare fangs at home.` },
-  { name: 'Deep Walker', rule: 'Clear floor 10.' },
+// how to get each title, in the order of TITLE_NAMES
+const HOW_TO_GET = [
+  `Defeat ${RULES.SLIME_SWEEPER_AT} monsters yourself.`,
+  'Beat the mini boss on floor 5 or the boss on floor 10 without one hit on that floor.',
+  `Clear floors 1 to 5 in one trip in under ${RULES.FAST_FEET_MS / 60000} minutes. The clock starts with your first move.`,
+  'Clear floor 10 in a trip where you drank no potion.',
+  `Have ${RULES.FANG_COLLECTOR_AT} rare fangs at home.`,
+  'Clear floor 10.',
 ] as const
+export const TITLE_RULES = TITLE_NAMES.map((name, i) => ({ name, rule: HOW_TO_GET[i] }))
 
 export const CONTROL_HINTS = [
   { keys: ['Arrows', 'WASD'], connector: 'or', action: 'to walk' },

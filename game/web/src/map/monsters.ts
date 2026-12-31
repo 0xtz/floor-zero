@@ -1,7 +1,7 @@
 // draws monsters, and the cracks they come out of
+import { CRACK_AWAY, DRAW_CRACK_MS, DYING_MS, FOE_DYING, FOE_EMERGE, FOE_REST, FOE_WINDUP, LEAP_MS, WINDUP_MS } from '../../../../site/src/shared/blood_numbers.ts'
 import { paint } from './art.ts'
 import { make, me, world } from './elements.ts'
-import { CRACK_AWAY, CRACK_MS, DYING, DYING_MS, EMERGE, LEAP_MS, REST, WINDUP, WINDUP_MS } from './rules.ts'
 import { foes, last_drawn, reduced_motion } from './state.ts'
 import type { Body } from './types.ts'
 
@@ -45,19 +45,19 @@ export function draw_foe(i: number, now: number, [kind, x, y, way, state, state_
   const is_hurt = state % 20 >= 10
   const is_chilled = state >= 20
   const step = state % 10
-  const is_emerging = step === EMERGE
-  const is_cracking = is_emerging && state_ms < CRACK_MS
+  const is_emerging = step === FOE_EMERGE
+  const is_cracking = is_emerging && state_ms < DRAW_CRACK_MS
   // 0 in the wall, 1 landed
-  const leap = is_emerging ? Math.min(1, Math.max(0, (state_ms - CRACK_MS) / LEAP_MS)) : 1
+  const leap = is_emerging ? Math.min(1, Math.max(0, (state_ms - DRAW_CRACK_MS) / LEAP_MS)) : 1
   el.hidden = foe_shadow.hidden = is_cracking
   crack.hidden = !is_emerging
   if (is_emerging) draw_crack(crack, x, y, way, state_ms, leap)
   // sheet rows: idle, attack, hurt, fall
   let row = 0
   let pose = Math.floor(now / 160 + i) % 4
-  if (step === DYING) { row = 3; pose = Math.min(3, Math.floor(state_ms / DYING_MS * 4)) }
-  else if (step === WINDUP) { row = 1; pose = Math.min(2, Math.floor(state_ms / WINDUP_MS * 3)) }
-  else if (step === REST && state_ms < 200) { row = 1; pose = 3 }
+  if (step === FOE_DYING) { row = 3; pose = Math.min(3, Math.floor(state_ms / DYING_MS * 4)) }
+  else if (step === FOE_WINDUP) { row = 1; pose = Math.min(2, Math.floor(state_ms / WINDUP_MS * 3)) }
+  else if (step === FOE_REST && state_ms < 200) { row = 1; pose = 3 }
   else if (is_hurt) { row = 2; pose = 1 }
   else if (is_emerging) { row = 1; pose = 2 }
   const cell = art.cell * art.scale
@@ -77,18 +77,18 @@ export function draw_foe(i: number, now: number, [kind, x, y, way, state, state_
   // a big monster standing on the hero would hide him, so up close he is drawn on top
   el.style.zIndex = String(Math.round(y > me.y - 1 && y < me.y + 30 ? me.y - 1 : y))
   el.classList.toggle('is_hurt', is_hurt)
-  el.classList.toggle('is_winding', step === WINDUP)
+  el.classList.toggle('is_winding', step === FOE_WINDUP)
   el.classList.toggle('is_chilled', is_chilled)
   foe_shadow.classList.toggle('is_chilled', is_chilled)
   foe_shadow.style.transform = `translate(${x}px, ${y}px) scale(${art.wide * art.scale * 0.75 / SHADOW_WIDE * leap})`
   bar.style.transform = `translate(${x}px, ${y - art.tall * art.scale - 14}px)`
-  bar.style.visibility = hp < 1 && step !== DYING ? '' : 'hidden'
+  bar.style.visibility = hp < 1 && step !== FOE_DYING ? '' : 'hidden'
   fill.style.width = `${hp * 100}%`
 }
 
 // it grows in jumps while small stones fall, and closes again behind the monster
 function draw_crack(el: HTMLElement, x: number, y: number, way: number, state_ms: number, leap: number) {
-  const part = Math.min(1, state_ms / CRACK_MS)
+  const part = Math.min(1, state_ms / DRAW_CRACK_MS)
   const is_still = reduced_motion.matches
   const shake = is_still || leap > 0 ? 0 : Math.sin(state_ms / 18) * part * 1.5
   const next_class = `map_crack${way === 1 ? ' is_floor' : way > 1 ? ' is_side' : ''}`

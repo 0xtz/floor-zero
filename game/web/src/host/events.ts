@@ -45,3 +45,30 @@ export const keyCode = (key: string): number => key === 'Enter' ? 13
   : key === 'Escape' ? 27
   : typeof key === 'string' && key.length === 1 ? key.codePointAt(0)!
   : 0
+
+// Browsers wrap `setTimeout` delays past signed 32-bit int max to 1 ms.
+const MAX_TIMEOUT_MS = 2_147_483_647
+
+export function clampTimeoutMs(delayMs: number) {
+  if (typeof delayMs !== 'number' || Number.isNaN(delayMs) || delayMs <= 0) return 0
+  if (!Number.isFinite(delayMs) || delayMs >= MAX_TIMEOUT_MS) return MAX_TIMEOUT_MS
+  return Math.ceil(delayMs)
+}
+
+// how far a turn of the wheel scrolls, in 1/16 pixels. null for nothing
+export function wheelSteps(e: WheelEvent, height: number): [number, number] | null {
+  if (!Number.isFinite(e.deltaX) || !Number.isFinite(e.deltaY)) return null
+  const mult = e.deltaMode === 1 ? 24 : e.deltaMode === 2 ? (height || 600) : 1
+  // EV_SCROLL uses content-motion sign (+a content right, +b content down); DOM wheel is viewport-offset.
+  const dx = -e.deltaX * mult
+  const dy = -e.deltaY * mult
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return null
+  const sx = clampI32(dx * 16)
+  const sy = clampI32(dy * 16)
+  if ((dx === 0 && dy === 0) || (sx === 0 && sy === 0)) return null
+  return [sx, sy]
+}
+
+export const isRootTarget = (node: EventTarget | null) => !node || node === window || node === document
+  || (document.body != null && node === document.body)
+  || (document.documentElement != null && node === document.documentElement)

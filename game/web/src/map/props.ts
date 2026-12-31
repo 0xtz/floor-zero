@@ -1,7 +1,8 @@
 // draws bombs, bolts, chests and what skills leave behind
+import { PROP_HEAL, PROP_OWNER_STEP, PROP_SHOT } from '../../../../site/src/shared/blood_numbers.ts'
 import { helpers, make, me, world } from './elements.ts'
 import { FLASH_MS, HERO_COLORS } from './people.ts'
-import { HEAL, PROPS, PROP_OWNER_STEP, SHOT } from './rules.ts'
+import { PROPS } from './rules.ts'
 import { props, reduced_motion } from './state.ts'
 
 export const SWING_ANGLE = [90, -90, 0, 180]
@@ -29,18 +30,18 @@ export function draw_prop(i: number, [raw_kind, x, y, value, more]: number[]) {
   el.style.zIndex = String(Math.round(y))
   const part = value / EXPLOSION_MS
   // a heal light has to be seen on who got it, the rest of a helper is half as bright as mine
-  const dim = !is_helper ? 1 : kind === HEAL ? 0.85 : 0.5
+  const dim = !is_helper ? 1 : kind === PROP_HEAL ? 0.85 : 0.5
   el.style.opacity = String((kind === 1 ? 1 - part ** 3 : kind === 4 ? Math.min(1, 2 - 2 * value / CHEST_OPEN_MS) : 1) * dim)
   // each blink is shorter than the last: 240 ms at first, 60 ms at the end
   if (kind === 0) el.classList.toggle('is_lit', reduced_motion.matches ? value < 450 : Math.floor(5 * Math.log(1 + value / 300)) % 2 === 0)
   if (kind === 1) el.style.setProperty('--grow', String(reduced_motion.matches ? 1 : Math.min(1, 0.4 + part * 1.8)))
   if (kind === 2) el.style.setProperty('--turn', `${SWING_ANGLE[value]}deg`)
-  if (kind === SHOT) el.style.setProperty('--turn', `${Math.atan2(more, value)}rad`)
-  if (kind <= SHOT) return
+  if (kind === PROP_SHOT) el.style.setProperty('--turn', `${Math.atan2(more, value)}rad`)
+  if (kind <= PROP_SHOT) return
   const flash = value / FLASH_MS
   const is_still = reduced_motion.matches
   el.style.opacity = String((1 - flash ** 3) * dim)
-  if (kind === HEAL) {
+  if (kind === PROP_HEAL) {
     // it stays with whoever was healed (0 = me, 1..3 = helper)
     const healed = more > 0 ? helpers[more - 1] ?? me : me
     el.style.transform = `translate(${Math.round(healed.x)}px, ${Math.round(healed.y) - (is_still ? 10 : flash * 30)}px)${is_helper ? ' scale(0.7)' : ''}`

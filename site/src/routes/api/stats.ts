@@ -1,8 +1,9 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { get_auth } from '../../lib/auth'
-import { VALID_AVATAR_IDS } from '../../lib/avatars'
+import { VALID_AVATAR_IDS } from '../../shared/avatars'
 import { get_db_pool } from '../../lib/db'
-import { ensure_title_cols, parse_save_words, read_save_stats, title_name_for, write_hero, type HeroStatsRow } from '../../lib/save-hero'
+import { title_name_for } from '../../lib/titles'
+import { ensure_title_cols, parse_save_words, read_save_stats, write_hero, type HeroStatsRow } from '../../lib/save-hero'
 import { is_in_party, is_party_lock_fresh_db } from '../../lib/party-lock'
 
 export type { HeroStatsRow }

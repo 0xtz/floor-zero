@@ -80,7 +80,7 @@ cmd_vercel_build() {
     # the settings of my own computer must not get into the build
     env -u DATABASE_URL -u BETTER_AUTH_SECRET -u BETTER_AUTH_URL -u ROOMS_SECRET VERCEL=1 bunx vite build
     # nobody needs the tests and the game source there
-    (cd .vercel/output/static/game && rm -rf src tsconfig.json room_test.html dist/room_test.js dist/audio.js sounds.html)
+    (cd .vercel/output/static/game && rm -rf src tsconfig.json dist/audio.js sounds.html)
     if grep -rqE 'neon\.tech|(BETTER_AUTH|ROOMS)_SECRET=' .vercel/output; then
       echo "error: a secret got into the build, nothing was sent" >&2
       exit 1

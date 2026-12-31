@@ -1,16 +1,12 @@
-import { Fragment, useCallback, useEffect, useRef } from 'react'
+import { Fragment, useEffect, useRef } from 'react'
 import { Link } from '@tanstack/react-router'
 import { CONTROL_HINTS, HERO_SHEET } from '../data/game_data'
-import { auth_client } from '../lib/auth-client'
+import { auth_client, sign_out } from '../lib/auth-client'
 import { SpriteSheet } from './sprite_sheet'
 
 export function HeroSection() {
   const play_link_ref = useRef<HTMLAnchorElement>(null)
   const { data: session } = auth_client.useSession()
-
-  const handle_sign_out = useCallback(async () => {
-    await auth_client.signOut()
-  }, [])
 
   // focus Play on initial load so pressing Enter starts the game immediately
   useEffect(() => {
@@ -54,7 +50,7 @@ export function HeroSection() {
             <button
               type="button"
               className="topbar_signin"
-              onClick={handle_sign_out}
+              onClick={sign_out}
             >
               {session.user.name} · Sign out
             </button>

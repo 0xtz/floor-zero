@@ -1,4 +1,5 @@
-import type { GameExports } from './types.ts'
+// a readable error when the game crashes in WebAssembly
+import type { GameExports } from '../../../site/src/shared/game_exports.ts'
 
 const decoder = new TextDecoder()
 

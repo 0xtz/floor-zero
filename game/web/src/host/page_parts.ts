@@ -1,5 +1,6 @@
 // what the host adds to the page: canvases on top, its style, and the lines for screen readers
 import type { Timer } from '../types.ts'
+import type { MaybeFake } from './events.ts'
 
 interface AnnouncerSlot { el: HTMLElement | null; pending: string[]; timer: Timer | null }
 interface HostStyleState { refs: number; ownedEl: HTMLElement | null }
@@ -183,4 +184,32 @@ export function createAnnouncer(politeEl: HTMLElement | null, assertiveEl: HTMLE
     }
   }
   return { announce, destroy }
+}
+
+// attributes the page may leave out: the focus, and nothing to translate or read aloud. gives back what undoes them
+export function dressSurface(surface: HTMLElement, canvases: HTMLElement[], containers: HTMLElement[]) {
+  const undo: (() => void)[] = []
+  const hasTabIndex = (typeof surface.getAttribute === 'function'
+    ? surface.getAttribute('tabindex')
+    : (surface as MaybeFake).attrs?.tabindex) != null
+  const addAttrOnce = (node: MaybeFake, name: string, val: string) => {
+    const had = (typeof node.getAttribute === 'function' ? node.getAttribute(name) : node.attrs?.[name]) != null
+    if (!had && typeof node.setAttribute === 'function') {
+      node.setAttribute(name, val)
+      undo.push(() => node.removeAttribute?.(name))
+    }
+  }
+  if (!hasTabIndex && typeof surface.setAttribute === 'function') {
+    surface.setAttribute('tabindex', '-1')
+    undo.push(() => surface.removeAttribute?.('tabindex'))
+  }
+  for (const canvas of canvases) addAttrOnce(canvas, 'aria-hidden', 'true')
+  for (const c of containers) {
+    addAttrOnce(c, 'translate', 'no')
+    if (c.classList && !c.classList.contains('notranslate')) {
+      c.classList.add('notranslate')
+      undo.push(() => c.classList.remove('notranslate'))
+    }
+  }
+  return undo
 }

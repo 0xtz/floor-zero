@@ -6,7 +6,7 @@ import { type SyncRunnerOptions, create_sync_runner } from './sync_runner.ts'
 import type { Words } from './types.ts'
 import { clear_marker, read_marker, write_marker } from './marker.ts'
 import { is_fresh_hero } from './hero_words.ts'
-import type { GameExports } from '../types.ts'
+import type { GameExports } from '../../../../site/src/shared/game_exports.ts'
 import { KNOWS_50, KNOWS_70, json_res, kept_words, make_70, make_save, silently, start_game, storage_with, stored } from './save_help.ts'
 
 // 10. a browser that throws on localStorage itself still starts the game

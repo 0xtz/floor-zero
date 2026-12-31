@@ -1,6 +1,6 @@
 // draws the pictures inside the slots blood reserves: items (ICON_SLOTS + place in SHOP) , heroes (LOOK_SLOTS and BIG_LOOK_SLOTS + place in LOOKS)
 // and badges (BADGE_SLOTS + place in badges.jpg)
-import { AVATARS } from './account.ts'
+import { AVATAR_OPTIONS } from '../../../site/src/shared/avatars.ts'
 import catalog, { type Sheet } from '../art/catalog.js'
 import type { SurfaceSlot } from './types.ts'
 
@@ -17,7 +17,7 @@ pictures[20] = pictures[3]
 // the first cell of the walking sheet, he looks at the player
 const FIRST_LOOK_SLOT = 200
 const FIRST_BIG_LOOK_SLOT = 300
-Object.keys(AVATARS).forEach((id, i) => {
+AVATAR_OPTIONS.forEach(({ id }, i) => {
   const sheet = catalog.heroes_map[id]
   if (sheet) pictures[FIRST_LOOK_SLOT - FIRST_SLOT + i] = pictures[FIRST_BIG_LOOK_SLOT - FIRST_SLOT + i] = { file: sheet.file, rows: sheet.rows, col: 0, row: 0 }
 })

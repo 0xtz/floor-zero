@@ -6,9 +6,11 @@ import { readFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
-import type { GameExports } from './types.ts'
+import { HELPER_SIZE, PROP_HEAL, PROP_OWNER_STEP, PROP_SHOT, TICK_HEADER, TILE } from '../../../site/src/shared/blood_numbers.ts'
+import { FOE_SIZE, PROP_SIZE, STONE_SIZE } from '../../../site/src/shared/game_exports.ts'
+import { DASHES, GUARDS, IS_DOWN, WALKS } from './map/rules.ts'
+import { KEY, OUT_WORDS, type Random, make_random, open_window } from './test_help.ts'
 
-type Random = ReturnType<typeof make_random>
 type Goal = { dx?: number; dy?: number; x?: number; y?: number }
 interface Job { seed: number; floor: number }
 interface Seen {
@@ -31,7 +33,7 @@ interface Seen {
   places?: string[]
 }
 
-const WALKS = 200
+const WALK_COUNT = 200
 const WALK_MS = 60000
 const FLOORS = 10
 // at most this part of the walks may need the "appears beside me" rule. floor 3 needs it most: 9 to 10% of 2000 walks,
@@ -40,10 +42,7 @@ const MOST_APPEAR = 0.15
 const FAR_PX = 500
 const FAR_MS = 3000
 
-// same numbers as in map/rules.ts and hero/tick.blood
-const KEY = { swing: 1, power: 2, jump: 4, potion: 8, big_potion: 16, v: 32768, z: 65536 }
-const HEADER = 25, FOE = 7, STONE = 3, PROP = 5, HELPER = 8
-const TILE = 48, FEET_HALF = 15, FEET_DEPTH = 14
+const FEET_HALF = 15, FEET_DEPTH = 14
 const IN_TOWN = 3
 const DASH_PX = 640 // a second
 const WALK_LOOKS = [1, 5, 8, 12] // moss_scout, rose_blade, spark_runner, wind_rapier: V is a dash
@@ -51,48 +50,24 @@ const WALK_LOOKS = [1, 5, 8, 12] // moss_scout, rose_blade, spark_runner, wind_r
 const NO_ROLE = [2]
 // mixes all four roles with the same 1/2/3-helper balance as 013: shield (3, 15), scout (1, 8, 12), mage (4, 11, 14), healer (6, 7)
 const FIGHTERS = [[4], [6, 1], [3, 14, 8], [7], [15, 11], [3, 6, 12]]
-const PROP_OWNER_STEP = 100
-const PROP_SHOT = 5
-const PROP_HEAL = 8
-const DOES = { walk: 1, guard: 2, dash: 4, down: 8 }
+const DOES = { walk: WALKS, guard: GUARDS, dash: DASHES, down: IS_DOWN }
 const LAST_FLOOR = 10
-const OUT_WORDS = 1024
-
-function make_random(seed: number) {
-  let a = seed * 0x9e3779b1 >>> 0
-  const next = () => {
-    a = a + 0x6d2b79f5 >>> 0
-    let t = Math.imul(a ^ a >>> 15, a | 1)
-    t ^= t + Math.imul(t ^ t >>> 7, t | 61)
-    return ((t ^ t >>> 14) >>> 0) / 4294967296
-  }
-  return { below: (n: number) => Math.floor(next() * n), chance: (part: number) => next() < part }
-}
 
 function open_game(module: WebAssembly.Module, helpers: number[], level = 0) {
-  const { exports: e } = new WebAssembly.Instance(module, {}) as unknown as { exports: GameExports }
-  e.__wasm_call_ctors?.()
-  const handle = e.open_surface(1280, 720, 1)
-  const ptr = e.blood_alloc(8192, 16) >>> 0
-  const write = (words: number[]) => new Uint32Array(e.memory.buffer, ptr, words.length).set(words)
+  const { e, handle, ptr, load } = open_window(module)
   for (const look of helpers) assert(e.read_surface_helper(handle, look, level), 'the helper was refused')
   return {
-    load(words: number[], look: number) {
-      write(words)
-      assert(e.read_surface_load(handle, ptr, words.length), 'the save was refused')
-      write([look, 0, 1, 60, 40, 0])
-      assert(e.read_surface_settings_load(handle, ptr, 6), 'the look was refused')
-    },
+    load,
     tick: (dx: number, dy: number, held: number, ms: number) => new Float32Array(e.memory.buffer, ptr, e.read_surface_tick(handle, dx, dy, held, ms, ptr, OUT_WORDS) >>> 0).slice(),
     save: () => new Uint32Array(e.memory.buffer, ptr, e.read_surface_save(handle, ptr, OUT_WORDS) >>> 0).slice(),
     room: () => new TextDecoder().decode(new Uint8Array(e.memory.buffer, ptr, e.read_surface_room(handle, ptr, 8192) >>> 0)).split('\n'),
   }
 }
 
-const helpers_at = (view: Float32Array) => HEADER + view[12] * FOE + view[19] * STONE + view[20] * PROP
+const helpers_at = (view: Float32Array) => TICK_HEADER + view[12] * FOE_SIZE + view[19] * STONE_SIZE + view[20] * PROP_SIZE
 const find_helpers = (view: Float32Array) => {
   const list = []
-  for (let at = helpers_at(view); at < view.length; at += HELPER) list.push({ x: view[at], y: view[at + 1], look: view[at + 3], hp: view[at + 5], does: view[at + 6] })
+  for (let at = helpers_at(view); at < view.length; at += HELPER_SIZE) list.push({ x: view[at], y: view[at + 1], look: view[at + 3], hp: view[at + 5], does: view[at + 6] })
   return list
 }
 const is_wall = (room: string[], x: number, y: number) => room[Math.floor(y / TILE)]?.[Math.floor(x / TILE)] !== '.'
@@ -181,9 +156,9 @@ function walk(module: WebAssembly.Module, seed: number, floor: number, seen: See
       blocked += (dx || dy) && next[0] === view![0] && next[1] === view![1] ? 1 : 0
     }
     seen['longest tick'] = Math.max(seen['longest tick'], next.length)
-    const props_at = HEADER + next[12] * FOE + next[19] * STONE
+    const props_at = TICK_HEADER + next[12] * FOE_SIZE + next[19] * STONE_SIZE
     for (let p = 0; p < next[20]; p++) {
-      const raw = next[props_at + p * PROP]
+      const raw = next[props_at + p * PROP_SIZE]
       if (raw >= PROP_OWNER_STEP) {
         const kind = raw % PROP_OWNER_STEP
         if (kind === PROP_SHOT) seen['helper shots']++
@@ -240,7 +215,7 @@ if (!isMainThread) {
   const started = performance.now()
   const file = process.argv.slice(2).find(arg => !arg.startsWith('--')) ?? fileURLToPath(new URL('../surface.wasm', import.meta.url))
   const jobs: Job[] = []
-  for (let seed = 1; seed <= WALKS; seed++) for (let floor = 1; floor <= FLOORS; floor++) jobs.push({ seed, floor })
+  for (let seed = 1; seed <= WALK_COUNT; seed++) for (let floor = 1; floor <= FLOORS; floor++) jobs.push({ seed, floor })
   const worker_count = Math.max(1, Math.floor(availableParallelism() / 2))
   const table: Record<string, Record<string, number>> = {}, places: string[] = []
   let done = 0

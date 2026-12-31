@@ -18,9 +18,9 @@ const PACK_GAP_MS: u32 = 240u32
 const LONELY_SPAWN_MS: u32 = 400u32
 
 const LEAP_MS: u32 = 300u32
-// web/map.js draws the crack part over 1000 ms, so read_surface_tick scales to this
+// web/src/map/monsters.ts draws the crack part over 1000 ms, so read_surface_tick scales to this
 const DRAW_CRACK_MS: f32 = 1000.0
-// from the landing spot back to the middle of the crack. also in web/map.js
+// from the landing spot back to the middle of the crack. also in site/src/shared/blood_numbers.ts
 const CRACK_AWAY: f32 = 85.0
 
 // where monsters land, all on floor the hero can reach. facing is the way out of the wall behind them.
@@ -40,7 +40,7 @@ const CAVE_SPAWNS: [Walker; 12] = [
 // on the stone circle. FACE_UP: it rises out of the floor
 const BOSS_SPAWN: Walker = Walker { x: 1008.0, y: 672.0, facing: FACE_UP }
 
-// web/map.js draws FOE_EMERGE with 1000 ms for the crack and LEAP_MS for the leap
+// web/src/map/monsters.ts draws FOE_EMERGE with 1000 ms for the crack and LEAP_MS for the leap
 fn shown_state_ms(f: Foe, floor: u32) -> f32 {
     if f.state != FOE_EMERGE { return f.state_ms.to_f32() }
     let crack = monster_of(floor, f.kind).crack_ms

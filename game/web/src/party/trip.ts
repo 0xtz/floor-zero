@@ -1,13 +1,14 @@
 // the dungeon with friends: what the server says, my own steps before it answers, and what the map draws
+import {
+  HELPER_SIZE, MOST_FIGHTERS, PARTY_FALL_AT, PARTY_HEADER, PARTY_LOST_AT, PARTY_PLACES_AT, PARTY_STAIRS_MISS_AT,
+  PARTY_STAIRS_WAIT_AT, PARTY_WATCH_AT, TICK_HEADER,
+} from '../../../../site/src/shared/blood_numbers.ts'
+import { FOE_SIZE, PLACE_DOWN, PROP_SIZE, STONE_SIZE } from '../../../../site/src/shared/game_exports.ts'
+import { ALLOWED_PARTY_KEYS_MASK, ALL_TAPS, MSG_PARTY_STATE, PARTY_STATE_HEADER_BYTES, encode_party_keys } from '../../../../site/src/shared/party_protocol.ts'
 import type { HelperOverlay, PartyOverlays } from '../map/types.ts'
 import type { Point } from '../types.ts'
-import { DOWN, show_party_toast, update_party_banners, update_playing_bar } from './banners.ts'
-import {
-  ALLOWED_PARTY_KEYS_MASK, ALL_TAPS, FOE_SIZE, HELPER_SIZE, MOST_FIGHTERS, MSG_PARTY_STATE,
-  PARTY_FALL_AT, PARTY_HEADER, PARTY_LOST_AT, PARTY_PLACES_AT, PARTY_STAIRS_MISS_AT,
-  PARTY_STAIRS_WAIT_AT, PARTY_STATE_HEADER_BYTES, PARTY_WATCH_AT, PROP_SIZE, STONE_SIZE, TICK_HEADER,
-  encode_party_keys, send,
-} from './messages.ts'
+import { show_party_toast, update_party_banners, update_playing_bar } from './banners.ts'
+import { send } from './messages.ts'
 import { type Snapshot, net, party, trip } from './state.ts'
 
 // faster than any hero, so the question always comes before blood lets him in
@@ -81,7 +82,7 @@ export function receive_binary(bytes: Uint8Array) {
       if ((next_lost_bits & bit) && !(trip.last_lost_bits & bit)) {
         show_party_toast(`${party.names[i]} lost the connection`)
       } else if (!(next_lost_bits & bit) && (trip.last_lost_bits & bit)) {
-        show_party_toast([1, DOWN].includes(trip.last_places[i * 2]) ? `${party.names[i]} is back` : `${party.names[i]} went home`)
+        show_party_toast([1, PLACE_DOWN].includes(trip.last_places[i * 2]) ? `${party.names[i]} is back` : `${party.names[i]} went home`)
       }
     }
   }
@@ -102,7 +103,7 @@ export function receive_binary(bytes: Uint8Array) {
   if (trip.state_history.length > HISTORY_LIMIT) trip.state_history.shift()
 
   // a window is open, he lies there, or he is dead watching: he does not walk
-  trip.is_still = party.is_watching || floats[16] !== 0 || trip.last_places[party.my_who * 2] === DOWN
+  trip.is_still = party.is_watching || floats[16] !== 0 || trip.last_places[party.my_who * 2] === PLACE_DOWN
   update_playing_bar()
   update_party_banners()
   trip.window_keys |= trip.apply_party_state(floats, text)
@@ -175,16 +176,16 @@ function build_draw_state(now: number) {
 // friend names in the exact order write_party writes them (by place, without the viewed hero and without who is home)
 export function get_friend_names() {
   if (!party.room || !party.is_playing) return []
-  return party.names.filter((_, i) => i !== party.watch_who && [1, DOWN].includes(trip.last_places[i * 2]))
+  return party.names.filter((_, i) => i !== party.watch_who && [1, PLACE_DOWN].includes(trip.last_places[i * 2]))
 }
 
 export function get_party_overlays(): PartyOverlays | null {
   if (!party.room || !party.is_playing || !trip.last_tick_state) return null
   const helpers: HelperOverlay[] = []
   for (let i = 0; i < party.names.length; i += 1) {
-    if (i === party.watch_who || ![1, DOWN].includes(trip.last_places[i * 2])) continue
+    if (i === party.watch_who || ![1, PLACE_DOWN].includes(trip.last_places[i * 2])) continue
     helpers.push({
-      is_down: trip.last_places[i * 2] === DOWN,
+      is_down: trip.last_places[i * 2] === PLACE_DOWN,
       is_lost: (trip.last_lost_bits & (1 << i)) !== 0,
       fall_left_ms: trip.last_falls[i * 2] ?? 0,
       revive_part: trip.last_falls[i * 2 + 1] ?? 0,
@@ -192,7 +193,7 @@ export function get_party_overlays(): PartyOverlays | null {
   }
   let stairs_wait_text = ''
   if (trip.last_tick_state[9] === 2) {
-    const down_names = party.names.filter((_, i) => trip.last_places[i * 2] === DOWN)
+    const down_names = party.names.filter((_, i) => trip.last_places[i * 2] === PLACE_DOWN)
     if (down_names.length > 0) {
       stairs_wait_text = `Help up ${down_names.join(', ')} first`
     } else if (trip.last_stairs_wait_ms > 0) {

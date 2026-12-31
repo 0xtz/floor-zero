@@ -2,19 +2,17 @@
 // run: bun game/web/src/party.test.ts
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import type { GameExports } from './types.ts'
+import { PARTY_HEADER, PARTY_PLACES_AT, TICK_HEADER } from '../../../site/src/shared/blood_numbers.ts'
+import { FOE_SIZE } from '../../../site/src/shared/game_exports.ts'
+import { STEP_MS } from '../../../site/src/shared/party_protocol.ts'
+import { KEY, open_exports } from './test_help.ts'
 
-const STEP_MS = 50
 // 30 minutes of play
 const STEPS = 36000
-const KEY = { swing: 1, power: 2, v: 32768, z: 65536 }
-// see write_party in party/state.blood
-const PARTY_HEADER = 62, PLACES_AT = 39, TICK_HEADER = 25, FOE = 7
 const OUT_WORDS = 1200, TEXT_BYTES = 1024
 
 const module = new WebAssembly.Module(readFileSync(new URL('../surface.wasm', import.meta.url)))
-const { exports: e } = new WebAssembly.Instance(module, {}) as unknown as { exports: GameExports }
-e.__wasm_call_ctors?.()
+const e = open_exports(module)
 const ptr = e.blood_alloc(OUT_WORDS * 4, 16) >>> 0
 const text_ptr = e.blood_alloc(TEXT_BYTES, 16) >>> 0
 
@@ -64,7 +62,7 @@ function open_party(seed: number, levels: number[]) {
   // the party is as good as before
   assert(e.read_surface_party_step(party, 0xffffffff))
   assert.equal(join(party, make_save(1), 0), -1)
-  assert.equal(state_of(party, 0)[PLACES_AT + 2], 1)
+  assert.equal(state_of(party, 0)[PARTY_PLACES_AT + 2], 1)
   assert.equal(text_of(state_of(party, 1))[0], 'Floor 1 · defeat 7 · level 0+')
   assert.equal(save_of(party, 1)[1], 3)
   assert(e.read_surface_party_close(party) && !e.read_surface_party_close(party) && !e.read_surface_party_step(party, STEP_MS))
@@ -77,7 +75,7 @@ const times: number[] = []
 for (let step = 0; step < STEPS; step++) {
   for (let who = 0; who < 4 && step % 4 === 0; who++) {
     const view = state_of(party, who).slice(PARTY_HEADER)
-    const foes = Array.from({ length: view[9] === 3 ? 0 : view[12] }, (_, i) => ({ dx: view[TICK_HEADER + i * FOE + 1] - view[0], dy: view[TICK_HEADER + i * FOE + 2] - view[1] }))
+    const foes = Array.from({ length: view[9] === 3 ? 0 : view[12] }, (_, i) => ({ dx: view[TICK_HEADER + i * FOE_SIZE + 1] - view[0], dy: view[TICK_HEADER + i * FOE_SIZE + 2] - view[1] }))
     foes.sort((a, b) => Math.hypot(a.dx, a.dy) - Math.hypot(b.dx, b.dy))
     // open stairs: up to them now and then
     const goal = view[9] === 2 && step % 1200 > 800 ? { dx: view[7] - view[0], dy: view[8] - view[1] } : foes[0] ?? { dx: 0, dy: 0 }

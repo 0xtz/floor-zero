@@ -40,8 +40,8 @@
   overflow: hidden;
   padding: 1px 6px;
   background: rgb(16 25 28 / 0.82);
-  border: 1px solid var(--hero, #f3c45d);
-  color: var(--hero_light, var(--hero, #f3c45d));
+  border: 1px solid var(--hero, var(--color_gold));
+  color: var(--hero_light, var(--hero, var(--color_gold)));
   font: 700 11px/1.2 var(--font_body);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -74,7 +74,7 @@
 }
 
 .party_down_banner.is_helping {
-  border-color: #62d18c;
+  border-color: var(--color_hp);
 }
 
 .party_down_banner.is_urgent .party_down_time {
@@ -95,7 +95,7 @@
   width: 220px;
   height: 10px;
   box-sizing: border-box;
-  border: 1px solid #62d18c;
+  border: 1px solid var(--color_hp);
   background: #11241c;
 }
 
@@ -105,7 +105,7 @@
 
 .party_revive_fill {
   height: 100%;
-  background: #62d18c;
+  background: var(--color_hp);
 }
 
 /* banner shown while dead and watching friends */

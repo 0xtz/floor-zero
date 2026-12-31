@@ -12,7 +12,7 @@
   display: grid;
   place-items: center;
   background: rgb(0 0 0 / 0.6);
-  color: #f3c45d;
+  color: var(--color_gold);
   font: 16px 'JetBrains Mono', monospace;
 }
 

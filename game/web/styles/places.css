@@ -31,7 +31,7 @@
 
 .map_stairs.is_open::after {
   content: 'DEEPER';
-  color: #f3c45d;
+  color: var(--color_gold);
 }
 
 /* party wait text over open stairs: who is missing and seconds left */
@@ -42,8 +42,8 @@
   z-index: 1002;
   padding: 3px 8px;
   background: rgb(16 25 28 / 0.9);
-  border: 1px solid #f3c45d;
-  color: #f3c45d;
+  border: 1px solid var(--color_gold);
+  color: var(--color_gold);
   font: 700 12px/1.2 var(--font_body);
   white-space: nowrap;
   pointer-events: none;
@@ -57,15 +57,15 @@
   padding: 2px 6px;
   background: rgb(16 25 28 / 0.92);
   border: 1px solid #d9503c;
-  color: #f3c45d;
+  color: var(--color_gold);
   font: 700 12px/1.2 var(--font_body);
   white-space: nowrap;
   pointer-events: none;
 }
 
 .map_down_badge.is_helping {
-  border-color: #62d18c;
-  color: #62d18c;
+  border-color: var(--color_hp);
+  color: var(--color_hp);
 }
 
 .map_down_badge.is_urgent {
@@ -80,7 +80,7 @@
   width: 96px;
   height: 96px;
   border-radius: 50%;
-  background: conic-gradient(#62d18c calc(var(--part, 0) * 1turn), rgb(16 25 28 / 0.45) 0);
+  background: conic-gradient(var(--color_hp) calc(var(--part, 0) * 1turn), rgb(16 25 28 / 0.45) 0);
   -webkit-mask: radial-gradient(circle, transparent 36px, #000 37px);
   mask: radial-gradient(circle, transparent 36px, #000 37px);
   pointer-events: none;
@@ -103,7 +103,7 @@
   left: 50%;
   top: -16px;
   transform: translateX(-50%);
-  color: #f3c45d;
+  color: var(--color_gold);
   font: 700 10px var(--font_display);
   letter-spacing: 0.06em;
   white-space: nowrap;
@@ -132,7 +132,7 @@
   /* above the flames */
   top: -28px;
   transform: translateX(-50%);
-  color: #62d18c;
+  color: var(--color_hp);
   font: 700 10px var(--font_display);
   letter-spacing: 0.06em;
   white-space: nowrap;
@@ -153,7 +153,7 @@
   content: 'EXIT';
   /* high beside the arch, so the hotbar never reaches it */
   bottom: 100px;
-  color: #62d18c;
+  color: var(--color_hp);
 }
 
 /* the Guild's own door: its name is on the beam above, which is a .map_front */
@@ -195,7 +195,7 @@
   /* over the striped roof of the stall */
   top: -100px;
   transform: translateX(-50%);
-  color: #f3c45d;
+  color: var(--color_gold);
   font: 700 10px var(--font_display);
   letter-spacing: 0.06em;
   white-space: nowrap;

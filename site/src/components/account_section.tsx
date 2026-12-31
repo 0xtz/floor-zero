@@ -1,33 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { auth_client } from '../lib/auth-client'
-import { get_avatar_option } from '../lib/avatars'
+import { auth_client, sign_out } from '../lib/auth-client'
+import { get_avatar_option } from '../shared/avatars'
 import { format_tenths } from '../lib/titles'
-
-interface BoardEntry {
-  hero_name: string
-  avatar_id: string
-  level: number
-  deepest_floor: number
-  gold: number
-  skills: string[]
-  title?: string | null
-  best_floor10_tenths?: number | null
-}
-
-interface HeroStats {
-  hero_name: string
-  avatar_id: string
-  level: number
-  deepest_floor: number
-  gold: number
-  xp: number
-  skills: string[]
-}
+import type { BoardEntry } from '../routes/api/stats'
+import type { HeroStatsRow } from '../lib/save-hero'
 
 interface StatsResponse {
   signed_in: boolean
-  stats: HeroStats | null
+  stats: HeroStatsRow | null
   board: BoardEntry[]
 }
 
@@ -36,7 +17,7 @@ const BOARD_COLUMNS = ['Hero', 'Level', 'Floors Cleared', 'Best F10', 'Gold', 'S
 export function AccountSection() {
   const { data: session } = auth_client.useSession()
   const [board, set_board] = useState<BoardEntry[]>([])
-  const [my_stats, set_my_stats] = useState<HeroStats | null>(null)
+  const [my_stats, set_my_stats] = useState<HeroStatsRow | null>(null)
   const [is_loading, set_is_loading] = useState(true)
   const [load_error, set_load_error] = useState<string | null>(null)
 
@@ -62,10 +43,6 @@ export function AccountSection() {
   useEffect(() => {
     void fetch_stats()
   }, [fetch_stats, session?.user?.id])
-
-  const handle_sign_out = useCallback(async () => {
-    await auth_client.signOut()
-  }, [])
 
   return (
     <section id="account" className="band band_account" aria-labelledby="account_title">
@@ -108,7 +85,7 @@ export function AccountSection() {
                 <button
                   type="button"
                   className="btn_secondary_sm"
-                  onClick={handle_sign_out}
+                  onClick={sign_out}
                 >
                   Sign out
                 </button>

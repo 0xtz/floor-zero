@@ -1,7 +1,7 @@
 // what the party knows right now. every file here reads and changes it
 import type { CloudSync } from '../account.ts'
 import type { Timer } from '../types.ts'
-import type { RoomMessage } from './messages.ts'
+import type { RoomMessage } from '../../../../site/src/shared/party_protocol.ts'
 
 // the numbers of read_surface_tick, as the server sent them at t
 export interface Snapshot { t: number; state: number[] }

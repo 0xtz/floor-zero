@@ -1,6 +1,7 @@
 // tests: game, menu and site say the same names and numbers. run: bun game/web/src/same_numbers.test.ts
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
+import * as numbers from '../../../site/src/shared/blood_numbers.ts'
 
 // the Blood code of the game without its tests, all folders in one text
 function game_code(): string {
@@ -13,15 +14,15 @@ function game_code(): string {
 {
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
   const ids = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].map(match => match[1])
-  const in_menu = ids(read('./account.ts').split('const AVATARS = {')[1].split('\n}')[0], /^  (\w+): \[/gm)
+  const on_shared = read('../../../site/src/shared/avatars.ts')
+  const in_menu = ids(on_shared, /^    id: '(\w+)'/gm)
   const looks = game_code()
   assert.ok(in_menu.length > 5)
   assert.deepEqual(ids(looks, /Look \{ art: "(\w+)"/g), in_menu, 'LOOKS in content/heroes.blood')
-  assert.equal(Number(looks.match(/LOOK_COUNT: u32 = (\d+)/)![1]), in_menu.length)
-  assert.deepEqual(ids(read('../../../site/src/lib/avatars.ts'), /^    id: '(\w+)'/gm), in_menu, 'site/src/lib/avatars.ts')
+  assert.equal(numbers.LOOK_COUNT, in_menu.length)
   // and the same skills
   const skills = [...looks.matchAll(/Skill \{ name: "([^"]+)", kind: (\w+)/g)].map(([, name, kind]) => `${name} ${kind}`)
-  const on_site = read('../../../site/src/lib/avatars.ts').split('const HERO_SKILLS')[1]
+  const on_site = on_shared.split('const HERO_SKILLS')[1]
   assert.equal(skills.length, in_menu.length * 2)
   assert.deepEqual([...on_site.matchAll(/\['([^']+)', '([A-Z]+)'\]/g)].map(([, name, kind]) => `${name} ${kind}`), skills)
   assert.deepEqual(ids(on_site, /^  (\w+): \[\[/gm), in_menu)
@@ -36,7 +37,6 @@ function game_code(): string {
 {
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
   const content = game_code()
-  const site_code = ['lobby', 'lobby_messages', 'party_game', 'party_offers', 'party_wire', 'room'].map(name => read(`../../../site/src/rooms/${name}.ts`)).join('\n')
   const site = await import('../../../site/src/data/game_data.ts')
   const rows = (pattern: RegExp) => [...content.matchAll(pattern)].map(match => match.slice(1))
   const by_floor = (name: string) => {
@@ -66,7 +66,6 @@ function game_code(): string {
   }
   assert.equal(+kills[6], 0)
   assert.equal(site.SAFE_FLOOR.level_hint, +level[6])
-  assert.equal(+content.match(/DEEP_CAVES_SAFE: u32 = (\d+)/)![1], site.SAFE_FLOOR.floor)
 
   // shop
   const shop = rows(/Item \{ name: "([^"]+)", kind: (\w+), price: (\d+)u32, amount: (\d+)u32, most: (\d+)u32 \}/g)
@@ -108,14 +107,18 @@ function game_code(): string {
   assert.equal(site.xp_needed(3), 3500)
   assert.equal(site.xp_needed(8), 55250)
 
-  // every other number of a sentence
-  const value_of = (name: string) => {
-    const found = content.match(new RegExp(`const ${name}: [^=]+= (\\[[^\\]]*\\]|[\\d.]+)`)) ?? site_code.match(new RegExp(`const ${name} = ([\\d_]+)`))
+}
+
+// every number of site/src/shared/blood_numbers.ts is the one of the Blood constant with that name, also when Blood adds it up from others
+{
+  const content = game_code()
+  const value_of = (name: string): number | number[] => {
+    const found = content.match(new RegExp(`const ${name}: [^=]+= ([^\\n]+)`))
     assert.ok(found, `no constant ${name}`)
-    const numbers = found[1].replace(/u(32|64)|_/g, '').match(/[\d.]+/g)!.map(Number)
-    return found[1].startsWith('[') ? numbers : numbers[0]
+    const text = found[1].replace(/(\d)_?[uf](32|64)\b/g, '$1').replace(/(\d)_(?=\d)/g, '$1')
+    return new Function(`return ${text.replace(/[A-Z][A-Z_\d]+/g, other => String(value_of(other)))}`)()
   }
-  for (const [name, wanted] of Object.entries(site.RULES)) assert.deepEqual(wanted, value_of(name), `RULES.${name}`)
+  for (const [name, wanted] of Object.entries(numbers)) assert.deepEqual(wanted, value_of(name), name)
 }
 
 console.log('same_numbers.test.ts: all checks passed')

@@ -7,7 +7,7 @@ priv fn hero_speed_px(s: Model) -> f32 {
     if s.dungeon.fighters[s.me].rage_ms > 0u32 { running * 1.2 } else { running }
 }
 
-// what the player holds down, same bits as in web/map.js
+// what the player holds down, also in site/src/shared/blood_numbers.ts
 priv const HOLDS_SWING: u32 = 1u32
 priv const HOLDS_POWER: u32 = 2u32
 priv const HOLDS_JUMP: u32 = 4u32
