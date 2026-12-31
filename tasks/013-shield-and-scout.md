@@ -19,7 +19,9 @@ One hit every 900 ms (mine takes 380).
   their place. Bolts, bombs and skills of mine count as hits
 - They fight monsters within 350 px of me, the nearest first
 - Shield: a monster that sees him within 200 px takes him as target, and changes to him when he comes closer than that.
-  A monster in its attack pose finishes it first
+  A monster in its attack pose finishes it first. On boss floors (5 and 10, added in 016), a shield holds the boss for every
+  second attack only: after finishing an attack at a shield, the boss targets the nearest standing non-shield fighter it sees
+  (staying on the shield if nobody else is seen), then the shield can draw it again
 - Shield uses GUARD when a monster winds up at him. Scout uses DASH when a monster is 70 to 150 px away
 - Scout: when nobody is chased he fetches stones within 200 px of me. They count as mine. On a new floor he says so when
   there is a chest

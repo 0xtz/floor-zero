@@ -5161,7 +5161,11 @@ test "with a shield more than 70 percent of the attacks go at him while he stand
                 }
             }
         }
-        assert taken * 100u32 > attacks * 70u32
+        if is_boss_floor(floor) {
+            assert taken * 100u32 >= attacks * 40u32 && taken * 100u32 <= attacks * 70u32
+        } else {
+            assert taken * 100u32 > attacks * 70u32
+        }
         all += attacks
         at_shield += taken
     }
@@ -6284,4 +6288,425 @@ test "from rank C on a helper uses his RING, CHILL or RAGE too, below that never
             assert is_used == (has_second && has_one) && is_angry == (is_used && look == 8u32)
         }
     }
+}
+
+priv const PACK_SCOUT: u32 = 7u32
+priv const RANK_F: u32 = 0u32
+priv const RANK_E: u32 = 1u32
+priv const RANK_S: u32 = 6u32
+// helper rank sentinel: use hero's own level, and second skill from level 4 (rank C)
+priv const RANK_OWN: u32 = 99u32
+
+priv const BOT_NORMAL: u32 = 0u32
+priv const BOT_STAND: u32 = 1u32
+priv const BOT_RUN: u32 = 2u32
+
+priv const OUTCOME_LOST: u32 = 0u32
+priv const OUTCOME_WON: u32 = 1u32
+priv const OUTCOME_TIMEOUT: u32 = 2u32
+
+priv struct BotFight {
+    outcome: u32 = OUTCOME_LOST
+    hero_damage: u32 = 0u32
+    helper_damage: u32 = 0u32
+}
+
+priv struct BotBatch {
+    wins: u32 = 0u32
+    losses: u32 = 0u32
+    timeouts: u32 = 0u32
+    hero_damage: u32 = 0u32
+    helper_damage: u32 = 0u32
+}
+
+// bring helpers the same way the Guild does: capped at hero_level + HELPER_AHEAD, second skill from rank C
+priv fn add_bot_helpers(mut s: Model, helpers: [u32], rank: u32) {
+    for look in helpers {
+        let level = if rank == RANK_OWN { s.hero_level } else { work_level(s, rank) }
+        let has_second = if rank == RANK_OWN { s.hero_level >= 4u32 } else { RANKS[rank.to_u64()].has_second }
+        assert add_helper(mut s, look, level)
+        let last = s.dungeon.fighters.len() - 1u64
+        s.dungeon.fighters[last].has_second = has_second
+    }
+}
+
+priv fn bot_fight(floor: u32, level: u32, has_skills: bool, gear: [u32; 21], seed: u64, mode: u32, helpers: [u32], rank: u32) -> BotFight {
+    let s = Model { hero_level: level, items: gear, look: 0u32 }
+    set_stats(mut s)
+    s.stat_points = level * POINTS_PER_LEVEL
+    let order: [u32; 3] = [STAT_ATTACK, STAT_DEFENSE, STAT_HP]
+    for i in 0u32..level * POINTS_PER_LEVEL {
+        spend_stat(mut s, order[(i % 3u32).to_u64()])
+    }
+    s.hero_hp = s.hero_max_hp
+    if has_skills {
+        s.damage_taken = TOUGH_SKIN_AT
+        s.fights_won = POWER_STRIKE_AT
+    }
+    s.dungeon.luck = seed
+    s.before = status_of(s)
+    s.floor = floor
+    add_bot_helpers(mut s, helpers, rank)
+    enter_floor_now(mut s)
+    let detour = 0u32
+    let detour_way = 0u64
+    let outcome = OUTCOME_TIMEOUT
+    for _ in 0u32..4000u32 {
+        if is_cleared(s.dungeon, floor) { outcome = OUTCOME_WON; break }
+        if s.in_town { outcome = OUTCOME_LOST; break }
+        if mode == BOT_STAND {
+            tick(mut s, 0, 0, 0u32, 33u32)
+            continue
+        }
+        let goal = Walker {}
+        let nearest: f32 = 9999.0
+        let can_hit = false
+        let held: u32 = 0u32
+        for i in 0u64..s.dungeon.foes.len() {
+            let f = s.dungeon.foes[i]
+            if f.state == FOE_DYING { continue }
+            if distance(f.at, s.dungeon.fighters[ME].hero) < nearest {
+                nearest = distance(f.at, s.dungeon.fighters[ME].hero)
+                goal = f.at
+                can_hit = can_fight(f)
+            }
+        }
+        let dx = goal.x - s.dungeon.fighters[ME].hero.x
+        let dy = goal.y - s.dungeon.fighters[ME].hero.y
+        let is_wide = dx.abs() > dy.abs()
+        let way_x: i32 = if is_wide { if dx > 0.0 { 1 } else { -1 } } else { 0 }
+        let way_y: i32 = if is_wide { 0 } else if dy > 0.0 { 1 } else { -1 }
+        if mode == BOT_RUN {
+            if nearest > 9000.0 {
+                tick(mut s, 0, 0, 0u32, 33u32)
+                continue
+            }
+            let old = s.dungeon.fighters[ME].hero
+            if detour > 0u32 {
+                detour -= 1u32
+                let go_x: i32 = if detour_way == 0u64 { 1 } else if detour_way == 1u64 { -1 } else { 0 }
+                let go_y: i32 = if detour_way == 2u64 { 1 } else if detour_way == 3u64 { -1 } else { 0 }
+                tick(mut s, go_x, go_y, 0u32, 33u32)
+            } else {
+                tick(mut s, -way_x, -way_y, 0u32, 33u32)
+                if distance(old, s.dungeon.fighters[ME].hero) < 1.0 {
+                    detour = 40u32
+                    detour_way = roll(mut s.dungeon, 4u64)
+                }
+            }
+            continue
+        }
+        if can_hit && nearest < 51.0 { held = held | HOLDS_SWING | HOLDS_POWER }
+        if can_hit && nearest < 300.0 { held = held | HOLDS_BOLT }
+        if can_hit && nearest < 51.0 && is_boss_floor(s.floor) { held = held | TAPS_BOMB }
+        let is_facing = s.dungeon.fighters[ME].hero.facing == if way_x > 0 { FACE_RIGHT } else if way_x < 0 { FACE_LEFT } else if way_y > 0 { FACE_DOWN } else { FACE_UP }
+        let is_there = nearest < 34.0 && is_facing || nearest > 9000.0
+        let old = s.dungeon.fighters[ME].hero
+        if detour > 0u32 {
+            detour -= 1u32
+            let go_x: i32 = if detour_way == 0u64 { 1 } else if detour_way == 1u64 { -1 } else { 0 }
+            let go_y: i32 = if detour_way == 2u64 { 1 } else if detour_way == 3u64 { -1 } else { 0 }
+            tick(mut s, go_x, go_y, held, 33u32)
+        } else {
+            tick(mut s, if is_there { 0 } else { way_x }, if is_there { 0 } else { way_y }, held, 33u32)
+            if !is_there && distance(old, s.dungeon.fighters[ME].hero) < 1.0 {
+                detour = 40u32
+                detour_way = roll(mut s.dungeon, 4u64)
+            }
+        }
+    }
+    let helper_dmg = 0u32
+    for i in 1u64..s.dungeon.fighters.len() { helper_dmg += s.dungeon.fighters[i].dealt }
+    BotFight { outcome, hero_damage: s.dungeon.fighters[ME].dealt, helper_damage: helper_dmg }
+}
+
+priv fn bot_batch(floor: u32, level: u32, has_skills: bool, gear: [u32; 21], mode: u32, helpers: [u32], rank: u32) -> BotBatch {
+    let out = BotBatch {}
+    for seed in 1u64..=20u64 {
+        let r = bot_fight(floor, level, has_skills, gear, seed * 7919u64, mode, helpers, rank)
+        if r.outcome == OUTCOME_WON { out.wins += 1u32 } else if r.outcome == OUTCOME_LOST { out.losses += 1u32 } else { out.timeouts += 1u32 }
+        out.hero_damage += r.hero_damage
+        out.helper_damage += r.helper_damage
+    }
+    out
+}
+
+priv fn first_win_with(floor: u32, min_level: u32, max_level: u32, has_skills: bool, gear: [u32; 21], helpers: [u32], rank: u32) -> u32 {
+    for level in min_level..=max_level {
+        if bot_batch(floor, level, has_skills, gear, BOT_NORMAL, helpers, rank).wins >= 15u32 { return level }
+    }
+    99u32
+}
+
+// 10 trips from town through floors 1..=4 with hired helpers of `rank`, picking up stones and selling them in town
+priv fn gold_after_trips(level: u32, gear: [u32; 21], helpers: [u32], rank: u32, trips: u32, start_gold: u32) -> u32 {
+    let gold = start_gold
+    let fee = RANKS[rank.to_u64()].price * helpers.len().to_u32()
+    for trip in 1u32..=trips {
+        if gold < fee { break }
+        gold -= fee
+        let s = Model { hero_level: level, items: gear, look: 0u32, gold }
+        set_stats(mut s)
+        s.stat_points = level * POINTS_PER_LEVEL
+        let order: [u32; 3] = [STAT_ATTACK, STAT_DEFENSE, STAT_HP]
+        for i in 0u32..level * POINTS_PER_LEVEL { spend_stat(mut s, order[(i % 3u32).to_u64()]) }
+        s.hero_hp = s.hero_max_hp
+        s.damage_taken = TOUGH_SKIN_AT
+        s.fights_won = POWER_STRIKE_AT
+        s.dungeon.luck = trip.to_u64() * 7919u64 + 13u64
+        s.before = status_of(s)
+        add_bot_helpers(mut s, helpers, rank)
+        let alive = true
+        for fl in 1u32..=4u32 {
+            s.floor = fl
+            enter_floor_now(mut s)
+            let detour = 0u32
+            let detour_way = 0u64
+            let cleared = false
+            let pickup_ticks = 0u32
+            for _ in 0u32..3000u32 {
+                if s.in_town { alive = false; break }
+                if is_cleared(s.dungeon, fl) {
+                    // pick up stones on the floor before going deeper (up to 5s)
+                    if s.dungeon.stones.len() == 0u64 || pickup_ticks >= 150u32 { cleared = true; break }
+                    pickup_ticks += 1u32
+                    let stone = s.dungeon.stones[0].at
+                    let dx = stone.x - s.dungeon.fighters[ME].hero.x
+                    let dy = stone.y - s.dungeon.fighters[ME].hero.y
+                    let is_wide = dx.abs() > dy.abs()
+                    let wx: i32 = if is_wide { if dx > 0.0 { 1 } else { -1 } } else { 0 }
+                    let wy: i32 = if is_wide { 0 } else if dy > 0.0 { 1 } else { -1 }
+                    let old = s.dungeon.fighters[ME].hero
+                    if detour > 0u32 {
+                        detour -= 1u32
+                        let gx: i32 = if detour_way == 0u64 { 1 } else if detour_way == 1u64 { -1 } else { 0 }
+                        let gy: i32 = if detour_way == 2u64 { 1 } else if detour_way == 3u64 { -1 } else { 0 }
+                        tick(mut s, gx, gy, HOLDS_SWING, 33u32)
+                    } else {
+                        tick(mut s, wx, wy, HOLDS_SWING, 33u32)
+                        if distance(old, s.dungeon.fighters[ME].hero) < 1.0 {
+                            detour = 30u32
+                            detour_way = roll(mut s.dungeon, 4u64)
+                        }
+                    }
+                    continue
+                }
+                let goal = Walker {}
+                let nearest: f32 = 9999.0
+                let can_hit = false
+                let held: u32 = 0u32
+                for i in 0u64..s.dungeon.foes.len() {
+                    let f = s.dungeon.foes[i]
+                    if f.state == FOE_DYING { continue }
+                    if distance(f.at, s.dungeon.fighters[ME].hero) < nearest {
+                        nearest = distance(f.at, s.dungeon.fighters[ME].hero)
+                        goal = f.at
+                        can_hit = can_fight(f)
+                    }
+                }
+                if can_hit && nearest < 51.0 { held = held | HOLDS_SWING | HOLDS_POWER }
+                let dx = goal.x - s.dungeon.fighters[ME].hero.x
+                let dy = goal.y - s.dungeon.fighters[ME].hero.y
+                let is_wide = dx.abs() > dy.abs()
+                let wx: i32 = if is_wide { if dx > 0.0 { 1 } else { -1 } } else { 0 }
+                let wy: i32 = if is_wide { 0 } else if dy > 0.0 { 1 } else { -1 }
+                let is_facing = s.dungeon.fighters[ME].hero.facing == if wx > 0 { FACE_RIGHT } else if wx < 0 { FACE_LEFT } else if wy > 0 { FACE_DOWN } else { FACE_UP }
+                let is_there = nearest < 34.0 && is_facing || nearest > 9000.0
+                let old = s.dungeon.fighters[ME].hero
+                if detour > 0u32 {
+                    detour -= 1u32
+                    let gx: i32 = if detour_way == 0u64 { 1 } else if detour_way == 1u64 { -1 } else { 0 }
+                    let gy: i32 = if detour_way == 2u64 { 1 } else if detour_way == 3u64 { -1 } else { 0 }
+                    tick(mut s, gx, gy, held, 33u32)
+                } else {
+                    tick(mut s, if is_there { 0 } else { wx }, if is_there { 0 } else { wy }, held, 33u32)
+                    if !is_there && distance(old, s.dungeon.fighters[ME].hero) < 1.0 {
+                        detour = 30u32
+                        detour_way = roll(mut s.dungeon, 4u64)
+                    }
+                }
+            }
+            if !alive || !cleared { alive = false; break }
+        }
+        if alive {
+            go_town(mut s)
+            s.is_at_guild = true
+            sell_stones(mut s)
+            gold = s.gold
+        }
+    }
+    gold
+}
+
+test "standing or running with 3 rank S mixed helpers wins 0 of 20 on floors 1, 5 and 10" {
+    let mixed: [u32; 3] = [IRON_DELVER, LANTERN_SAGE, DAWN_PATRON]
+    for mode in [BOT_STAND, BOT_RUN] {
+        for fl in [1u32, 5u32, 10u32] {
+            for lv in [0u32, 8u32] {
+                let gear = if lv == 8u32 { BEST_GEAR } else { [0u32; 21] }
+                let b = bot_batch(fl, lv, lv == 8u32, gear, mode, mixed, RANK_S)
+                assert b.wins == 0u32 && b.wins + b.losses + b.timeouts == 20u32
+            }
+        }
+    }
+}
+
+test "standing or running with rank S shield and two healers wins 0 of 20 on floors 1, 5 and 10" {
+    let shield_2heal: [u32; 3] = [IRON_DELVER, DAWN_PATRON, PACK_SCOUT]
+    for mode in [BOT_STAND, BOT_RUN] {
+        for fl in [1u32, 5u32, 10u32] {
+            for lv in [0u32, 8u32] {
+                let gear = if lv == 8u32 { BEST_GEAR } else { [0u32; 21] }
+                let b = bot_batch(fl, lv, lv == 8u32, gear, mode, shield_2heal, RANK_S)
+                assert b.wins == 0u32 && b.wins + b.losses + b.timeouts == 20u32
+            }
+        }
+    }
+}
+
+// a shield gives me time to hit whatever his numbers are, so he may bring the bosses more levels earlier than the others
+priv const SHIELD_LEVELS: u32 = 3u32
+priv const SHIELD_TEAM_LEVELS: u32 = 5u32
+
+test "one helper of the hero's own level wins floors 5 and 10 at most 1 level earlier, a shield 3" {
+    let none: [u32; 0] = []
+    let base5 = first_win_with(5u32, 1u32, 6u32, true, MID_GEAR, none, RANK_OWN)
+    let base10 = first_win_with(10u32, 4u32, 10u32, true, BEST_GEAR, none, RANK_OWN)
+    for look in [IRON_DELVER, MOSS_SCOUT, LANTERN_SAGE, DAWN_PATRON] {
+        let w5 = first_win_with(5u32, 1u32, 6u32, true, MID_GEAR, [look], RANK_OWN)
+        let w10 = first_win_with(10u32, 4u32, 10u32, true, BEST_GEAR, [look], RANK_OWN)
+        let most = if look == IRON_DELVER { SHIELD_LEVELS } else { 1u32 }
+        assert w5 <= base5 && base5 - w5 <= most
+        assert w10 <= base10 && base10 - w10 <= most
+    }
+}
+
+test "three rank S helpers win floors 5 and 10 at most 2 levels earlier, with a shield 5" {
+    let none: [u32; 0] = []
+    let mixed: [u32; 3] = [IRON_DELVER, LANTERN_SAGE, DAWN_PATRON]
+    let shield_2heal: [u32; 3] = [IRON_DELVER, DAWN_PATRON, PACK_SCOUT]
+    let shield_dps: [u32; 3] = [IRON_DELVER, MOSS_SCOUT, LANTERN_SAGE]
+    let all_dps: [u32; 3] = [MOSS_SCOUT, LANTERN_SAGE, GREEN_ARCHMAGE]
+    let base5 = first_win_with(5u32, 1u32, 6u32, true, MID_GEAR, none, RANK_OWN)
+    let base10 = first_win_with(10u32, 4u32, 10u32, true, BEST_GEAR, none, RANK_OWN)
+    for team in [mixed, shield_2heal, shield_dps, all_dps] {
+        let w5 = first_win_with(5u32, 0u32, 6u32, true, MID_GEAR, team, RANK_S)
+        let w10 = first_win_with(10u32, 0u32, 10u32, true, BEST_GEAR, team, RANK_S)
+        let most = if team[0] == IRON_DELVER { SHIELD_TEAM_LEVELS } else { 2u32 }
+        assert w5 <= base5 && base5 - w5 <= most
+        assert w10 <= base10 && base10 - w10 <= most
+    }
+}
+
+test "three rank S helpers deal at most 40 percent of all damage" {
+    let mixed: [u32; 3] = [IRON_DELVER, LANTERN_SAGE, DAWN_PATRON]
+    let shield_2heal: [u32; 3] = [IRON_DELVER, DAWN_PATRON, PACK_SCOUT]
+    let shield_dps: [u32; 3] = [IRON_DELVER, MOSS_SCOUT, LANTERN_SAGE]
+    let all_dps: [u32; 3] = [MOSS_SCOUT, LANTERN_SAGE, GREEN_ARCHMAGE]
+    for team in [mixed, shield_2heal, shield_dps, all_dps] {
+        for (fl, lv, gear) in [(5u32, 4u32, MID_GEAR), (10u32, 8u32, BEST_GEAR)] {
+            let b = bot_batch(fl, lv, true, gear, BOT_NORMAL, team, RANK_S)
+            let total = b.hero_damage + b.helper_damage
+            assert b.wins == 20u32 && b.timeouts == 0u32 && total > 0u32
+            assert b.helper_damage * 100u32 <= total * 40u32
+        }
+    }
+}
+
+test "level 3 without gear and 3 rank S helpers wins 0 of 20 on floor 10" {
+    let mixed: [u32; 3] = [IRON_DELVER, LANTERN_SAGE, DAWN_PATRON]
+    let shield_2heal: [u32; 3] = [IRON_DELVER, DAWN_PATRON, PACK_SCOUT]
+    let shield_dps: [u32; 3] = [IRON_DELVER, MOSS_SCOUT, LANTERN_SAGE]
+    let all_dps: [u32; 3] = [MOSS_SCOUT, LANTERN_SAGE, GREEN_ARCHMAGE]
+    for team in [mixed, shield_2heal, shield_dps, all_dps] {
+        let b = bot_batch(10u32, 3u32, true, [0u32; 21], BOT_NORMAL, team, RANK_S)
+        assert b.wins == 0u32 && b.wins + b.losses + b.timeouts == 20u32
+    }
+}
+
+test "any helper compared with none is never worse" {
+    let none: [u32; 0] = []
+    for (fl, lv, gear) in [(5u32, 2u32, MID_GEAR), (5u32, 3u32, MID_GEAR), (10u32, 6u32, BEST_GEAR), (10u32, 7u32, BEST_GEAR)] {
+        let b0 = bot_batch(fl, lv, true, gear, BOT_NORMAL, none, RANK_OWN)
+        for look in [IRON_DELVER, MOSS_SCOUT, LANTERN_SAGE, DAWN_PATRON] {
+            let bh = bot_batch(fl, lv, true, gear, BOT_NORMAL, [look], RANK_OWN)
+            assert bh.wins >= b0.wins
+        }
+    }
+}
+
+test "10 trips to floor 4 with rank F or E helpers end with more gold than at the start" {
+    let start = 200u32
+    for rk in [RANK_F, RANK_E] {
+        assert gold_after_trips(3u32, MID_GEAR, [IRON_DELVER], rk, 10u32, start) > start
+        assert gold_after_trips(3u32, MID_GEAR, [IRON_DELVER, MOSS_SCOUT], rk, 10u32, start) > start
+        assert gold_after_trips(3u32, MID_GEAR, [IRON_DELVER, MOSS_SCOUT, DAWN_PATRON], rk, 10u32, start) > start
+    }
+}
+
+test "a boss switches off a shield after attacking him and comes back after the next attack, while normal monsters stay" {
+    // 1. boss on floor 5 with hero and shield both standing: targets alternate shield -> hero -> shield -> hero
+    let boss = with_helpers([IRON_DELVER], 5u32)
+    boss.floor = DEEP_CAVES_MINI_BOSS
+    let boss_room = dungeon_room(boss.floor)
+    boss.dungeon.fighters[ME].hero = Walker { x: 960.0, y: 720.0 }
+    boss.dungeon.fighters[1].hero = Walker { x: 1056.0, y: 720.0 }
+    boss.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: 1008.0, y: 720.0 }, state: FOE_CHASE })
+    let boss_targets: Vec<u64> = []
+    for _ in 0u32..600u32 {
+        refill(mut boss)
+        let _ = move_foes(mut boss.dungeon, boss_room, boss.floor, 33u32)
+        let f = boss.dungeon.foes[0]
+        if f.state == FOE_WINDUP && f.state_ms == 0u32 { boss_targets.push(f.target) }
+        if boss_targets.len() >= 4u64 { break }
+    }
+    assert boss_targets.len() == 4u64
+    assert boss_targets[0] == 1u64 && boss_targets[1] == ME && boss_targets[2] == 1u64 && boss_targets[3] == ME
+
+    // 2. boss on floor 5 with only the shield standing (hero out of sight): stays on the shield
+    let alone = with_helpers([IRON_DELVER], 5u32)
+    alone.floor = DEEP_CAVES_MINI_BOSS
+    alone.dungeon.fighters[ME].hero = Walker { x: 1008.0, y: 1200.0 }
+    alone.dungeon.fighters[1].hero = Walker { x: 1030.0, y: 600.0 }
+    alone.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: 1008.0, y: 600.0 }, state: FOE_CHASE })
+    let alone_targets: Vec<u64> = []
+    for _ in 0u32..500u32 {
+        refill(mut alone)
+        let _ = move_foes(mut alone.dungeon, boss_room, alone.floor, 33u32)
+        let f = alone.dungeon.foes[0]
+        if f.state == FOE_WINDUP && f.state_ms == 0u32 { alone_targets.push(f.target) }
+        if alone_targets.len() >= 3u64 { break }
+    }
+    assert alone_targets.len() == 3u64
+    assert alone_targets[0] == 1u64 && alone_targets[1] == 1u64 && alone_targets[2] == 1u64
+
+    // 3. normal monster on floor 1 with hero and shield both standing: stays on the shield
+    let norm = with_helpers([IRON_DELVER], 5u32)
+    norm.floor = 1u32
+    let norm_room = dungeon_room(1u32)
+    norm.dungeon.fighters[ME].hero = Walker { x: 960.0, y: 900.0 }
+    norm.dungeon.fighters[1].hero = Walker { x: 1056.0, y: 900.0 }
+    norm.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: 1008.0, y: 900.0 }, state: FOE_CHASE })
+    let norm_targets: Vec<u64> = []
+    for _ in 0u32..500u32 {
+        refill(mut norm)
+        let _ = move_foes(mut norm.dungeon, norm_room, 1u32, 33u32)
+        let f = norm.dungeon.foes[0]
+        if f.state == FOE_WINDUP && f.state_ms == 0u32 { norm_targets.push(f.target) }
+        if norm_targets.len() >= 3u64 { break }
+    }
+    assert norm_targets.len() == 3u64
+    assert norm_targets[0] == 1u64 && norm_targets[1] == 1u64 && norm_targets[2] == 1u64
+
+    // 4. helper CHILL lasts half as long on a boss, while hero CHILL keeps its full time
+    let c = with_helpers([LANTERN_SAGE], 5u32)
+    c.floor = DEEP_CAVES_MINI_BOSS
+    c.dungeon.fighters[ME].hero = Walker { x: 1008.0, y: 720.0 }
+    c.dungeon.fighters[1].hero = Walker { x: 1008.0, y: 720.0 }
+    c.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: 1040.0, y: 720.0 }, state: FOE_REST })
+    let chill_skill = SKILLS[LANTERN_SAGE.to_u64()][1]
+    let _ = cast(mut c.dungeon, 1u64, 1u64, chill_skill, 1.0, 0.0, 0u32, boss_room, DEEP_CAVES_MINI_BOSS)
+    assert c.dungeon.foes[0].chill_ms == chill_skill.ms / 2u32
+    let _ = cast(mut c.dungeon, ME, 1u64, chill_skill, 1.0, 0.0, 0u32, boss_room, DEEP_CAVES_MINI_BOSS)
+    assert c.dungeon.foes[0].chill_ms == chill_skill.ms
 }
