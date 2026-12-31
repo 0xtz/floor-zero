@@ -12,8 +12,8 @@ Confirmed: one joined map without loading, the same layout every trip.
 
 ## Steps
 1. [x] Floors 2 and 3 with 4 pictures, one open space without inner walls. The user played it: "feels good"
-2. [~] Floors 4 and 7 with 8 pictures, 8 and 9 with 16. Built, not played by the user yet
-3. [~] Kills to open the stairs: 5, 8, 9, 12, 1, 0, 12, 13, 14, 1. Each picture has a chest 1 time in 4, a big floor always has one
+2. [x] Floors 4 and 7 with 8 pictures, 8 and 9 with 16. The user played it: "feels good"
+3. [x] Kills to open the stairs: 5, 8, 9, 12, 1, 0, 12, 13, 14, 1. Each picture has a chest 1 time in 4, a big floor always has one
 4. [x] 6 new pictures by the user, all in use
 5. [x] Bots: one hero of the suggested level + 1 clears each big floor alone (`big_floors_tests.blood`). With 20 kills on floor 9 he lost 3 of 4
 - No small map: the user does not think it is needed. The stairs are always top right and the message says it
