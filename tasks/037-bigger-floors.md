@@ -14,7 +14,7 @@ Confirmed: one joined map without loading, the same layout every trip.
 1. [x] Floor 2 with 4 pictures, all from the painting we have. The user played it: "feels good"
 2. [ ] Monsters, helpers and party on the big map: play it with friends who split up
 3. [ ] Hidden stairs, more kills, more chests, small map of the pictures he has seen
-4. [~] 6 new paintings without doors, the game cuts the openings. Prompts are in docs/art_style.md, the user makes them
+4. [~] (same theme, only other stones) 6 new paintings without doors, the game cuts the openings. Prompts are in docs/art_style.md, the user makes them
 5. [ ] Floors with 8 and 16, bots check the balance
 
 ## How it works
