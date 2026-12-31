@@ -1,0 +1,7 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "git": { "deploymentEnabled": { "main": false } },
+  "installCommand": "bun install --cwd site --frozen-lockfile",
+  "buildCommand": "./run.sh vercel-build && rm -rf .vercel/output && mkdir -p .vercel && mv site/.vercel/output .vercel/output"
+}

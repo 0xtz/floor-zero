@@ -68,32 +68,38 @@ cmd_online() {
     "${image_name}"
 }
 
-cmd_vercel() {
-  # builds here and sends only the finished site, no sources. how it is set up: docs/online.md
+# makes the finished site in site/.vercel/output. vercel.json runs this too, for the test page of a pull request
+cmd_vercel_build() {
   (
     cd site
-    # without this file vercel would make a new project
-    if ! grep -qs '"projectName":"floor-zero"' .vercel/project.json; then
-      echo "error: first run: cd site && vercel link --project floor-zero --scope 0xdev-team" >&2
-      exit 1
-    fi
-    [ -d node_modules ] || bun install
+    [ -d node_modules ] || bun install --frozen-lockfile
     bun run build:game
     # the settings of my own computer must not get into the build
     env -u DATABASE_URL -u BETTER_AUTH_SECRET -u BETTER_AUTH_URL -u ROOMS_SECRET VERCEL=1 bunx vite build
     # nobody needs the tests and the game source there
-    cd .vercel/output/static/game
-    rm -rf src tsconfig.json view.txt room_test.html dist/room_test.js dist/audio.js sounds.html
-    cd - >/dev/null
+    (cd .vercel/output/static/game && rm -rf src tsconfig.json view.txt room_test.html dist/room_test.js dist/audio.js sounds.html)
     if grep -rqE 'neon\.tech|(BETTER_AUTH|ROOMS)_SECRET=' .vercel/output; then
       echo "error: a secret got into the build, nothing was sent" >&2
       exit 1
     fi
-    vercel deploy --prebuilt "$@"
   )
 }
 
+cmd_vercel() {
+  # builds here and sends only the finished site, no sources. how it is set up: docs/online.md
+  # without this file vercel would make a new project
+  if ! grep -qs '"projectName":"floor-zero"' site/.vercel/project.json; then
+    echo "error: first run: cd site && vercel link --project floor-zero --scope 0xdev-team" >&2
+    exit 1
+  fi
+  cmd_vercel_build
+  (cd site && vercel deploy --prebuilt "$@")
+}
+
 case "${1:-all}" in
+  vercel-build)
+    cmd_vercel_build
+    ;;
   vercel)
     shift
     cmd_vercel "$@"
