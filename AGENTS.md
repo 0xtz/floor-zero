@@ -25,10 +25,10 @@ Town -> dungeon -> fight -> XP and magic stones -> sell at the Guild
   - Run away often -> Quick Feet
 - Death = back to town, keep level, keep gold and gear,
   lose this trip's XP and magic stones
-- Helpers: hired at the Guild for one hunt, at most 3. They make it
+- Helpers: hired at the Guild for one hunt, at most 2. They make it
   easier but never win alone. Bots check this
-- Party: 2 to 4 friends with a room code. The server runs the dungeon,
-  browsers only send keys. At most 4 fighters, helpers included
+- Party: 2 or 3 friends with a room code. The server runs the dungeon,
+  browsers only send keys. At most 3 fighters for now, helpers included
 - In a party a fallen friend can be helped up. Too late = the normal death
 
 ## Tech

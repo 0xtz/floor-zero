@@ -5,7 +5,7 @@ Empty places in the room can be filled with helpers.
 
 ## Rules
 - In the room every player may put their own Guild offers into an empty place, and pays for it. The card shows who paid
-- Never more than 4 fighters. When a friend joins and it is full, the helper hired last makes room, and the gold goes back
+- Never more than 3 fighters. When a friend joins and it is full, the helper hired last makes room, and the gold goes back
 - Gold is taken when the countdown ends
 - Helpers follow the one who paid. When that one goes home or dies, the helper leaves too
 - "They follow my lead": the 6 seconds count from the last hit of any real player
@@ -23,5 +23,5 @@ Empty places in the room can be filled with helpers.
 
 ## Done when
 - Test: the gold is right for: start, leave before the start, a friend takes the place, lost connection in the room
-- Bots: 2 heroes with 2 helpers win at the same level as 4 heroes, within 1 level
+- Bots: 2 heroes with 1 helper win at the same level as 3 heroes, within 1 level
 - Bots: standing heroes with helpers never win

@@ -16,7 +16,7 @@ Playing together is fair, and nobody has to fight over anything.
 - **Going down:** the stairs open for all when the floor is cleared, or when even the weakest of the party has cleared it before. Everybody standing
   must be within 150 px, or 10 seconds pass after the first one is there. Then all go. Nobody goes down while a friend lies on the floor
 - **Going home:** the south door and the scroll are for me alone, and I keep my trip. The others go on
-- **Monsters:** same attack and speed. HP 160% for 2, 220% for 3, 280% for 4 heroes. One more monster at the same time for each friend. The number of kills
+- **Monsters:** same attack and speed. HP 160% for 2, 220% for 3 heroes. One more monster at the same time for each friend. The number of kills
   goes up by 25% for each friend, bosses stay one. When somebody leaves, the new numbers count from the next monster on
 - The victory window does not stop the others
 
@@ -30,6 +30,6 @@ Playing together is fair, and nobody has to fight over anything.
 
 ## Done when
 - Test: every rule above, one test each
-- Bots: 2, 3 and 4 equal heroes win floors 5 and 10 at the same level as one hero alone, within 1 level
+- Bots: 2 and 3 equal heroes win floors 5 and 10 at the same level as one hero alone, within 1 level
 - Bots: XP per minute for each is between 1.0 and 1.5 times playing alone
 - Two of us played from floor 1 to 5, and one was helped up

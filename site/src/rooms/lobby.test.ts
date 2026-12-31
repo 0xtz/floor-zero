@@ -125,19 +125,19 @@ describe('lobby', () => {
     assert.equal(socket.room.seats[0]!.hero, 'explorer')
   })
 
-  test('the fifth friend does not fit, and fits after one leaves', async () => {
-    const { sockets, code, connect, say, lobby } = await open_room(['a', 'b', 'c', 'd'])
-    const fifth = connect('e')
-    await say(fifth, { t: 'join', code })
-    assert.deepEqual(fifth.last, { t: 'no', why: 'full' })
+  test('the fourth friend does not fit, and fits after one leaves', async () => {
+    const { sockets, code, connect, say, lobby } = await open_room(['a', 'b', 'c'])
+    const fourth = connect('d')
+    await say(fourth, { t: 'join', code })
+    assert.deepEqual(fourth.last, { t: 'no', why: 'full' })
     lobby.disconnect(sockets[1]!)
-    await say(fifth, { t: 'join', code })
-    assert.equal(fifth.room.me, 2)
-    assert.equal(sockets[0]!.room.seats.length, 4)
+    await say(fourth, { t: 'join', code })
+    assert.equal(fourth.room.me, 2)
+    assert.equal(sockets[0]!.room.seats.length, 3)
   })
 
   test('joining twice does nothing, and a second tab takes over the one place', async () => {
-    const { sockets, code, connect, say, lobby } = await open_room(['a', 'b', 'c', 'd'])
+    const { sockets, code, connect, say, lobby } = await open_room(['a', 'b', 'c'])
     const shown = sockets[0]!.messages.length
     await say(sockets[0]!, { t: 'join', code })
     await say(sockets[0]!, { t: 'new' })
@@ -147,7 +147,7 @@ describe('lobby', () => {
     const second_tab = connect('b')
     await say(second_tab, { t: 'join', code })
     assert.equal(sockets[1]!.close_code, CLOSE_OTHER_TAB)
-    assert.equal(second_tab.room.seats.length, 4)
+    assert.equal(second_tab.room.seats.length, 3)
     assert.equal(second_tab.room.me, 2)
     assert.equal(lobby.room_count, 1)
   })

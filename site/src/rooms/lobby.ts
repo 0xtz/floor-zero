@@ -1,4 +1,4 @@
-// The party rooms: 2 to 4 friends meet with a code, choose heroes, press Ready and walk together.
+// The party rooms: 2 or 3 friends meet with a code, choose heroes, press Ready and walk together.
 // No server and no timers in here, so the tests run it with a fake clock. site/server.ts connects it.
 import crypto from 'node:crypto'
 import { AVATAR_OPTIONS, VALID_AVATAR_IDS } from '../lib/avatars'
@@ -59,7 +59,7 @@ interface Member {
 
 interface PartyRoom {
   code: string
-  // by seat, 1 to 4
+  // by seat, 1 to 3
   members: Map<number, Member>
   walk: WalkRoom | null
   count_ends_ms: number | null

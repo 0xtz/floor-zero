@@ -391,7 +391,7 @@ describe('WalkRoom unit rules', () => {
     room.stop()
   })
 
-  test('max 4 players enforced and invalid message closes only sender', () => {
+  test('max 3 players enforced and invalid message closes only sender', () => {
     let now = 0
     const room = new WalkRoom(wasm_module, () => now)
     const sockets = Array.from({ length: MAX_PLAYERS }, () => new MockSocket())
@@ -406,8 +406,7 @@ describe('WalkRoom unit rules', () => {
     assert.equal(sockets[1]!.closed, true)
     assert.equal(sockets[0]!.closed, false)
     assert.equal(sockets[2]!.closed, false)
-    assert.equal(sockets[3]!.closed, false)
-    assert.equal(room.player_count, 3)
+    assert.equal(room.player_count, 2)
 
     // remaining players keep stepping cleanly
     now += STEP_MS
@@ -488,17 +487,16 @@ describe('site/server.ts room_test WebSocket integration', () => {
     }
   })
 
-  test('fifth client is refused while 4 are connected', async () => {
+  test('fourth client is refused while 3 are connected', async () => {
     const clients = await Promise.all([
-      connect_client(room_port),
       connect_client(room_port),
       connect_client(room_port),
       connect_client(room_port),
     ])
 
     try {
-      const fifth = await raw_ws_upgrade(room_port, '/ws/room-test', `http://127.0.0.1:${room_port}`)
-      assert.equal(fifth.status, 409)
+      const fourth = await raw_ws_upgrade(room_port, '/ws/room-test', `http://127.0.0.1:${room_port}`)
+      assert.equal(fourth.status, 409)
     } finally {
       for (const c of clients) c.ws.close()
       await Promise.all(clients.map((c) => c.closed))

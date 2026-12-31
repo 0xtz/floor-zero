@@ -101,6 +101,10 @@ special items, X and C keys).
   - Depends on: `011`
   - Update: Built and merged, not online yet. Nothing to see before 020. Until 021 whoever reaches open stairs takes everybody down
   - Validation: Playing alone equal in 800,000 steps, 159 Blood tests, 4 bots clear floors 1 to 5, checked again by the parent. One step with 4 players 0.005 ms, measured by the worker
+- [~] At most 3 fighters for now, asked by the user 2026-12-31: me and 2 helpers, or 3 friends
+  - Owner: `parent`
+  - Update: Three helpers still wait on the rug, I take two of them. Waits for the user's test
+  - Validation: Game without a helper equal in 800,000 steps, 160 Blood tests, 47 server tests. The card and the room page were not looked at in a browser
 - [x] `009-go-online` - The game has a real address, on Vercel, for one player
   - Owner: `parent`
   - Depends on: `007`, `008`

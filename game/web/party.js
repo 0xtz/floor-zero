@@ -5,7 +5,7 @@ import catalog from './art/catalog.js'
 import { create_room_view, encode_input, KEY_BITS } from './room_view.js'
 
 const CODE = /^[A-HJKMNP-Z2-9]{5}$/
-const PLACES = 4
+const PLACES = 3
 // what login.tsx sends back when there was no code yet
 const NO_CODE = 'new'
 // same numbers as DOOR_REACH and DOOR_AWAY in dungeon.blood
@@ -22,7 +22,7 @@ const NO_ROOMS = 'Playing with friends is not possible here right now. Try again
 
 const REFUSALS = {
   code: () => 'No room has this code. Check it with your friend.',
-  full: () => 'This room is full. 4 friends are the most.',
+  full: () => 'This room is full. 3 friends are the most.',
   wait: ({ seconds }) => `Too many wrong codes. Try again in ${seconds} seconds.`,
   rooms: () => 'All rooms are taken. Try again in a few minutes.',
   hero: () => 'Could not load your hero. Try again.',
@@ -44,7 +44,7 @@ const HTML = `
   </section>
   <section class="party_panel" data-view="friends">
     <h1 class="party_title">With friends</h1>
-    <p class="party_text">2 to 4 friends. One makes a room, the others type its code.</p>
+    <p class="party_text">2 or 3 friends. One makes a room, the others type its code.</p>
     <button class="party_button is_primary" type="button" data-do="new">New room</button>
     <form class="party_form" novalidate>
       <label for="party_code">Code of a friend's room</label>

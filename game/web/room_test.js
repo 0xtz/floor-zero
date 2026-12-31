@@ -118,7 +118,7 @@ socket.addEventListener('message', event => {
 
 socket.addEventListener('close', event => {
   if (event.code === 1013) {
-    set_status('Room is full (max 4)', true)
+    set_status('Room is full (max 3)', true)
   } else if (my_id === 0) {
     set_status('Could not join room', true)
   } else {

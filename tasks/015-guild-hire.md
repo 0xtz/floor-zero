@@ -1,7 +1,7 @@
 # 015 - Hire helpers at the Guild
 
 ## Goal
-Before a hunt I choose up to 3 helpers at the Guild and pay in gold.
+Before a hunt I choose up to 2 helpers (3 before 2026-12-31) at the Guild and pay in gold.
 
 ## Ranks, first numbers
 
