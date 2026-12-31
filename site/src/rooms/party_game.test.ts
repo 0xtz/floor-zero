@@ -5,8 +5,13 @@ import { describe, test } from 'node:test'
 import { is_in_party, is_older_than_party, mark_in_party, unmark_in_party } from '../lib/save-hero'
 import { STEP_MS, compile_surface_wasm, type RoomSocket } from './room'
 import {
+  CLOSE_LOST_TIMEOUT,
+  LOST_AFTER_MS,
+  LOST_HOME_MS,
   MSG_PARTY_STATE,
   PARTY_HEADER,
+  PARTY_LOST_AT,
+  PARTY_PLACES_AT,
   PARTY_SAVE_WORDS,
   PARTY_STATE_HEADER_BYTES,
   PartyGame,
@@ -194,8 +199,8 @@ describe('party_game', () => {
     assert.equal(mid_save.length, PARTY_SAVE_WORDS)
     assert.equal(mid_save[5], 1)
 
-    // disconnect s1 -> first DB write fails, hero stays locked and queued for retry
-    game.remove_player(s1)
+    // explicit Leave -> first DB write fails, hero stays locked and queued for retry
+    game.leave_player(s1)
     await Promise.resolve()
     await Promise.resolve()
     assert.equal(saves.length, 0)
@@ -213,14 +218,20 @@ describe('party_game', () => {
   })
 
   // two players, and what was saved for each
-  function open_two(save_hero?: (who: number, words: number[]) => Promise<void>, words = [make_save(2), make_save(2)]) {
+  function open_two(
+    save_hero?: (who: number, words: number[], is_final?: boolean) => Promise<void>,
+    words = [make_save(2), make_save(2)],
+  ) {
     let now = 1000
     const sockets = [new FakeSocket(), new FakeSocket()]
-    const saves: number[][][] = [[], []]
+    const saves: { words: number[]; is_final: boolean }[][] = [[], []]
     const unlocked = [0, 0]
     const game = new PartyGame(wasm_module, sockets.map((socket, i) => ({
       account_id: `u${i}`, seat: i + 1, socket, name: `P${i}`, avatar_id: 'explorer', save_words: words[i]!,
-      save_hero: async (saved: number[]) => { await save_hero?.(i, saved); saves[i]!.push(saved) },
+      save_hero: async (saved: number[], is_final = false) => {
+        await save_hero?.(i, saved, is_final)
+        saves[i]!.push({ words: saved, is_final })
+      },
       unlock_account: () => { unlocked[i]! += 1 },
     })), { now: () => now, seed: 5 })
     return { game, sockets, saves, unlocked, pass: (ms: number) => { now += ms; return game.advance(now) } }
@@ -261,7 +272,7 @@ describe('party_game', () => {
       if (writes === 1) await new Promise<void>((resolve) => { let_go = resolve })
       if (writes === 2) throw new Error('database is away (this line is expected)')
     })
-    game.remove_player(sockets[0]!)
+    game.leave_player(sockets[0]!)
     const stopping = game.stop_and_save()
     let is_stopped = false
     void stopping.then(() => { is_stopped = true })
@@ -315,10 +326,134 @@ describe('party_game', () => {
     const watch_floats = read_latest_floats(sockets[0]!)
     assert.equal(Math.round(watch_floats[60]!), 1)
     // when the last friend leaves, watcher gets final done and is not saved again
-    game.remove_player(sockets[1]!)
+    game.leave_player(sockets[1]!)
     await new Promise((resolve) => setImmediate(resolve))
     assert.equal(sockets[0]!.json.some((m) => m.t === 'done' && m.why === 'dead' && !m.watching), true)
     assert.equal(saves[0]!.length, saves_at_death)
+  })
+
+  test('gone for 10 seconds: silent socket is marked lost, stays locked, and reconnects cleanly', async () => {
+    const { game, sockets, saves, unlocked, pass } = open_two(undefined, [make_save(4), make_save(4)])
+    // player 1 is in a hidden tab: no keys, only answers to pings. player 0 goes silent for 5 s
+    for (let i = 0; i < 100; i += 1) {
+      if (i % 40 === 0) game.heard(sockets[1]!)
+      pass(STEP_MS)
+    }
+    assert.equal(sockets[0]!.close_code, CLOSE_LOST_TIMEOUT)
+    assert.equal(sockets[1]!.close_code, null)
+    assert.equal(Math.round(read_latest_floats(sockets[1]!)[PARTY_LOST_AT]!), 1)
+    assert.equal(saves[0]!.length, 0)
+    assert.equal(unlocked[0], 0)
+    // 10 s later player 0 reconnects with the same account
+    for (let i = 0; i < 200; i += 1) {
+      if (i % 20 === 0) game.handle_message(sockets[1]!, encode_party_keys(0, 0, 0, 200 + i))
+      pass(STEP_MS)
+    }
+    const rejoined = new FakeSocket()
+    const res = game.rejoin_player('u0', rejoined)
+    assert.ok(res !== null && res.seat === 1)
+    game.send_state_to('u0')
+    assert.equal(Math.round(read_latest_floats(rejoined)[PARTY_LOST_AT]!), 0)
+    assert.equal(saves[0]!.length, 0)
+    assert.equal(unlocked[0], 0)
+    // player 0 keeps playing and moving
+    assert.equal(game.handle_message(rejoined, encode_party_keys(1, 0, 0, 1)), true)
+    pass(STEP_MS)
+    assert.equal(game.is_over, false)
+  })
+
+  test('gone for 70 seconds: goes home with trip after 60 s, saved once with is_final and unlocked', async () => {
+    const { game, sockets, saves, unlocked, pass } = open_two(undefined, [make_save(4), make_save(4)])
+    game.remove_player(sockets[0]!)
+    // at 59 s still lost in the dungeon, not saved or unlocked
+    for (let i = 0; i < 1180; i += 1) {
+      if (i % 20 === 0) game.handle_message(sockets[1]!, encode_party_keys(0, 0, 0, i + 1))
+      pass(STEP_MS)
+    }
+    assert.equal(saves[0]!.length, 0)
+    assert.equal(unlocked[0], 0)
+    assert.equal(Math.round(read_latest_floats(sockets[1]!)[PARTY_LOST_AT]!), 1)
+    // past 60 s (70 s total) player 0 is home, saved once with is_final = true, unlocked
+    for (let i = 0; i < 220; i += 1) {
+      if (i % 20 === 0) game.handle_message(sockets[1]!, encode_party_keys(0, 0, 0, 2000 + i))
+      pass(STEP_MS)
+    }
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(saves[0]!.length, 1)
+    assert.equal(saves[0]![0]!.is_final, true)
+    assert.equal(saves[0]![0]!.words[5], 1)
+    assert.equal(unlocked[0], 1)
+    assert.equal(Math.round(read_latest_floats(sockets[1]!)[PARTY_PLACES_AT]!), 3)
+  })
+
+  test('all gone: both disconnect, room finishes after 60 s, both saved once and unlocked', async () => {
+    const { game, sockets, saves, unlocked, pass } = open_two(undefined, [make_save(4), make_save(4)])
+    game.remove_player(sockets[0]!)
+    game.remove_player(sockets[1]!)
+    assert.equal(game.is_over, false)
+    // still alive just before 60 s
+    for (let i = 0; i < Math.floor((LOST_HOME_MS - 1000) / STEP_MS); i += 1) pass(STEP_MS)
+    assert.equal(game.is_over, false)
+    assert.deepEqual([saves[0]!.length, saves[1]!.length, ...unlocked], [0, 0, 0, 0])
+    // past 60 s both go home and game ends
+    for (let i = 0; i < 40; i += 1) pass(STEP_MS)
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(game.is_over, true)
+    assert.deepEqual([saves[0]!.length, saves[1]!.length, ...unlocked], [1, 1, 1, 1])
+    assert.equal(saves[0]![0]!.is_final, true)
+    assert.equal(saves[1]![0]!.is_final, true)
+  })
+
+  test('gone and dead: lost weak hero dies normally, loses trip, saved once and unlocked', async () => {
+    const { game, sockets, saves, unlocked, pass } = open_two(undefined, [make_save(0), make_save(6)])
+    // player 0 walks into monsters without swinging until HP is low, then disconnects
+    let seq = 1
+    for (let i = 0; i < 1200; i += 1) {
+      if (i % 20 === 0) {
+        game.handle_message(sockets[0]!, encode_party_keys(0, -1, 0, seq++))
+        game.handle_message(sockets[1]!, encode_party_keys(0, 0, 0, seq++))
+      }
+      pass(STEP_MS)
+      const hp0 = read_latest_floats(sockets[0]!)[3]!
+      if (hp0 === 0) break
+    }
+    // disconnect right as player 0 is down (> 50 px away from player 1) so he dies while lost
+    assert.equal(read_latest_floats(sockets[0]!)[PARTY_PLACES_AT], 2)
+    game.remove_player(sockets[0]!)
+    for (let i = 0; i < 450; i += 1) {
+      if (i % 20 === 0) game.handle_message(sockets[1]!, encode_party_keys(0, 0, 0, seq++))
+      pass(STEP_MS)
+      if (saves[0]!.length > 0) break
+    }
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(saves[0]!.length, 1)
+    assert.equal(saves[0]![0]!.is_final, true)
+    assert.equal(saves[0]![0]!.words[5], 1)
+    assert.equal(saves[0]![0]!.words[4], 0) // trip_xp lost on death
+    assert.equal(unlocked[0], 1)
+    assert.equal(unlocked[1], 0)
+  })
+
+  test('update (SIGTERM) with slow DB saves all heroes, tells everyone updated, and ignores already-home hero', async () => {
+    let p1_tries = 0
+    const { game, sockets, saves, unlocked, pass } = open_two(async (who) => {
+      if (who === 0) await new Promise((resolve) => setTimeout(resolve, 60))
+      if (who === 1) {
+        p1_tries += 1
+        if (p1_tries === 1) throw new Error('slow db blip (expected)')
+        await new Promise((resolve) => setTimeout(resolve, 40))
+      }
+    }, [make_save(3), make_save(3)])
+    pass(LOST_AFTER_MS / 5)
+    const start = performance.now()
+    await game.stop_and_save()
+    const elapsed = performance.now() - start
+    assert.ok(elapsed < 10_000, `stop_and_save took ${elapsed} ms`)
+    assert.deepEqual([saves[0]!.length, saves[1]!.length, ...unlocked], [1, 1, 1, 1])
+    assert.equal(saves[0]![0]!.is_final, true)
+    assert.equal(saves[1]![0]!.is_final, true)
+    assert.equal(sockets[0]!.json.some((m) => m.t === 'done' && m.why === 'updated'), true)
+    assert.equal(sockets[1]!.json.some((m) => m.t === 'done' && m.why === 'updated'), true)
   })
 
   test('who was helped up and goes home later is home, not dead', async () => {
@@ -327,7 +462,16 @@ describe('party_game', () => {
     weak[36] = 1
     const { game, sockets, saves, pass } = open_two(undefined, [weak, make_save(14)])
     const place = () => read_latest_floats(sockets[0]!)[39]
-    const until = (wanted: number) => { for (let i = 0; i < 2400 && place() !== wanted; i += 1) pass(STEP_MS); assert.equal(place(), wanted) }
+    const until = (wanted: number) => {
+      for (let i = 0; i < 2400 && place() !== wanted; i += 1) {
+        if (i % 20 === 0) {
+          game.handle_message(sockets[0]!, encode_party_keys(0, 0, 0, i + 1))
+          game.handle_message(sockets[1]!, encode_party_keys(0, 0, 0, i + 1))
+        }
+        pass(STEP_MS)
+      }
+      assert.equal(place(), wanted)
+    }
     pass(STEP_MS)
     // both stay in the doorway: the monsters come, and the friend is near enough to help
     until(2)

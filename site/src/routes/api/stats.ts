@@ -5,6 +5,7 @@ import { get_db_pool } from '../../lib/db'
 import {
   is_in_party,
   is_older_than_party,
+  is_party_lock_fresh_db,
   parse_save_words,
   read_save_stats,
   write_hero,
@@ -66,12 +67,17 @@ export const Route = createFileRoute('/api/stats')({
             my_stats = mine_result.rows[0] ?? null
           }
 
+          const locked_in_mem = Boolean(session?.user?.id && is_in_party(session.user.id))
+          const locked_in_db = !locked_in_mem && session?.user?.id
+            ? await is_party_lock_fresh_db(session.user.id)
+            : false
+
           return json_response({
             signed_in: Boolean(session?.user),
             user: session?.user ? { name: session.user.name } : null,
             stats: my_stats,
             // the server has him: these stats are old in a moment
-            in_party: Boolean(session?.user?.id && is_in_party(session.user.id)),
+            in_party: locked_in_mem || locked_in_db,
             board: board_result.rows,
           })
         } catch (error) {
@@ -117,7 +123,9 @@ export const Route = createFileRoute('/api/stats')({
             return json_response({ error: 'Invalid save.' }, 400)
           }
 
-          if (is_in_party(session.user.id) || is_older_than_party(session.user.id, body.based_on)) {
+          const locked_in_mem = is_in_party(session.user.id)
+          const locked_in_db = !locked_in_mem && await is_party_lock_fresh_db(session.user.id)
+          if (locked_in_mem || locked_in_db || is_older_than_party(session.user.id, body.based_on)) {
             return json_response({ error: 'Your hero went down with friends. Load him again.' }, 409)
           }
 
@@ -126,9 +134,12 @@ export const Route = createFileRoute('/api/stats')({
           const hero_name =
             (session.user.name?.trim() || 'Adventurer').slice(0, 48)
 
-          const row = await write_hero(session.user.id, save_words, [
-            session.user.id, hero_name, avatar_id, level, deepest_floor, gold, xp, skills, save_words,
-          ])
+          const row = await write_hero(
+            session.user.id,
+            save_words,
+            [session.user.id, hero_name, avatar_id, level, deepest_floor, gold, xp, skills, save_words],
+            { clear_party_lock: true },
+          )
 
           return json_response({ stats: row })
         } catch (error) {

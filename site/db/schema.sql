@@ -26,3 +26,7 @@ CREATE TABLE IF NOT EXISTS hero_save_history (
   save_words INTEGER[] NOT NULL,
   PRIMARY KEY (user_id, replaced_hour)
 );
+
+-- when a party server locked this hero; NULL means not in a party.
+-- safe to run twice, and older servers keep working without it.
+ALTER TABLE hero_stats ADD COLUMN IF NOT EXISTS in_party_since TIMESTAMPTZ;

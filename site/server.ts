@@ -4,7 +4,15 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import { Lobby, type Account, type PartyHero } from './src/rooms/lobby'
 import { compile_surface_wasm, STEP_MS, WalkRoom } from './src/rooms/room'
-import { mark_in_party, save_hero_words, unmark_in_party } from './src/lib/save-hero'
+import {
+  mark_in_party,
+  mark_in_party_db,
+  refresh_party_locks_db,
+  save_hero_words,
+  unmark_in_party,
+  unmark_in_party_db,
+  wait_for_party_clear_db,
+} from './src/lib/save-hero'
 
 interface SiteApp {
   fetch: (request: Request) => Response | Promise<Response>
@@ -61,7 +69,8 @@ const NO_CACHE = 'no-cache'
 const SHUTDOWN_TIMEOUT_MS = 9_000
 // the browser answers a ping by itself, also in a hidden tab where timers are slow.
 // not left to idleTimeout of Bun: it starts again with every message we send, and in a walk that is 20 a second
-const PING_MS = 5_000
+// more than two in LOST_AFTER_MS of party_game.ts
+const PING_MS = 2_000
 const MISSED_PINGS = 4
 
 function content_type_for(file_path: string): string {
@@ -346,7 +355,7 @@ async function ask_site(site_app: SiteApp, target: URL, cookie: string): Promise
   return (await response.json()) as Record<string, any> | null
 }
 
-type SaveHero = (user_id: string, name: string, words: number[]) => Promise<void>
+type SaveHero = (user_id: string, name: string, words: number[], is_final?: boolean) => Promise<void>
 
 // who is logged in, or null
 async function find_account(site_app: SiteApp, request: Request, save_hero: SaveHero): Promise<Account | null> {
@@ -365,9 +374,14 @@ async function find_account(site_app: SiteApp, request: Request, save_hero: Save
   return {
     id,
     load_hero: () => load_hero(site_app, new URL('/api/stats', url), cookie),
-    save_hero: (name, words) => save_hero(id, name, words),
+    save_hero: (name, words, is_final = false) => save_hero(id, name, words, is_final),
     lock_account: () => mark_in_party(id),
-    unlock_account: () => unmark_in_party(id),
+    unlock_account: () => {
+      unmark_in_party(id)
+      void unmark_in_party_db(id)
+    },
+    wait_for_db_unlock: () => wait_for_party_clear_db(id),
+    lock_account_db: (hero_name) => mark_in_party_db(id, hero_name),
   }
 }
 
@@ -417,7 +431,9 @@ export async function start_server(options?: {
     new Uint8Array(fs.readFileSync(path.resolve(import.meta.dir, '..', 'game', 'web', 'surface.wasm')))
   // compiled once, before the first visitor
   const wasm_module = compile_surface_wasm(wasm_bytes)
-  const lobby = new Lobby(wasm_module)
+  const lobby = new Lobby(wasm_module, undefined, {
+    refresh_locks: (account_ids) => refresh_party_locks_db(account_ids),
+  })
   const lobby_timer = setInterval(() => lobby.advance(), STEP_MS)
   lobby_timer.unref()
 
@@ -444,6 +460,9 @@ export async function start_server(options?: {
   async function open_party_socket(request: Request, bun_server: Bun.Server<SocketData>): Promise<Response | undefined> {
     if (request.method !== 'GET') {
       return new Response('Method Not Allowed', { status: 405, headers: { allow: 'GET' } })
+    }
+    if (lobby.stopped) {
+      return new Response('The game was updated', { status: 503 })
     }
     if (!is_same_origin(request)) {
       return new Response('Forbidden', { status: 403 })
@@ -560,6 +579,7 @@ export async function start_server(options?: {
       },
       pong(ws) {
         ws.data.last_answer_ms = performance.now()
+        lobby.heard(ws)
       },
       close(ws) {
         party_sockets.delete(ws)

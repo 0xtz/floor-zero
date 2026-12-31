@@ -17,11 +17,157 @@ const MAX_SAVE_WORD = 1_000_000
 const MAX_LEVEL = 1000
 const MAX_FLOOR = 10
 const HISTORY_ROWS = 20
+// a crashed server stops heartbeating; after 15 s the lock is treated as gone
+export const PARTY_LOCK_STALE_SECONDS = 15
+export const PARTY_LOCK_STALE_MS = PARTY_LOCK_STALE_SECONDS * 1000
+export const PARTY_HEARTBEAT_MS = 5_000
+const PARTY_COL_RETRY_MS = 60_000
 
 // shared across server.ts and the bundled site app in the same Bun process
 const global_for_party = globalThis as {
   __floor_zero_party_accounts?: Set<string>
   __floor_zero_party_saves?: Map<string, string>
+  __floor_zero_party_col?: { ok: boolean | null; retry_at: number; warned: boolean }
+}
+
+function party_col_state() {
+  global_for_party.__floor_zero_party_col ??= { ok: null, retry_at: 0, warned: false }
+  return global_for_party.__floor_zero_party_col
+}
+
+function is_undefined_column(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === '42703'
+}
+
+function mark_party_col_missing(): void {
+  const state = party_col_state()
+  state.ok = false
+  state.retry_at = Date.now() + PARTY_COL_RETRY_MS
+  if (!state.warned) {
+    state.warned = true
+    console.warn('db:party_col', 'hero_stats.in_party_since is missing; using memory lock only')
+  }
+}
+
+function has_database_url(): boolean {
+  return Boolean(process.env.DATABASE_URL?.trim())
+}
+
+// checks once whether hero_stats.in_party_since exists so the server works before the column is added
+export async function ensure_party_col(): Promise<boolean> {
+  if (!has_database_url()) return false
+  const state = party_col_state()
+  if (state.ok === true) return true
+  if (state.ok === false && Date.now() < state.retry_at) return false
+  try {
+    await get_db_pool().query('SELECT in_party_since FROM hero_stats LIMIT 0')
+    state.ok = true
+    return true
+  } catch (error) {
+    if (is_undefined_column(error)) {
+      mark_party_col_missing()
+      return false
+    }
+    throw error
+  }
+}
+
+export async function is_party_lock_fresh_db(user_id: string): Promise<boolean> {
+  if (!has_database_url()) return false
+  const state = party_col_state()
+  if (state.ok === false && Date.now() < state.retry_at) return false
+  try {
+    const result = await get_db_pool().query<{ is_fresh: boolean }>(
+      `SELECT (in_party_since IS NOT NULL AND in_party_since > NOW() - ($2 * INTERVAL '1 second')) AS is_fresh
+       FROM hero_stats
+       WHERE user_id = $1`,
+      [user_id, PARTY_LOCK_STALE_SECONDS],
+    )
+    state.ok = true
+    return Boolean(result.rows[0]?.is_fresh)
+  } catch (error) {
+    if (is_undefined_column(error)) {
+      mark_party_col_missing()
+      return false
+    }
+    console.error('db:party_lock_check', error)
+    return false
+  }
+}
+
+export async function mark_in_party_db(user_id: string, hero_name = 'Adventurer'): Promise<void> {
+  if (!has_database_url()) return
+  const state = party_col_state()
+  if (state.ok === false && Date.now() < state.retry_at) return
+  try {
+    await get_db_pool().query(
+      `INSERT INTO hero_stats (user_id, hero_name, in_party_since)
+       VALUES ($1, $2, NOW())
+       ON CONFLICT (user_id) DO UPDATE SET in_party_since = NOW()`,
+      [user_id, (hero_name.trim() || 'Adventurer').slice(0, 48)],
+    )
+    state.ok = true
+  } catch (error) {
+    if (is_undefined_column(error)) {
+      mark_party_col_missing()
+      return
+    }
+    console.error('db:mark_in_party', error)
+  }
+}
+
+export async function refresh_party_locks_db(user_ids: readonly string[]): Promise<void> {
+  if (user_ids.length === 0 || !has_database_url()) return
+  const state = party_col_state()
+  if (state.ok === false && Date.now() < state.retry_at) return
+  try {
+    await get_db_pool().query(
+      `UPDATE hero_stats SET in_party_since = NOW() WHERE user_id = ANY($1::text[])`,
+      [user_ids],
+    )
+    state.ok = true
+  } catch (error) {
+    if (is_undefined_column(error)) {
+      mark_party_col_missing()
+      return
+    }
+    console.error('db:refresh_party_locks', error)
+  }
+}
+
+export async function unmark_in_party_db(user_id: string): Promise<void> {
+  if (!has_database_url()) return
+  const state = party_col_state()
+  if (state.ok === false && Date.now() < state.retry_at) return
+  try {
+    await get_db_pool().query(
+      `UPDATE hero_stats SET in_party_since = NULL WHERE user_id = $1`,
+      [user_id],
+    )
+    state.ok = true
+  } catch (error) {
+    if (is_undefined_column(error)) {
+      mark_party_col_missing()
+      return
+    }
+    console.error('db:unmark_in_party', error)
+  }
+}
+
+// waits up to 15 s for an old server's lock to clear during a rolling deploy
+export async function wait_for_party_clear_db(
+  user_id: string,
+  max_wait_ms = PARTY_LOCK_STALE_MS,
+  poll_ms = 500,
+): Promise<void> {
+  if (!has_database_url()) return
+  const deadline = Date.now() + max_wait_ms
+  while (Date.now() < deadline) {
+    if (!(await is_party_lock_fresh_db(user_id))) return
+    const left = deadline - Date.now()
+    if (left <= 0) return
+    await new Promise((resolve) => setTimeout(resolve, Math.min(poll_ms, left)))
+  }
 }
 
 function party_accounts(): Set<string> {
@@ -132,7 +278,14 @@ export async function write_hero(
   user_id: string,
   save_words: number[],
   values: unknown[],
+  options?: { clear_party_lock?: boolean; keep_party_lock?: boolean },
 ): Promise<HeroStatsRow> {
+  const use_party_col = Boolean(options?.clear_party_lock || options?.keep_party_lock)
+    && await ensure_party_col().catch(() => false)
+  const insert_col = use_party_col ? ', in_party_since' : ''
+  const insert_val = use_party_col ? (options?.keep_party_lock ? ', NOW()' : ', NULL') : ''
+  const update_col = use_party_col ? (options?.keep_party_lock ? ',\n         in_party_since = NOW()' : ',\n         in_party_since = NULL') : ''
+
   const client = await get_db_pool().connect()
   client.on('error', ignore_error)
   let is_done = false
@@ -159,8 +312,8 @@ export async function write_hero(
       )
     }
     const result = await client.query<HeroStatsRow>(
-      `INSERT INTO hero_stats (user_id, hero_name, avatar_id, level, deepest_floor, gold, xp, skills, save_words, updated_at)
-       VALUES ($1, $2, COALESCE($3, 'explorer'), $4, $5, $6, $7, $8, $9, NOW())
+      `INSERT INTO hero_stats (user_id, hero_name, avatar_id, level, deepest_floor, gold, xp, skills, save_words, updated_at${insert_col})
+       VALUES ($1, $2, COALESCE($3, 'explorer'), $4, $5, $6, $7, $8, $9, NOW()${insert_val})
        ON CONFLICT (user_id) DO UPDATE SET
          hero_name = EXCLUDED.hero_name,
          avatar_id = COALESCE($3, hero_stats.avatar_id),
@@ -170,7 +323,7 @@ export async function write_hero(
          xp = EXCLUDED.xp,
          skills = EXCLUDED.skills,
          save_words = EXCLUDED.save_words,
-         updated_at = NOW()
+         updated_at = NOW()${update_col}
        RETURNING user_id, hero_name, avatar_id, level, deepest_floor, gold, xp, skills, save_words, updated_at::text`,
       values,
     )
@@ -189,6 +342,7 @@ export async function save_hero_words(
   user_id: string,
   hero_name: string,
   raw_words: readonly number[],
+  is_final = false,
 ): Promise<void> {
   const save_words = parse_save_words([...raw_words])
   if (!save_words) {
@@ -198,17 +352,22 @@ export async function save_hero_words(
   }
   const { level, xp, gold, skills, deepest_floor } = read_save_stats(save_words)
   const clean_name = (hero_name.trim() || 'Adventurer').slice(0, 48)
-  const row = await write_hero(user_id, save_words, [
+  const row = await write_hero(
     user_id,
-    clean_name,
-    // the hero picked in the room is only for the room
-    null,
-    level,
-    deepest_floor,
-    gold,
-    xp,
-    skills,
     save_words,
-  ])
+    [
+      user_id,
+      clean_name,
+      // the hero picked in the room is only for the room
+      null,
+      level,
+      deepest_floor,
+      gold,
+      xp,
+      skills,
+      save_words,
+    ],
+    { clear_party_lock: is_final, keep_party_lock: !is_final },
+  )
   party_saves().set(user_id, row.updated_at)
 }
