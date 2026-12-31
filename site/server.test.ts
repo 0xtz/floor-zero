@@ -145,6 +145,31 @@ describe('site/server.ts', () => {
     expect(res.headers['cache-control']).toBe('public, max-age=31536000, immutable')
   })
 
+  test('/game/art/* is cached with stale-while-revalidate', async () => {
+    const res = await raw_http_request(port, 'GET', '/game/art/maps/deep_caves.webp')
+    expect(res.status).toBe(200)
+    expect(res.headers['content-type']).toBe('image/webp')
+    expect(res.headers['cache-control']).toBe('public, max-age=86400, stale-while-revalidate=604800')
+    expect(res.headers.etag).toBeTruthy()
+  })
+
+  test('brotli is preferred over gzip when both are accepted for /game/surface.wasm', async () => {
+    const br_res = await raw_http_request(port, 'GET', '/game/surface.wasm', {
+      'Accept-Encoding': 'gzip, deflate, br',
+    })
+    expect(br_res.status).toBe(200)
+    expect(br_res.headers['content-encoding']).toBe('br')
+    expect(br_res.headers['content-type']).toBe('application/wasm')
+    expect(br_res.headers.vary).toBe('Accept-Encoding')
+    expect(br_res.headers.etag).toMatch(/-br"$/)
+
+    const not_mod = await raw_http_request(port, 'GET', '/game/surface.wasm', {
+      'Accept-Encoding': 'br',
+      'If-None-Match': br_res.headers.etag!,
+    })
+    expect(not_mod.status).toBe(304)
+  })
+
   test('gzip, content-type, Vary, ETag and 304 work for /game/surface.wasm', async () => {
     const raw_res = await raw_http_request(port, 'GET', '/game/surface.wasm', {
       'Accept-Encoding': 'identity',

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import zlib from 'node:zlib'
 import { Lobby, type Account, type PartyHero } from './src/rooms/lobby'
 import { compile_surface_wasm, STEP_MS, WalkRoom } from './src/rooms/room'
 
@@ -14,10 +15,12 @@ type SocketData = { account: Account | null; last_answer_ms: number }
 interface StaticAsset {
   raw: Uint8Array
   gzip: Uint8Array | null
+  brotli: Uint8Array | null
   content_type: string
   cache_control: string
   etag: string
   gzip_etag: string | null
+  brotli_etag: string | null
   compressible: boolean
 }
 
@@ -52,6 +55,7 @@ const COMPRESSIBLE_EXTS = new Set([
 ])
 
 const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable'
+const ART_CACHE = 'public, max-age=86400, stale-while-revalidate=604800'
 const NO_CACHE = 'no-cache'
 const SHUTDOWN_TIMEOUT_MS = 9_000
 // the browser answers a ping by itself, also in a hidden tab where timers are slow.
@@ -72,6 +76,9 @@ function is_compressible(file_path: string): boolean {
 function cache_control_for(url_path: string): string {
   if (url_path.startsWith('/assets/')) {
     return IMMUTABLE_CACHE
+  }
+  if (url_path.startsWith('/game/art/')) {
+    return ART_CACHE
   }
   return NO_CACHE
 }
@@ -110,10 +117,20 @@ function load_static_assets(client_dir: string): Map<string, StaticAsset> {
       const raw = new Uint8Array(fs.readFileSync(real_path))
       const compressible = is_compressible(real_path)
       let gzip: Uint8Array | null = null
+      let brotli: Uint8Array | null = null
       if (compressible) {
-        const compressed = Bun.gzipSync(raw, { level: 6 })
-        if (compressed.byteLength < raw.byteLength) {
-          gzip = compressed
+        const gz = Bun.gzipSync(raw, { level: 9 })
+        if (gz.byteLength < raw.byteLength) {
+          gzip = gz
+        }
+        const br = zlib.brotliCompressSync(raw, {
+          params: {
+            [zlib.constants.BROTLI_PARAM_QUALITY]: 11,
+            [zlib.constants.BROTLI_PARAM_SIZE_HINT]: raw.byteLength,
+          },
+        })
+        if (br.byteLength < raw.byteLength) {
+          brotli = new Uint8Array(br.buffer, br.byteOffset, br.byteLength)
         }
       }
       const digest = hash_bytes(raw)
@@ -121,10 +138,12 @@ function load_static_assets(client_dir: string): Map<string, StaticAsset> {
       assets.set(url_path, {
         raw,
         gzip,
+        brotli,
         content_type: content_type_for(real_path),
         cache_control: cache_control_for(url_path),
         etag: `"${digest}"`,
         gzip_etag: gzip ? `"${digest}-gzip"` : null,
+        brotli_etag: brotli ? `"${digest}-br"` : null,
         compressible,
       })
     }
@@ -225,14 +244,14 @@ export function is_same_origin(request: Request): boolean {
   return origin_url.protocol === expected_proto && origin_url.host.toLowerCase() === host
 }
 
-function accepts_gzip(header: string | null): boolean {
+function encoding_quality(header: string | null, target: string): number {
   if (!header) {
-    return false
+    return 0
   }
   for (const part of header.split(',')) {
     const pieces = part.trim().split(';')
     const coding = pieces[0]?.trim().toLowerCase()
-    if (coding !== 'gzip') {
+    if (coding !== target) {
       continue
     }
     let q = 1
@@ -245,9 +264,9 @@ function accepts_gzip(header: string | null): boolean {
         }
       }
     }
-    return q > 0
+    return q
   }
-  return false
+  return 0
 }
 
 function etag_matches(header: string | null, etag: string): boolean {
@@ -278,9 +297,19 @@ function serve_static(request: Request, asset: StaticAsset): Response {
     })
   }
 
-  const use_gzip = asset.gzip !== null && accepts_gzip(request.headers.get('accept-encoding'))
-  const body = use_gzip ? asset.gzip! : asset.raw
-  const etag = use_gzip && asset.gzip_etag ? asset.gzip_etag : asset.etag
+  const accept_encoding = request.headers.get('accept-encoding')
+  const br_q = asset.brotli !== null ? encoding_quality(accept_encoding, 'br') : 0
+  const gz_q = asset.gzip !== null ? encoding_quality(accept_encoding, 'gzip') : 0
+  // prefer brotli when tied or higher quality (it is ~23% smaller than gzip on wasm/js/css)
+  const use_brotli = br_q > 0 && br_q >= gz_q
+  const use_gzip = !use_brotli && gz_q > 0
+  const body = use_brotli ? asset.brotli! : use_gzip ? asset.gzip! : asset.raw
+  const etag =
+    use_brotli && asset.brotli_etag
+      ? asset.brotli_etag
+      : use_gzip && asset.gzip_etag
+        ? asset.gzip_etag
+        : asset.etag
 
   const headers = new Headers({
     'cache-control': asset.cache_control,
@@ -290,7 +319,9 @@ function serve_static(request: Request, asset: StaticAsset): Response {
   if (asset.compressible) {
     headers.set('vary', 'Accept-Encoding')
   }
-  if (use_gzip) {
+  if (use_brotli) {
+    headers.set('content-encoding', 'br')
+  } else if (use_gzip) {
     headers.set('content-encoding', 'gzip')
   }
 

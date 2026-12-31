@@ -10,6 +10,16 @@ import { SkillsSection } from '../components/skills_section'
 import { TownSection } from '../components/town_section'
 
 export const Route = createFileRoute('/')({
+  head: () => ({
+    links: [
+      {
+        rel: 'preload',
+        as: 'image',
+        href: '/game/art/maps/deep_caves.webp',
+        fetchPriority: 'high',
+      },
+    ],
+  }),
   component: HomePage,
 })
 

@@ -141,8 +141,13 @@ connect_mute_key()
 // kept, or the browser drops them and the first swing or step shows nothing for a moment
 const loaded = []
 const preload = file => { loaded.push(Object.assign(new Image(), { src: `./art/${file}` })) }
-for (const { file } of Object.values(catalog.monsters)) preload(file)
-preload(catalog.items.shop_2.file)
+// defer monster and shop sheets until the browser is idle so town boot isn't blocked by ~1 MB of images
+const preload_later = () => {
+  for (const { file } of Object.values(catalog.monsters)) preload(file)
+  preload(catalog.items.shop_2.file)
+}
+if (typeof requestIdleCallback === 'function') requestIdleCallback(preload_later, { timeout: 1500 })
+else setTimeout(preload_later, 200)
 
 const make = (parent, name) => {
   const el = document.createElement('div')
@@ -228,6 +233,8 @@ const stones = []
 const props = []
 let game = null
 let size = null
+let box_width = 0
+let box_height = 0
 let frame = 0
 let last_ms = 0
 let hidden_at = -Infinity
@@ -494,7 +501,8 @@ function draw_crack(el, x, y, way, state_ms, leap) {
   const part = Math.min(1, state_ms / CRACK_MS)
   const is_still = reduced_motion.matches
   const shake = is_still || leap > 0 ? 0 : Math.sin(state_ms / 18) * part * 1.5
-  el.className = `map_crack${way === 1 ? ' is_floor' : way > 1 ? ' is_side' : ''}`
+  const next_class = `map_crack${way === 1 ? ' is_floor' : way > 1 ? ' is_side' : ''}`
+  if (el.className !== next_class) el.className = next_class
   el.style.transform = `translate(${x + CRACK_AT[way][0] + shake}px, ${y + CRACK_AT[way][1]}px)`
   el.style.opacity = 1 - leap ** 3
   el.style.setProperty('--part', is_still ? 1 : 0.3 + 0.7 * Math.ceil(part * 4) / 4)
@@ -534,7 +542,8 @@ function draw_prop(i, [raw_kind, x, y, value, more]) {
   const kind = raw_kind % PROP_OWNER_STEP
   const is_helper = owner > 0
   const el = props[i] ??= make(world, '')
-  el.className = `map_prop ${PROPS[kind]}${is_helper ? ' is_helper' : ''}`
+  const next_class = `map_prop ${PROPS[kind]}${is_helper ? ' is_helper' : ''}`
+  if (el.className !== next_class) el.className = next_class
   if (is_helper) {
     const [color, light] = HERO_COLORS[helpers[owner - 1]?.name] ?? HERO_COLORS.explorer
     el.style.setProperty('--hero', color)
@@ -609,9 +618,11 @@ function draw(now, state, wants_to_walk) {
     game.sync?.()
   }
   // consistent camera zoom across town and dungeon so entering a floor never feels jarring
-  const zoom = Math.max(box.clientWidth / 1920, box.clientHeight / 1344, 0.96) * (get_zoom() / 100)
-  const cam_x = camera(x, box.clientWidth / zoom, size.width)
-  const cam_y = camera(y, box.clientHeight / zoom, size.height)
+  const view_w = box_width || box.clientWidth
+  const view_h = box_height || box.clientHeight
+  const zoom = Math.max(view_w / 1920, view_h / 1344, 0.96) * (get_zoom() / 100)
+  const cam_x = camera(x, view_w / zoom, size.width)
+  const cam_y = camera(y, view_h / zoom, size.height)
   world.style.transformOrigin = '0 0'
   world.style.transform = `scale(${zoom}) translate(${-cam_x}px, ${-cam_y}px)`
   stairs.hidden = stairs_state === 0 || is_in_guild
@@ -657,7 +668,8 @@ function draw(now, state, wants_to_walk) {
     stones[i].style.transform = `translate(${stone_x}px, ${stone_y}px)`
     stones[i].style.zIndex = Math.round(stone_y)
     // style.css has a look for each monster's stone
-    stones[i].className = `map_stone ${STONES[stone_kind] ?? monsters[stone_kind].name}`
+    const next_class = `map_stone ${STONES[stone_kind] ?? monsters[stone_kind].name}`
+    if (stones[i].className !== next_class) stones[i].className = next_class
   }
   for (const el of stones.splice(stone_count)) el.remove()
 
@@ -711,8 +723,11 @@ function tick(now) {
   let dy = 0
   let actions = tapped | (is_touch ? IS_TOUCH : 0) | (focused_button() ? IS_TABBED : 0)
   tapped = 0
-  for (const code of new Set([...held, ...tapped_moves])) {
+  for (const code of held) {
     if (MOVES[code]) { dx += MOVES[code][0]; dy += MOVES[code][1] } else actions |= ACTIONS[code] ?? 0
+  }
+  for (const code of tapped_moves) {
+    if (!held.has(code) && MOVES[code]) { dx += MOVES[code][0]; dy += MOVES[code][1] }
   }
   tapped_moves.clear()
   dx = Math.sign(dx)
@@ -809,6 +824,8 @@ export function update_map(slot, next_game) {
     for (const name of Object.keys(FRONTS)) if (name !== 'guild_hall') preload(`maps/${name}.webp`)
   }
   const [x, y, w, h] = slot.rect
+  box_width = w
+  box_height = h
   Object.assign(box.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` })
   box.hidden = false
   if (frame) return

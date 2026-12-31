@@ -18,6 +18,8 @@
     />
     <link rel="stylesheet" href="./style.css" />
     <link rel="stylesheet" href="./party.css" />
+    <link rel="modulepreload" href="./host.js" />
+    <link rel="preload" href="./surface.wasm" as="fetch" crossorigin />
     <style>
       /* sync choice dialog: kept here because style.css is owned by another task */
       .sync_dialog {
@@ -202,18 +204,16 @@
         hide_loader()
       }
 
-      // 1. wait briefly for web fonts so canvas labels use Silkscreen on frame 1
-      await Promise.race([
+      // 1. start booting blood wasm host immediately in parallel with web fonts
+      if (status_el) status_el.textContent = 'Opening dungeon...'
+      const fonts_ready = Promise.race([
         document.fonts?.load('700 12px "JetBrains Mono"').then(() => document.fonts.ready),
         new Promise(resolve => setTimeout(resolve, 1200)),
       ])
-
-      // 2. boot blood wasm host
-      if (status_el) status_el.textContent = 'Opening dungeon...'
       try {
-        await import('./host.js')
+        await Promise.all([import('./host.js'), fonts_ready])
 
-        // 3. dismiss as soon as blood mounts its first accessible control or after a short paint frame
+        // 2. dismiss as soon as blood mounts its first accessible control or after a short paint frame
         const access_el = document.getElementById('access')
         if (access_el && access_el.childElementCount === 0) {
           const observer = new MutationObserver(() => {

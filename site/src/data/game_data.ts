@@ -15,7 +15,7 @@ export type MonsterArtName =
   | 'silver_ape'
   | 'deep_wraith'
 
-export type ItemSheetFile = 'shop.png' | 'shop_1.png' | 'shop_2.png'
+export type ItemSheetFile = 'shop.webp' | 'shop_1.webp' | 'shop_2.webp'
 
 export interface SpriteSheetMeta {
   readonly src: string
@@ -84,7 +84,7 @@ export interface SkillEntry {
 }
 
 export const HERO_SHEET: SpriteSheetMeta = {
-  src: '/game/art/heroes_map/explorer.png',
+  src: '/game/art/heroes_map/explorer.webp',
   width: 256,
   height: 192,
   cols: 4,
@@ -93,7 +93,7 @@ export const HERO_SHEET: SpriteSheetMeta = {
 }
 
 const SHOP_0 = {
-  file: 'shop.png',
+  file: 'shop.webp',
   sheet_width: 256,
   sheet_height: 64,
   cols: 4,
@@ -101,7 +101,7 @@ const SHOP_0 = {
 } as const
 
 const SHOP_1 = {
-  file: 'shop_1.png',
+  file: 'shop_1.webp',
   sheet_width: 240,
   sheet_height: 120,
   cols: 4,
@@ -109,7 +109,7 @@ const SHOP_1 = {
 } as const
 
 const SHOP_2 = {
-  file: 'shop_2.png',
+  file: 'shop_2.webp',
   sheet_width: 240,
   sheet_height: 120,
   cols: 4,
@@ -269,7 +269,7 @@ export const CAVE_FLOORS: readonly FloorEntry[] = [
     other_name: 'Bone Rat',
     is_boss: false,
     sheet: {
-      src: '/game/art/monsters/cave_slime.png',
+      src: '/game/art/monsters/cave_slime.webp',
       width: 50 * 4,
       height: 50 * 4,
       cols: 4,
@@ -291,7 +291,7 @@ export const CAVE_FLOORS: readonly FloorEntry[] = [
     other_name: 'Cinder Slime',
     is_boss: false,
     sheet: {
-      src: '/game/art/monsters/tunnel_goblin.png',
+      src: '/game/art/monsters/tunnel_goblin.webp',
       width: 50 * 4,
       height: 50 * 4,
       cols: 4,
@@ -313,7 +313,7 @@ export const CAVE_FLOORS: readonly FloorEntry[] = [
     other_name: 'Cave Lizard',
     is_boss: false,
     sheet: {
-      src: '/game/art/monsters/kobold.png',
+      src: '/game/art/monsters/kobold.webp',
       width: 64 * 4,
       height: 64 * 4,
       cols: 4,
@@ -335,7 +335,7 @@ export const CAVE_FLOORS: readonly FloorEntry[] = [
     other_name: 'Echo Bat',
     is_boss: false,
     sheet: {
-      src: '/game/art/monsters/crystal_beetle.png',
+      src: '/game/art/monsters/crystal_beetle.webp',
       width: 64 * 4,
       height: 64 * 4,
       cols: 4,
@@ -357,7 +357,7 @@ export const CAVE_FLOORS: readonly FloorEntry[] = [
     other_name: null,
     is_boss: true,
     sheet: {
-      src: '/game/art/monsters/horn_brute.png',
+      src: '/game/art/monsters/horn_brute.webp',
       width: 64 * 4,
       height: 64 * 4,
       cols: 4,
@@ -379,7 +379,7 @@ export const CAVE_FLOORS: readonly FloorEntry[] = [
     other_name: 'Bog Frog',
     is_boss: false,
     sheet: {
-      src: '/game/art/monsters/war_shadow.png',
+      src: '/game/art/monsters/war_shadow.webp',
       width: 64 * 4,
       height: 64 * 4,
       cols: 4,
@@ -401,7 +401,7 @@ export const CAVE_FLOORS: readonly FloorEntry[] = [
     other_name: 'Crimson Ant',
     is_boss: false,
     sheet: {
-      src: '/game/art/monsters/stone_golem.png',
+      src: '/game/art/monsters/stone_golem.webp',
       width: 64 * 4,
       height: 64 * 4,
       cols: 4,
@@ -423,7 +423,7 @@ export const CAVE_FLOORS: readonly FloorEntry[] = [
     other_name: 'Stone Golem',
     is_boss: false,
     sheet: {
-      src: '/game/art/monsters/silver_ape.png',
+      src: '/game/art/monsters/silver_ape.webp',
       width: 64 * 4,
       height: 64 * 4,
       cols: 4,
@@ -445,7 +445,7 @@ export const CAVE_FLOORS: readonly FloorEntry[] = [
     other_name: null,
     is_boss: true,
     sheet: {
-      src: '/game/art/monsters/deep_wraith.png',
+      src: '/game/art/monsters/deep_wraith.webp',
       width: 64 * 4,
       height: 64 * 4,
       cols: 4,
