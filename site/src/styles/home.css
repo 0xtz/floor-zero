@@ -1124,7 +1124,7 @@ body {
 }
 
 .board_table thead th {
-  padding: var(--space_sm) var(--space_md);
+  padding: var(--space_sm);
   border-bottom: 1px solid var(--color_rule_soft);
   text-align: left;
   font-size: 0.75rem;
@@ -1133,7 +1133,11 @@ body {
   white-space: nowrap;
 }
 
-.board_empty {
+.board_table tbody td {
+  padding: var(--space_xs) var(--space_sm);
+}
+
+.board_table tbody td.board_empty {
   padding: var(--space_xl) var(--space_lg);
   text-align: center;
 }
@@ -1795,6 +1799,18 @@ body {
   display: inline-flex;
   align-items: center;
   gap: var(--space_xs);
+}
+
+.board_hero_name_wrap {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.board_hero_title {
+  color: var(--color_gold);
+  font-size: 0.8em;
+  white-space: nowrap;
 }
 
 .board_avatar_crest {

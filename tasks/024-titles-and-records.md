@@ -32,10 +32,13 @@ Titles as bits, the chosen title, and 10 best times in tenths of a second, 0 = n
   a time for a floor that was never cleared, or under 5 seconds
 
 ## Done when
-- Test: each title comes for its deed, once, and not for almost
-- Test: pause, sheet and settings do not count, and a party or helpers give no record
-- Test: older saves load without titles and times
-- I see: beat a floor faster, and the hero sheet shows the new best time
+- [x] Test: each title comes for its deed, once, and not for almost
+- [x] Test: pause, sheet and settings do not count, and a party or helpers give no record
+- [x] Test: older saves load without titles and times
+- [ ] I see: beat a floor faster, and the hero sheet shows the new best time
+
+## Status (2026-12-31)
+Implemented (save 53 -> 65 words, fixed 6-title list, solo game-step timers, Hero Sheet Titles + Best times, Status Update `"New!"`, server validation, missing-column fallback, Guild board title + `Best F10`). Ready for user confirmation.
 
 ## Plan (2026-12-31)
 1. **Content & save format (`game/content.blood`, `game/floor_zero_ui.blood`, `game/party.blood`):**
@@ -68,3 +71,13 @@ Titles as bits, the chosen title, and 10 best times in tenths of a second, 0 = n
    - Add site unit tests for 65-word validation, refusing impossible saves, and missing-column handling.
    - Run Blood tests (alone), replay test, web tests, `site/` build/typecheck/tests, and real headless Chrome E2E against throwaway Postgres `fz024-pg` (with and without the 2 new columns) with screenshots in `/tmp/fz024-measure/`.
    - Update `docs/blood-ui.md`, `docs/online.md`, and `tasks/024-titles-and-records.md`.
+
+## Changed when the parent checked it (2026-12-31)
+- A reload ends the times and the "in one trip" titles only. Deep Walker and Untouched can still be earned after one
+- A title won before a reload is still new in town: bits 6..11 of word 53 say which ones are new on this trip
+- The Status Update says "New title: ..." at the top, and the key he walked home with does not scroll it away
+- A floor time stops at 10 hours, or the server would refuse the whole save after a day on one floor
+- Loading a dungeon save while in the Guild leaves the Guild (an older bug)
+- `replay.test.mjs` leaves out the text of the hero sheet and the count of drawings. 800,000 steps are equal to the old
+  build with only the Guild line above added
+- The board has room between its columns again

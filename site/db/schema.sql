@@ -30,3 +30,8 @@ CREATE TABLE IF NOT EXISTS hero_save_history (
 -- when a party server locked this hero; NULL means not in a party.
 -- safe to run twice, and older servers keep working without it.
 ALTER TABLE hero_stats ADD COLUMN IF NOT EXISTS in_party_since TIMESTAMPTZ;
+
+-- chosen title (1..6, NULL = none) and best solo floor 10 time in tenths of a second (NULL = none).
+-- safe to run twice, and the server works before these columns are added.
+ALTER TABLE hero_stats ADD COLUMN IF NOT EXISTS chosen_title INTEGER;
+ALTER TABLE hero_stats ADD COLUMN IF NOT EXISTS best_floor10_tenths INTEGER;
