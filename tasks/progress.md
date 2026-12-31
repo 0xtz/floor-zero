@@ -109,6 +109,11 @@ special items, X and C keys).
   - Owner: `Antigravity / Gemini Helium, medium`
   - Update: Merged, not online yet. Sprites are lossless WebP (`./run.sh art` makes them), the server also sends Brotli
   - Validation: All 57 pictures pixel for pixel the same, 160 Blood tests, 49 server tests, home page and town seen in Chrome, checked by the parent
+- [~] `020-party-goes-down` - Friends fight together in the real dungeon, over the network
+  - Owner: `Antigravity / Gemini Helium`, saving and walking fixed by the parent
+  - Depends on: `018`, `019`
+  - Update: Merged, not online yet. Waits for the user's test with two browsers
+  - Validation: Two Chromes with a throwaway database, without lag and with 100 ms: kills, floor 2, home, closed tab, second tab. 161 Blood tests, 63 server tests, playing alone equal in 800,000 steps
 - [x] `009-go-online` - The game has a real address, on Vercel, for one player
   - Owner: `parent`
   - Depends on: `007`, `008`
