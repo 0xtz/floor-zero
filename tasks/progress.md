@@ -74,6 +74,9 @@ special items, X and C keys).
 - [~] `014-mage-and-healer` - The other two roles
   - Owner: `Antigravity / Gemini Neon, medium`
   - Depends on: `013`, `026` merged
+- [~] `027-zoom-setting` - Zoom in closer from the settings window, asked by the user 2026-12-31
+  - Owner: `Antigravity / Gemini Helium, medium`
+  - Depends on: nothing, runs beside `014`
 - [~] `018-party-room` - Friends join with a code, choose heroes, press Ready
   - Owner: `Claude Opus 5.6, medium`
   - Depends on: `017`
