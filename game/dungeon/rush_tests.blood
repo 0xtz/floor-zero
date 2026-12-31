@@ -25,8 +25,8 @@ test "monster rush triggers 1 in 8, never on floors 1, 5, 6 or 10, and never twi
 }
 
 test "monster rush warns, spawns 70 percent HP without advancing wave, ends with crystal and double stones" {
-    let d = Dungeon { luck: 100u64, is_rush_floor: true, wave_spawned: 3u32, spawned: 3u32, killed: 3u32 }
-    // floor 2 needs 6 kills -> half is 3
+    let d = Dungeon { luck: 100u64, is_rush_floor: true, wave_spawned: 4u32, spawned: 4u32, killed: 4u32 }
+    // floor 2 needs 8 kills -> half is 4
     assert rush_step(mut d, 2u32, 50u32) == RUSH_EVENT_WARN
     assert d.rush_state == RUSH_WARN && d.had_rush && rush_shown(d) == 1.0
     // no spawning during the 2 s warning
@@ -42,7 +42,7 @@ test "monster rush warns, spawns 70 percent HP without advancing wave, ends with
     assert d.foes.len() == 1u64
     let f = d.foes[0]
     let expected_hp = part_of(scaled_max_hp(d, 2u32, f.kind), RUSH_HP_PCT)
-    assert f.is_rush && f.hp == expected_hp && d.wave_spawned == 3u32
+    assert f.is_rush && f.hp == expected_hp && d.wave_spawned == 4u32
     // rush stone picked up during active rush banks bonus until survived
     let worth = monster_of(2u32, f.kind).stone_value
     d.stones.push(Stone { kind: f.kind, at: d.fighters[0].hero, is_rush: true })

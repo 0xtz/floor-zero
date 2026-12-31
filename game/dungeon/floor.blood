@@ -4,7 +4,7 @@ namespace preview
 // feet that stand beside each other in a doorway
 const DOOR_SIDE: f32 = 30.0
 
-// one floor in this many has a chest
+// one picture in this many has a chest
 const CHEST_ODDS: u64 = 4u64
 
 // the painted arches of one picture, see stairs_of and exit_of: stairs down (north), open when the floor is cleared, and the way to town (south), always open
@@ -88,6 +88,11 @@ fn roll(mut d: Dungeon, below: u64) -> u64 {
     d.luck % below
 }
 
+fn add_chest(mut d: Dungeon, picture: u64, across: u64) {
+    let corner = Walker { x: (picture % across).to_f32() * PICTURE_WIDTH, y: (picture / across).to_f32() * PICTURE_HEIGHT }
+    d.props.push(Prop { kind: PROP_CHEST, at: in_picture(corner, CHEST_SPOTS[roll(mut d, 8u64)]) })
+}
+
 // the hero looks around first: nothing comes out of the walls this long
 const ARRIVE_MS: u32 = 1500u32
 
@@ -96,13 +101,11 @@ fn enter_floor(mut d: Dungeon, floor: u32) {
     d.foes.clear()
     d.stones.clear()
     d.props.clear()
-    if roll(mut d, CHEST_ODDS) == 0u64 {
-        let (across, down) = deep_caves_size(floor)
-        let spot = roll(mut d, 8u64 * across * down)
-        let picture = spot / 8u64
-        let corner = Walker { x: (picture % across).to_f32() * PICTURE_WIDTH, y: (picture / across).to_f32() * PICTURE_HEIGHT }
-        d.props.push(Prop { kind: PROP_CHEST, at: in_picture(corner, CHEST_SPOTS[spot % 8u64]) })
-    }
+    let (across, down) = deep_caves_size(floor)
+    let pictures = across * down
+    for picture in 0u64..pictures { if roll(mut d, CHEST_ODDS) == 0u64 { add_chest(mut d, picture, across) } }
+    // who explores a big floor always finds one
+    if pictures > 1u64 && d.props.len() == 0u64 { add_chest(mut d, roll(mut d, pictures), across) }
     d.spawned = 0u32
     d.wave_spawned = 0u32
     d.killed = 0u32

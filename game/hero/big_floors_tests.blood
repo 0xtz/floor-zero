@@ -1,0 +1,25 @@
+/// Tests: one hero alone can clear every big floor and walk to its stairs.
+namespace preview
+
+test "a hero of the right level clears every big floor alone and finds the stairs in time" {
+    for floor in [2u32, 3u32, 4u32, 7u32, 8u32, 9u32] {
+        let wins = 0u32
+        for seed in 1u64..=10u64 {
+            let p = Party {}
+            p.dungeon.luck = seed * 7919u64
+            let gear = with_tools(if floor < DEEP_CAVES_MINI_BOSS { MID_GEAR } else { BEST_GEAR })
+            let words = party_save(deep_caves_level(floor) + 1u32, gear, 0u32)
+            assert party_join(mut p, words[0u64..65u64], 0u32) == 0
+            assert party_step(mut p, 0u32)
+            party_enter_floor(mut p, floor)
+            let way = Path {}
+            for _ in 0u32..9600u32 {
+                p.keys[0] = bot_keys(p.dungeon, p.players[0], 0u64, p.floor, mut way)
+                if !party_step(mut p, 50u32) { break }
+                if p.floor > floor { wins += 1u32; break }
+            }
+        }
+        // the deepest one is the hardest: 14 kills there, with 20 he lost 3 of 4
+        assert wins >= (if floor == 9u32 { 6u32 } else { 8u32 })
+    }
+}

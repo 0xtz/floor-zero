@@ -295,13 +295,13 @@ export const MONSTERS: Readonly<Record<MonsterArtName, MonsterEntry>> = {
 // floor 6 is the safe floor: no monsters, see SAFE_FLOOR
 export const CAVE_FLOORS: readonly FloorEntry[] = [
   { floor: 1, monster: 'cave_slime', other: 'bone_rat', kills_to_open: 5, level_hint: 0, is_boss: false },
-  { floor: 2, monster: 'tunnel_goblin', other: 'low_level_slime', kills_to_open: 6, level_hint: 1, is_boss: false },
-  { floor: 3, monster: 'kobold', other: 'dungeon_lizard', kills_to_open: 7, level_hint: 2, is_boss: false },
-  { floor: 4, monster: 'crystal_beetle', other: 'cave_bat', kills_to_open: 8, level_hint: 3, is_boss: false },
+  { floor: 2, monster: 'tunnel_goblin', other: 'low_level_slime', kills_to_open: 8, level_hint: 1, is_boss: false },
+  { floor: 3, monster: 'kobold', other: 'dungeon_lizard', kills_to_open: 9, level_hint: 2, is_boss: false },
+  { floor: 4, monster: 'crystal_beetle', other: 'cave_bat', kills_to_open: 12, level_hint: 3, is_boss: false },
   { floor: 5, monster: 'horn_brute', other: null, kills_to_open: 1, level_hint: 4, is_boss: true },
-  { floor: 7, monster: 'war_shadow', other: 'frog_shooter', kills_to_open: 10, level_hint: 5, is_boss: false },
-  { floor: 8, monster: 'stone_golem', other: 'killer_ant', kills_to_open: 11, level_hint: 6, is_boss: false },
-  { floor: 9, monster: 'silver_ape', other: 'stone_golem', kills_to_open: 12, level_hint: 7, is_boss: false },
+  { floor: 7, monster: 'war_shadow', other: 'frog_shooter', kills_to_open: 12, level_hint: 5, is_boss: false },
+  { floor: 8, monster: 'stone_golem', other: 'killer_ant', kills_to_open: 13, level_hint: 6, is_boss: false },
+  { floor: 9, monster: 'silver_ape', other: 'stone_golem', kills_to_open: 14, level_hint: 7, is_boss: false },
   { floor: 10, monster: 'deep_wraith', other: null, kills_to_open: 1, level_hint: 8, is_boss: true },
 ] as const
 

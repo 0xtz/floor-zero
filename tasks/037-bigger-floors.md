@@ -10,19 +10,22 @@ Confirmed: one joined map without loading, the same layout every trip.
 | 4, 7 | 8 | 4 x 2 |
 | 8, 9 | 16 | 4 x 4 |
 
-## Steps, the user tests after each
-1. [x] Floor 2 with 4 pictures, all from the painting we have. The user played it: "feels good"
-   Then the user wanted one big open space, not rooms: floors 2 and 3 have no walls inside any more [~] built, not played yet
-2. [ ] Monsters, helpers and party on the big map: play it with friends who split up
-3. [ ] Hidden stairs, more kills, more chests, small map of the pictures he has seen
-4. [~] 6 new pictures, same theme, only other stones. Made by the user: `assets/maps/deep_caves_1.jpg` to `_6`. 2 and 6 are not on a floor yet
-5. [ ] Floors with 8 and 16, bots check the balance
+## Steps
+1. [x] Floors 2 and 3 with 4 pictures, one open space without inner walls. The user played it: "feels good"
+2. [~] Floors 4 and 7 with 8 pictures, 8 and 9 with 16. Built, not played by the user yet
+3. [~] Kills to open the stairs: 5, 8, 9, 12, 1, 0, 12, 13, 14, 1. Each picture has a chest 1 time in 4, a big floor always has one
+4. [x] 6 new pictures by the user, all in use
+5. [x] Bots: one hero of the suggested level + 1 clears each big floor alone (`big_floors_tests.blood`). With 20 kills on floor 9 he lost 3 of 4
+- No small map: the user does not think it is needed. The stairs are always top right and the message says it
+- The title Fast Feet is now 8 minutes for floors 1 to 5, it was 6. Best times from the small floors stay, so they are hard to beat
+- Open: friends who split up in a party. Bots play it together, nobody has tried it by hand
 
 ## How it works
 - `deep_caves_size` in `game/content/deep_caves.blood` says how many pictures a floor has. Everything else follows from it
 - `game/map/pictures.blood`: he comes in at the bottom left, the stairs are at the top right
 - `assets/build_floors.py` (part of `./run.sh art`) says which picture lies where. It replaces the inner walls with floor, lets the
   outer wall go on, and writes both the pictures (`deep_caves_floor_N_I.webp`) and the walls (`game/map/deep_caves_N.blood`)
+- The browser gets the walls as text: `ROOM_CAP` in `site/src/shared/game_exports.ts` must hold the biggest floor
 - `game/web/src/map/room.ts` lays the pictures side by side and loads those of the next floor early
 - Monsters come in the picture the hero is in. One that is 1200 px from everybody is gone and another comes near him
 - A room with small tiles (town, Guild) starts with `%`: a 2 x 2 floor is as wide as the Guild, so the width no longer tells them apart

@@ -213,6 +213,24 @@ test "about one floor in four has a chest" {
     assert chests > 200u64 && chests < 300u64
 }
 
+test "a big floor always has a chest, sometimes several, and he can open the one he walks to" {
+    let most = 0u64
+    for seed in 1u64..=60u64 {
+        let d = Dungeon { luck: seed * 7919u64 }
+        enter_floor(mut d, 9u32)
+        assert d.props.len() >= 1u64
+        for p in d.props { assert feet_fit(dungeon_room(9u32), p.at.x, p.at.y) }
+        if d.props.len() > most { most = d.props.len() }
+    }
+    assert most >= 4u64
+    let s = in_dungeon()
+    s.items[GOLDEN_KEY] = 1u32
+    s.dungeon.props.push(Prop { kind: PROP_CHEST, at: Walker { x: 300.0, y: 300.0 } })
+    s.dungeon.props.push(Prop { kind: PROP_CHEST })
+    tick(mut s, 0, 0, 0u32, 16u32)
+    assert s.items[GOLDEN_KEY] == 0u32 && s.dungeon.props[0].kind == PROP_CHEST && s.dungeon.props[1].kind == PROP_OPEN_CHEST
+}
+
 test "a chest needs a key, says so once, and gives gold and only new gear" {
     let s = in_dungeon()
     s.items[GOLDEN_KEY] = 0u32

@@ -55,6 +55,8 @@ export interface GameExports {
 
 // room for a save, the state of a party (both in numbers) and the texts of a party (in bytes)
 export const SAVE_CAP = 128
+// and for the tiles of a floor in bytes. the biggest is 4 x 4 pictures, 18927
+export const ROOM_CAP = 32768
 export const STATE_CAP = 1100
 export const TEXT_CAP = 1000
 

@@ -17,9 +17,14 @@ ROOT = Path(__file__).resolve().parent
 GAME = ROOT.parent / "game"
 W, H = 2016, 1344
 COLS, ROWS = 42, 28
+# 0 is deep_caves, 1 is deep_caves_1 and so on. the same one is never beside itself
 FLOORS = {
-    2: [["deep_caves_3", "deep_caves"], ["deep_caves", "deep_caves_1"]],
-    3: [["deep_caves_4", "deep_caves"], ["deep_caves", "deep_caves_5"]],
+    2: ["30", "01"],
+    3: ["40", "05"],
+    4: ["6310", "0524"],
+    7: ["2450", "0163"],
+    8: ["5120", "3645", "1532", "0261"],
+    9: ["2630", "4156", "3524", "0163"],
 }
 
 # the walls of a room without stones, then what stands in each picture: first and last row, first and last column
@@ -129,7 +134,8 @@ def join(name, west, east, north, south):
     return picture
 
 
-for floor, layout in FLOORS.items():
+for floor, letters in FLOORS.items():
+    layout = [["deep_caves" if n == "0" else f"deep_caves_{n}" for n in row] for row in letters]
     down, across = len(layout), len(layout[0])
     walls = []
     for y, names in enumerate(layout):
@@ -138,7 +144,7 @@ for floor, layout in FLOORS.items():
             west, east, north, south = x > 0, x < across - 1, y > 0, y < down - 1
             out = GAME / f"web/art/maps/deep_caves_floor_{floor}_{y * across + x}.webp"
             picture = np.clip(join(name, west, east, north, south) + 0.5, 0, 255).astype(np.uint8)
-            Image.fromarray(picture).save(out, quality=88, method=6)
+            Image.fromarray(picture).save(out, quality=85, method=6)
             print(f"ok: {out.relative_to(ROOT.parent)}")
             tiles = tiles_of(name)
             for r in range(ROWS):

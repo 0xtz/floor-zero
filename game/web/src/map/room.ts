@@ -43,7 +43,7 @@ const PICTURE_WIDTH = ROOM_COLS * TILE
 const PICTURE_HEIGHT = ROOM_ROWS * TILE
 
 // the floors with more than one painting, so they are loaded while he is still one floor above
-const BIG_FLOORS: Record<number, number | undefined> = { 2: 4, 3: 4 }
+const BIG_FLOORS: Record<number, number | undefined> = { 2: 4, 3: 4, 4: 8, 7: 8, 8: 16, 9: 16 }
 
 export function build_room({ cols, tiles }: Room, name: string) {
   const tile = last_drawn.floor === 0 ? TOWN_TILE : TILE

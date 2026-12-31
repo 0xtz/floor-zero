@@ -1,6 +1,6 @@
 // what the map may ask and tell the game, see MapGame in map/types.ts. in a party the friends' server answers
 import { IS_TOUCH } from '../../../../site/src/shared/blood_numbers.ts'
-import { SAVE_CAP } from '../../../../site/src/shared/game_exports.ts'
+import { ROOM_CAP, SAVE_CAP } from '../../../../site/src/shared/game_exports.ts'
 import type { CloudSync } from '../account.ts'
 import type { MapGame } from '../map/types.ts'
 import type { create_party } from '../party/create_party.ts'
@@ -28,11 +28,11 @@ export function create_map_game({ e, handle, save_ptr, guard, alloc }: OpenGame,
   }
   const map_game: MapGame = {
     room() {
-      const cap = 8192
-      const ptr = guard(() => alloc(cap))
-      const n = guard(() => e.read_surface_room(handle, ptr, cap)) >>> 0
+      const ptr = guard(() => alloc(ROOM_CAP))
+      const n = guard(() => e.read_surface_room(handle, ptr, ROOM_CAP)) >>> 0
+      if (n === 0) console.error(`room: the floor does not fit into ${ROOM_CAP} bytes`)
       const rows = decoder.decode(new Uint8Array(e.memory.buffer, ptr, n)).split('\n')
-      e.blood_free(ptr, cap)
+      e.blood_free(ptr, ROOM_CAP)
       return { cols: rows[0].length, tiles: rows.join('') }
     },
     hero: () => party.watch_hero() ?? cloud.getAvatarId(),

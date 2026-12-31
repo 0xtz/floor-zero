@@ -36,7 +36,7 @@ test "the kill count opens the stairs, cleared floors stay open, and trips resta
     s.dungeon.fighters[ME].hero = Walker { x: STAIRS_X, y: STAIRS_Y + 80.0 }
     for _ in 0u32..60u32 { if s.floor == 1u32 { tick(mut s, 0, -1, 0u32, 16u32) } }
     assert s.floor == 2u32 && s.dungeon.killed == 0u32
-    assert s.message == "Floor 2 · defeat 6 · level 1+"
+    assert s.message == "Floor 2 · defeat 8 · level 1+"
     // he stands in the south door of the next floor, and it does not send him to town
     assert s.dungeon.fighters[ME].hero.x == exit_of(2u32).x && s.dungeon.fighters[ME].hero.y == exit_of(2u32).y
     for _ in 0u32..30u32 { tick(mut s, 0, 0, 0u32, 16u32) }

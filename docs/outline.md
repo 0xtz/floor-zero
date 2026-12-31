@@ -34,7 +34,7 @@ One package, one `namespace preview`: a folder only says where to look. Each fil
 
 ### game/map/
 - [deep_caves](../game/map/deep_caves.blood) — The walls of every floor of the Deep Caves, traced over its painting.
-- [deep_caves_2](../game/map/deep_caves_2.blood), [deep_caves_3](../game/map/deep_caves_3.blood) — The walls of floors 2 and 3: four pictures, joined to one open room. Made by `assets/build_floors.py`.
+- `deep_caves_2`, `_3`, `_4`, `_7`, `_8`, `_9` in `game/map/` — The walls of the big floors: 4, 8 or 16 pictures as one open room. Made by `assets/build_floors.py`.
 - [pictures](../game/map/pictures.blood) — How the pictures of a big floor lie beside each other, and where its doors are.
 - [first_town](../game/map/first_town.blood) — The first town: its walls, its spots and its picture.
 - [guild](../game/map/guild.blood) — The walls of the Guild, and the places in it he can use.
@@ -70,7 +70,7 @@ One package, one `namespace preview`: a folder only says where to look. Each fil
 - [tick](../game/hero/tick.blood) — One moment of the game alone: the keys, the windows, the hero, then the world.
 - [save](../game/hero/save.blood) — The saved hero: writing it as a list of numbers, and reading every older one.
 - [settings](../game/hero/settings.blood) — The settings the hero keeps: look, sound, zoom, and what only the browser can do.
-- Tests: [stats_tests](../game/hero/stats_tests.blood), [titles_tests](../game/hero/titles_tests.blood), [health_tests](../game/hero/health_tests.blood), [items_tests](../game/hero/items_tests.blood), [skills_tests](../game/hero/skills_tests.blood), [trip_tests](../game/hero/trip_tests.blood), [tick_tests](../game/hero/tick_tests.blood), [save_tests](../game/hero/save_tests.blood), [helpers_tests](../game/hero/helpers_tests.blood), [helper_roles_tests](../game/hero/helper_roles_tests.blood), [balance_tests](../game/hero/balance_tests.blood)
+- Tests: [stats_tests](../game/hero/stats_tests.blood), [titles_tests](../game/hero/titles_tests.blood), [health_tests](../game/hero/health_tests.blood), [items_tests](../game/hero/items_tests.blood), [skills_tests](../game/hero/skills_tests.blood), [trip_tests](../game/hero/trip_tests.blood), [tick_tests](../game/hero/tick_tests.blood), [save_tests](../game/hero/save_tests.blood), [helpers_tests](../game/hero/helpers_tests.blood), [helper_roles_tests](../game/hero/helper_roles_tests.blood), [balance_tests](../game/hero/balance_tests.blood), [big_floors_tests](../game/hero/big_floors_tests.blood)
 
 ### game/town/
 - [town](../game/town/town.blood) — Walking in town: the fire, the gate and the steps of the Guild.

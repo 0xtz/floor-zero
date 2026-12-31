@@ -17,9 +17,18 @@ test "4 bots clear floors 1 to 5 in one dungeon, each with his own hp, gold and 
         let floor = 1u32
         for _ in 0u32..12000u32 {
             let was = p.dungeon.killed
+            let old_won = 0u32
+            for s in p.players { old_won += s.fights_won }
             for i in 0u64..4u64 { if p.is_started { p.keys[i] = bot_keys(p.dungeon, p.players[i], i, p.floor, mut ways[i]) } }
             assert party_step(mut p, 50u32)
-            if p.floor != floor { assert p.floor == floor + 1u32; floor = p.floor; was = 0u32 }
+            if p.floor != floor {
+                assert p.floor == floor + 1u32
+                floor = p.floor
+                was = 0u32
+                // somebody may hit in the very moment they go down, the new floor does not know about it
+                for s in p.players { killed += s.fights_won }
+                killed -= old_won
+            }
             killed += p.dungeon.killed - was
             if p.floor == DEEP_CAVES_MINI_BOSS && is_cleared(p.dungeon, p.floor) { break }
         }

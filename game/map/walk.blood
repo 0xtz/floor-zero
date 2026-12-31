@@ -33,8 +33,10 @@ pub struct Walker {
 }
 
 fn room_cols(room: str) -> u64 {
-    let i = 0u64
-    while i < room.len() && room.byte(i) != NEWLINE { i += 1u64 }
+    // asked for every step of everybody. a dungeon floor is some pictures wide, so only their ends are looked at
+    let step = if room.byte(0u64) == FINE_WALL { 1u64 } else { ROOM_COLS }
+    let i = step
+    while i < room.len() && room.byte(i) != NEWLINE { i += step }
     i
 }
 

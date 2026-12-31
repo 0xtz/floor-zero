@@ -4,7 +4,7 @@ import {
   HOLDS_BOLT, HOLDS_JUMP, HOLDS_POWER, HOLDS_SECOND_SKILL, HOLDS_SKILL, HOLDS_SWING, TAPS_BIG_POTION,
   TAPS_BLUE_POTION, TAPS_BOMB, TAPS_ESCAPE, TAPS_POTION, TAPS_SCROLL, TAPS_USE,
 } from '../../../site/src/shared/blood_numbers.ts'
-import type { GameExports } from '../../../site/src/shared/game_exports.ts'
+import { ROOM_CAP, type GameExports } from '../../../site/src/shared/game_exports.ts'
 
 export const KEY = {
   swing: HOLDS_SWING, power: HOLDS_POWER, jump: HOLDS_JUMP, potion: TAPS_POTION, big_potion: TAPS_BIG_POTION, bomb: TAPS_BOMB,
@@ -36,7 +36,7 @@ export function open_exports(module: WebAssembly.Module) {
 export function open_window(module: WebAssembly.Module) {
   const e = open_exports(module)
   const handle = e.open_surface(1280, 720, 1)
-  const ptr = e.blood_alloc(8192, 16) >>> 0
+  const ptr = e.blood_alloc(ROOM_CAP, 16) >>> 0
   const write = (words: number[]) => new Uint32Array(e.memory.buffer, ptr, words.length).set(words)
   function load(words: number[], look: number) {
     write(words)
