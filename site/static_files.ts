@@ -297,5 +297,5 @@ export function serve_static(request: Request, asset: StaticAsset): Response {
   if (request.method === 'HEAD') {
     return new Response(null, { status: 200, headers })
   }
-  return new Response(body, { status: 200, headers })
+  return new Response(body as Uint8Array<ArrayBuffer>, { status: 200, headers })
 }

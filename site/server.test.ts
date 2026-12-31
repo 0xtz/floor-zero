@@ -195,7 +195,7 @@ describe('site/server.ts', () => {
     expect(gzip_res.body.byteLength).toBeLessThan(raw_res.body.byteLength)
 
     // verify gunzipped bytes match the uncompressed body
-    const gunzipped = Bun.gunzipSync(gzip_res.body)
+    const gunzipped = Bun.gunzipSync(new Uint8Array(gzip_res.body))
     expect(Buffer.compare(Buffer.from(gunzipped), raw_res.body)).toBe(0)
 
     // 304 for both representations

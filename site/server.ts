@@ -95,7 +95,9 @@ export async function start_server(options?: {
   const assets: Map<string, StaticAsset> = is_rooms_only ? new Map() : load_static_assets(real_root)
   const site_app: SiteApp | null = is_rooms_only
     ? null
-    : (options?.site_app ?? ((await import('./dist/server/server.js')).default as SiteApp))
+    : (options?.site_app ??
+      // @ts-ignore vite build makes this file, it has no types
+      ((await import('./dist/server/server.js')).default as SiteApp))
 
   const raw_port = process.env.PORT
   const port =
