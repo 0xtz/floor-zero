@@ -144,6 +144,11 @@ special items, X and C keys).
   - Validation: 191 Blood tests, 80 server tests, 4 web tests, playing alone equal in 800,000 steps. Chrome with and without the new columns
   - Blocker: for titles and times on the board the owner adds two columns by hand (`docs/online.md`). Without them the game still runs
 
+- [~] `029-about-page` - A public page about the whole game, asked by the user 2026-12-31
+  - Task file: `tasks/029-about-page.md`
+  - Update: Built, checked and merged 2026-12-31. Old monster, floor and shop numbers on the home page are right again
+  - Validation: `account.test.mjs` compares the numbers of the site with the game. 80 server tests
+
 - [x] `009-go-online` - The game has a real address, on Vercel, for one player
   - Owner: `parent`
   - Depends on: `007`, `008`
