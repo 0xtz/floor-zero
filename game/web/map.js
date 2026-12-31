@@ -95,7 +95,7 @@ const RECEPTION = 1
 // what X does at each of them
 const PLACES = [, 'Sell', 'Shop', 'Read', 'Look']
 // Mumble stands behind the reception: the front of its desk hides his feet
-const MUMBLE = { x: 1008, y: 404, scale: 1.18 }
+const MUMBLE = { x: 1008, y: 402, scale: 1.32 }
 const MUMBLE_WAITS = 0, MUMBLE_WAVES = 1, MUMBLE_TALKS = 2 // rows of his sheet
 const MUMBLE_POSE_MS = [600, 190, 300]
 // he waves from far away, and this long once the hero is close enough to see him

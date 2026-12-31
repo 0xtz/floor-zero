@@ -449,8 +449,8 @@ fn guild_room() -> str {
 ###########...................................................................######
 ###########...................................................................######
 ##############................................................................######
-#########################.....................................................######
-#########################.....................................................######
+#########################.................................................##########
+#########################.................................................##########
 #########################.................................................##########
 #########################..............................................#############
 #############.................########........########.................#############
@@ -471,8 +471,9 @@ fn guild_room() -> str {
 
 const GUILD_IN_X: f32 = 1008.0
 const GUILD_IN_Y: f32 = 1110.0
-// further south he is out of the door
+// further south he is out of the door. the corners of the room go as far south, so the sides count too
 const GUILD_OUT_Y: f32 = 1172.0
+const GUILD_DOOR_HALF: f32 = 100.0
 const GUILD_EXIT_Y: f32 = 1200.0
 // the floor in front of the fire
 const GUILD_FIRE_X: f32 = 330.0
@@ -484,6 +485,8 @@ const SHOP_CORNER: u32 = 2u32
 const NOTICE_BOARD: u32 = 3u32
 const RUG: u32 = 4u32
 const PLACE_COUNT: u64 = 4u64
+
+fn is_out_of_guild(at: Walker) -> bool { at.y > GUILD_OUT_Y && (at.x - GUILD_IN_X).abs() < GUILD_DOOR_HALF }
 
 struct Area {
     left: f32
@@ -537,6 +540,66 @@ fn free_spot(room: str, x: f32, y: f32) -> Option<Walker> {
         }
     }
     best
+}
+
+// his feet can go straight from a to b
+fn is_way_clear(room: str, a: Walker, b: Walker) -> bool {
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let count = ((dx * dx + dy * dy).sqrt() / 4.0).to_u32() + 1u32
+    for i in 1u32..=count {
+        let part = i.to_f32() / count.to_f32()
+        if !feet_fit(room, a.x + dx * part, a.y + dy * part) { return false }
+    }
+    true
+}
+
+// one spot for each tile of the Guild, so that feet two tiles wide and one deep fit wherever they can
+fn guild_spot(node: u64) -> Walker { Walker { x: (node % GUILD_COLS).to_f32() * TOWN_TILE, y: (node / GUILD_COLS).to_f32() * TOWN_TILE + 19.0 } }
+
+// the way around the furniture to a tapped spot, from tile to tile. empty when there is none.
+// only made for a tap: monsters and helpers use `chase`. it keeps away from the door, which would let him out, unless that is the goal
+fn find_way(room: str, from: Walker, to: Walker) -> Vec<Walker> {
+    let way: Vec<Walker> = []
+    if is_way_clear(room, from, to) {
+        way.push(to)
+        return way
+    }
+    let total = GUILD_COLS * GUILD_ROWS
+    // where each tile goes on to the goal. `total` is not reached yet
+    let next: Vec<u64> = []
+    for _ in 0u64..total { next.push(total) }
+    let open: Vec<u64> = []
+    for node in 0u64..total {
+        let spot = guild_spot(node)
+        if (spot.x - to.x).abs() > 2.0 * TOWN_TILE || (spot.y - to.y).abs() > 2.0 * TOWN_TILE || !is_way_clear(room, to, spot) { continue }
+        next[node] = node
+        open.push(node)
+    }
+    let at = 0u64
+    while at < open.len() {
+        let here = open[at]
+        at += 1u64
+        let spot = guild_spot(here)
+        if (spot.x - from.x).abs() <= 2.0 * TOWN_TILE && (spot.y - from.y).abs() <= 2.0 * TOWN_TILE && is_way_clear(room, from, spot) {
+            let node = here
+            way.push(guild_spot(node))
+            while next[node] != node {
+                node = next[node]
+                way.push(guild_spot(node))
+            }
+            way.push(to)
+            return way
+        }
+        // the edge of the room is wall, so there is always a tile on each side
+        for beside in [here - 1u64, here + 1u64, here - GUILD_COLS, here + GUILD_COLS] {
+            let to_spot = guild_spot(beside)
+            if next[beside] != total || !is_out_of_guild(to) && to_spot.y > GUILD_IN_Y + 24.0 && (to_spot.x - GUILD_IN_X).abs() < GUILD_DOOR_HALF || !feet_fit(room, to_spot.x, to_spot.y) { continue }
+            next[beside] = here
+            open.push(beside)
+        }
+    }
+    way
 }
 
 const WALL: u8 = 0x23u8 // '#'
