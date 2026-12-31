@@ -74,11 +74,13 @@ special items, X and C keys).
 - [~] `014-mage-and-healer` - The other two roles
   - Owner: `Antigravity / Gemini Neon, medium`
   - Depends on: `013`, `026` merged
-  - Update: Built and merged, not online yet, waits for the user's test. `?helper=iron_delver,lantern_sage,dawn_patron&helper_level=3`. The parent fixed the sounds of helper skills (they were silent) and made the heal light brighter
+  - Update: Built and merged, not online yet, waits for the user's test. The parent fixed the sounds of helper skills (they were silent) and made the heal light brighter
   - Validation: Game without a helper equal in 800,000 steps, 133 Blood tests, 2,000 walks with all four roles, all mages and both healers seen in Chrome, checked again by the parent
 - [~] `015-guild-hire` - Rent helpers on the rug in the Guild
   - Owner: `Claude Opus 5.6, medium`
   - Depends on: `014` merged
+  - Update: Built and merged, not online yet, waits for the user's test. Save is 53 words, game and server must go online together. The `?helper=` address is gone
+  - Validation: Game without a helper equal in 800,000 steps, 142 Blood tests, 15 rules broken on purpose were all caught, the whole way in Chrome at 100% and 200%, checked again by the parent
 - [~] `027-zoom-setting` - Zoom in closer from the settings window, asked by the user 2026-12-31
   - Owner: `Antigravity / Gemini Helium, medium`
   - Depends on: nothing, runs beside `014`
