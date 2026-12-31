@@ -6,13 +6,26 @@ import { dialog } from './window.ts'
 
 const TOAST_SHOW_MS = 3500
 
-// compact bar shown during a live dungeon party (the map draws the game underneath)
+// compact bar shown in a party room (in town and in the dungeon)
 export const playing_bar = document.createElement('div')
 playing_bar.className = 'party_playing_bar'
 playing_bar.hidden = true
-playing_bar.innerHTML = '<span class="party_bar_label">Room <span class="party_code"></span></span><button class="party_button" type="button">Leave</button>'
+playing_bar.innerHTML =
+  '<div class="party_bar_top">' +
+  '<span class="party_bar_label">Room <button class="party_code_btn" type="button" title="Copy room link"><span class="party_code"></span></button></span>' +
+  '<span class="party_bar_count" hidden></span>' +
+  '<button class="party_button party_watch_btn" type="button" hidden>Watch</button>' +
+  '<button class="party_button party_leave_btn" type="button">Leave</button>' +
+  '</div>' +
+  '<ul class="party_bar_members"></ul>'
 document.body.append(playing_bar)
 const playing_label_el = playing_bar.querySelector('.party_bar_label')!
+const playing_code_el = playing_bar.querySelector('.party_code')!
+const playing_count_el = playing_bar.querySelector<HTMLElement>('.party_bar_count')!
+export const playing_copy_btn = playing_bar.querySelector<HTMLButtonElement>('.party_code_btn')!
+export const playing_watch_btn = playing_bar.querySelector<HTMLButtonElement>('.party_watch_btn')!
+export const playing_leave_btn = playing_bar.querySelector<HTMLButtonElement>('.party_leave_btn')!
+const playing_members_el = playing_bar.querySelector<HTMLUListElement>('.party_bar_members')!
 
 // banner shown to a player who lies fallen and can be helped up by a friend
 export const down_banner = document.createElement('div')
@@ -63,9 +76,46 @@ export function show_party_toast(text: string) {
   }, TOAST_SHOW_MS)
 }
 
-export function update_playing_bar() {
-  if (!playing_label_el || !party.room) return
-  playing_label_el.textContent = party.is_watching ? `Watching · Room ${party.room.code}` : `Room ${party.room.code}`
+export function update_playing_bar(is_seat_in_guild?: (seat: number) => boolean) {
+  const room = party.room
+  if (!playing_label_el || !room) return
+  playing_code_el.textContent = room.code
+  const is_in_trip = party.is_playing
+  const show_watch = !is_in_trip && party.can_watch && room.is_playing
+  playing_watch_btn.hidden = !show_watch && !party.is_watching
+  playing_watch_btn.textContent = party.is_watching ? 'Town' : 'Watch'
+
+  const show_count = !room.is_playing && room.count > 0
+  playing_count_el.hidden = !show_count
+  if (show_count) playing_count_el.textContent = `Going in ${room.count}`
+
+  const members = room.seats
+    .slice()
+    .sort((a, b) => a.seat - b.seat)
+    .map(seat => {
+      const li = document.createElement('li')
+      li.className = 'party_bar_member'
+      if (seat.seat === room.me) li.classList.add('is_me')
+      const in_guild = seat.is_in_guild || is_seat_in_guild?.(seat.seat) === true
+      const status = room.is_playing
+        ? seat.is_in_trip ? 'in dungeon' : in_guild ? 'in the Guild' : 'in town'
+        : seat.is_ready ? 'ready' : in_guild ? 'in the Guild' : ''
+      if (seat.is_ready && !room.is_playing) li.classList.add('is_ready')
+      if (in_guild) li.classList.add('is_guild')
+      const name_el = document.createElement('bdi')
+      name_el.className = 'party_bar_name'
+      name_el.textContent = seat.name
+      li.append(name_el)
+      if (status) {
+        const tag = document.createElement('span')
+        tag.className = 'party_bar_state'
+        tag.textContent = status
+        li.append(tag)
+      }
+      return li
+    })
+  playing_members_el.replaceChildren(...members)
+  playing_members_el.hidden = is_in_trip && !party.is_watching
 }
 
 export function update_party_banners() {

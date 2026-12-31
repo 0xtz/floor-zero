@@ -22,6 +22,7 @@ export interface PartyGameOptions {
   seed?: number
   now?: () => number
   on_empty?: () => void
+  on_player_done?: () => void
   refresh_locks?: (account_ids: string[]) => Promise<void>
   helpers?: readonly PartyHelperInput[]
 }
@@ -31,6 +32,7 @@ export class PartyGame {
   private readonly saves: PartySaves<PartyPlayerState>
   private readonly now_fn: () => number
   private readonly on_empty?: () => void
+  private readonly on_player_done?: () => void
   private readonly refresh_locks?: (account_ids: string[]) => Promise<void>
   private readonly players_by_socket = new Map<RoomSocket, PartyPlayerState>()
   private readonly players: PartyPlayerState[] = []
@@ -48,6 +50,7 @@ export class PartyGame {
     }
     this.now_fn = options.now ?? (() => performance.now())
     this.on_empty = options.on_empty
+    this.on_player_done = options.on_player_done
     this.refresh_locks = options.refresh_locks
     this.last_time_ms = this.now_fn()
     this.last_heartbeat_ms = this.last_time_ms
@@ -106,6 +109,12 @@ export class PartyGame {
   has_account(account_id: string): boolean {
     if (this.dungeon.is_closed || this.is_finished) return false
     return this.players.some((p) => p.account_id === account_id && !p.is_done)
+  }
+
+  // true while the player is still inside the running dungeon (not home, dead, or watching)
+  is_player_active(account_id: string): boolean {
+    if (this.dungeon.is_closed || this.is_finished) return false
+    return this.players.some((p) => p.account_id === account_id && !p.is_done && !p.is_watching)
   }
 
   get_seats() {
@@ -408,6 +417,7 @@ export class PartyGame {
 
   private broadcast_and_check_saves(): void {
     let current_floor = this.last_floor
+    let any_home = false
     const newly_dead: PartyPlayerState[] = []
     const states = new Map<PartyPlayerState, DungeonState>()
 
@@ -437,6 +447,7 @@ export class PartyGame {
       p.was_down = place === PLACE_DOWN
 
       if (place === PLACE_HOME) {
+        any_home = true
         const is_dead = was_down || new TextDecoder().decode(text).startsWith('You died.')
         p.is_done = true
         p.is_lost = false
@@ -468,6 +479,7 @@ export class PartyGame {
     if (active === 0) {
       this.finish_watchers()
     } else {
+      if (any_home) this.on_player_done?.()
       for (const [p, state] of states) {
         if ((!p.is_done || p.is_watching) && p.is_connected) this.send_state(p, state)
       }

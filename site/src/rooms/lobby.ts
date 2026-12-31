@@ -3,7 +3,8 @@
 import { AVATAR_OPTIONS, VALID_AVATAR_IDS } from '../shared/avatars'
 import { MAX_PARTY_FIGHTERS } from '../shared/blood_numbers'
 import {
-  CLOSE_BAD_MESSAGE, CLOSE_BROKEN, CLOSE_IDLE, CLOSE_OTHER_TAB, CLOSE_STOPPING, PARTY_VERSION,
+  CLOSE_BAD_MESSAGE, CLOSE_BROKEN, CLOSE_IDLE, CLOSE_OTHER_TAB, CLOSE_STOPPING, MSG_TOWN_POS, PARTY_VERSION,
+  encode_town_pos,
 } from '../shared/party_protocol'
 import {
   EMPTY_ROOM_MS, IDLE_ROOM_MS, MAX_NAME_SIGNS, MAX_ROOMS, MAX_SOCKETS, close, parse_message, random_code, send,
@@ -14,9 +15,14 @@ import {
   type Account, type Member, type PartyHero, type PartyRoom, add_helper, check_ready, is_only_room_of, new_room,
   refresh_helpers, show_room,
 } from './party_room'
+import { decode_town_pos } from './party_wire'
 import { MAX_CLIENT_MSG_BYTES, type RoomSocket } from './room'
 import { start_party } from './start_party'
 import { WrongCodes } from './wrong_codes'
+
+// town pictures are sent at most 10 times a second; allow small burst slack
+const MAX_TOWN_POS_PER_SEC = 15
+const TOWN_POS_WINDOW_MS = 1000
 
 interface Connection {
   account: Account
@@ -101,6 +107,16 @@ export class Lobby {
     }
     const { room, member } = connection
     if (typeof raw !== 'string') {
+      if (raw.byteLength > 0 && raw[0] === MSG_TOWN_POS) {
+        if (!room || !member) {
+          this.close_bad(socket)
+          return
+        }
+        // picture only: ignore cleanly if this player is currently fighting in the dungeon
+        if (room.game?.is_player_active(member.account.id)) return
+        this.relay_town_pos(socket, room, member, raw)
+        return
+      }
       // the held keys, checked by the party game. one may still be on its way when the trip is over
       if (!room?.game) {
         if (raw.byteLength > MAX_CLIENT_MSG_BYTES) this.close_bad(socket)
@@ -293,11 +309,49 @@ export class Lobby {
     connection.member = member
     check_ready(room, this.now())
     show_room(room)
+    // send existing friends' last town positions so they appear at once
+    for (const other of room.members.values()) {
+      if (other !== member && other.town_pos && !room.game?.is_player_active(other.account.id)) {
+        try { socket.send(other.town_pos) } catch { /* closed */ }
+      }
+    }
     if (bumped) {
       for (const other of room.members.values()) {
         send(other.socket, { t: 'notice', text: `${clean_hero.name} took ${bumped.name}'s place.` })
       }
     }
+  }
+
+  private relay_town_pos(socket: RoomSocket, room: PartyRoom, member: Member, raw: Uint8Array): void {
+    const now = this.now()
+    const window_ms = member.pos_window_ms ?? now
+    if (now - window_ms >= TOWN_POS_WINDOW_MS) {
+      member.pos_window_ms = now
+      member.pos_count = 0
+    } else {
+      member.pos_window_ms = window_ms
+    }
+    member.pos_count = (member.pos_count ?? 0) + 1
+    if (member.pos_count > MAX_TOWN_POS_PER_SEC) {
+      this.disconnect(socket)
+      close(socket, 1008, 'Too many messages')
+      return
+    }
+    const decoded = decode_town_pos(raw)
+    if (!decoded) {
+      this.close_bad(socket)
+      return
+    }
+    const stamped = encode_town_pos(member.seat, decoded.x, decoded.y, decoded.facing, decoded.is_walking, decoded.is_in_guild)
+    const guild_changed = Boolean(member.is_in_guild) !== decoded.is_in_guild
+    member.town_pos = stamped
+    member.is_in_guild = decoded.is_in_guild
+    room.last_active_ms = now
+    for (const other of room.members.values()) {
+      if (other === member || room.game?.is_player_active(other.account.id)) continue
+      try { other.socket.send(stamped) } catch { /* closed */ }
+    }
+    if (guild_changed) show_room(room)
   }
 
   private load_offers(hero: PartyHero): PlayerOffers | null {

@@ -36,6 +36,11 @@ export interface Member {
   hero: PartyHero
   is_ready: boolean
   offers: PlayerOffers | null
+  // last validated town picture sent to friends in the same room (picture only)
+  town_pos?: Uint8Array | null
+  is_in_guild?: boolean
+  pos_window_ms?: number
+  pos_count?: number
 }
 
 // a helper hired in the room. nobody pays before the trip starts
@@ -140,13 +145,15 @@ export function check_ready(room: PartyRoom, now_ms: number): void {
 export function show_room(room: PartyRoom): void {
   const seats = [...room.members.values()]
     .sort((a, b) => a.seat - b.seat)
-    .map(({ seat, hero, is_ready }) => ({
+    .map(({ seat, hero, is_ready, is_in_guild, account }) => ({
       seat,
       name: hero.name,
       hero: hero.avatar_id,
       level: hero.level,
       floor: hero.deepest_floor,
       is_ready,
+      ...(is_in_guild ? { is_in_guild: true } : {}),
+      ...(room.game?.is_player_active(account.id) ? { is_in_trip: true } : {}),
     }))
   const helpers = room.helpers.map(({ owner_account_id, offer_num, ...shown }) => shown)
   for (const member of room.members.values()) {

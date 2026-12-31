@@ -170,14 +170,16 @@ One package, one `namespace preview`: a folder only says where to look. Each fil
 - [update_map.ts](../game/web/src/map/update_map.ts) — Runs the map: each frame it sends the held keys to Blood and draws the answer.
 
 ### party/ — playing with friends
-- [banners.ts](../game/web/src/party/banners.ts) — The bars over the game: playing with friends, lying down, watching, connection lost.
+- [banners.ts](../game/web/src/party/banners.ts) — The bars over the game: the room bar (in town and dungeon), lying down, watching, connection lost.
 - [connection.ts](../game/web/src/party/connection.ts) — Coming in, staying connected, coming back after a cut, and leaving.
 - [create_party.ts](../game/web/src/party/create_party.ts) — Playing with friends: what window.ts gets of it.
 - [gate.ts](../game/web/src/party/gate.ts) — The question at the dungeon gate, and the buttons of the window.
 - [messages.ts](../game/web/src/party/messages.ts) — The texts for what the party server says, and sending. the messages themselves are in site/src/shared/party_protocol.ts.
 - [rejoin_code.ts](../game/web/src/party/rejoin_code.ts) — The room this tab goes back to after a reload.
-- [room.ts](../game/web/src/party/room.ts) — The room: who is here, which hero I take, and hiring a helper.
+- [room.ts](../game/web/src/party/room.ts) — The room: joining in town, returning from trips, and helper cards.
 - [state.ts](../game/web/src/party/state.ts) — What the party knows right now. every file here reads and changes it.
+- [town.ts](../game/web/src/party/town.ts) — Friends standing and walking in town: picture only, 120 ms late smooth interpolation.
+- [town.test.ts](../game/web/src/party/town.test.ts) — Tests: town friend interpolation and Guild hiding.
 - [trip.ts](../game/web/src/party/trip.ts) — The dungeon with friends: what the server says, my own steps before it answers, and what the map draws.
 - [window.ts](../game/web/src/party/window.ts) — The window at the gate: asking, waiting, and the room. only its frame, room.ts fills it.
 
@@ -207,7 +209,8 @@ It is in `site/src` because the party server on Railway only gets that folder.
 ### Party server (`site/src/rooms/`)
 - [hire_helpers.ts](../site/src/rooms/hire_helpers.ts) — Takes the helpers of the room along when the trip starts, and lets their owners pay.
 - [lobby.test.ts](../site/src/rooms/lobby.test.ts) — Tests: friends meet in a room, count down and start.
-- [lobby.ts](../site/src/rooms/lobby.ts) — The party rooms: 2 or 3 friends meet with a code, choose heroes, press Ready and walk together.
+- [lobby_town.test.ts](../site/src/rooms/lobby_town.test.ts) — Tests: town positions, ready toggle, shopping before the trip, and two trips in a row.
+- [lobby.ts](../site/src/rooms/lobby.ts) — The party rooms: 2 or 3 friends meet with a code, walk in town, ready up and go down together.
 - [lobby_helpers.test.ts](../site/src/rooms/lobby_helpers.test.ts) — Tests: helpers hired in the room, and who pays when.
 - [lobby_limits.test.ts](../site/src/rooms/lobby_limits.test.ts) — Tests: how many rooms, tabs and wrong codes, bad messages, and coming back mid-trip.
 - [lobby_messages.ts](../site/src/rooms/lobby_messages.ts) — What browsers may say in the lobby, the answers, and the limits.

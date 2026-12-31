@@ -94,6 +94,7 @@ export async function openWindow(source: Response | BufferSource, width: number,
     apply_state: party_state.apply,
     walk_local: party_state.walk,
     on_start: start_party,
+    on_town_room: () => { in_party = false },
     on_rejoin_start: start_party,
     on_other_tab: start_party,
     // until the hero of the account is here nothing moves and nothing is saved: what the game shows is the server's trip

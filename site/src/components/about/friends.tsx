@@ -15,14 +15,15 @@ export function FriendsBand() {
 
       <h3 className="about_sub">Start a room</h3>
       <ol className="about_list">
-        <li>Walk to the dungeon gate. The game asks: Alone or With friends. Choose With friends.</li>
+        <li>Walk to the dungeon gate and press X. Choose With friends.</li>
         <li>
           Make a new room. It has a code of {CODE_LENGTH} signs. Or type the code of a friend. A link like <code>/game/?room=AB3CD</code> works too.
         </li>
-        <li>Choose a hero for this room. It does not change the hero of your account.</li>
+        <li>The window closes and you stand in town with your friends. Walk around, heal at the fire, or visit the Guild. A friend inside the Guild is not drawn in town, and the bar says "in the Guild".</li>
         <li>
-          Press Ready. You need at least {MIN_PLAYERS} players. When all are ready, a countdown of 3 seconds starts. Then you go down together.
+          Walk to the dungeon gate and press X to get ready. Press X again, or walk away, to take it back. You need at least {MIN_PLAYERS} players. When all are ready, a countdown of 3 seconds starts. Then you go down together.
         </li>
+        <li>After the trip everyone is back in town in the same room and can go again. If you die or leave early, you stand in town and can watch the others from the bar.</li>
       </ol>
       <p>
         Nobody is the boss of the room. Nobody can throw out another player. Whoever has the code can come in. In the room, every player can put helpers from their own Guild offers on an empty place. They pay for it when the countdown ends. If a friend comes and the room is full, the helper hired last leaves and the gold comes back. A helper follows the player who paid, and leaves when that player goes home or falls.

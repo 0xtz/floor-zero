@@ -15,6 +15,7 @@ export interface PartyOptions {
   // x, y and facing after a walk past the walls
   walk_local?: (x: number, y: number, dx: number, dy: number, ms: number) => number[] | null
   on_start?: () => void
+  on_town_room?: () => void
   on_rejoin_start?: () => void
   on_other_tab?: () => void
   on_end?: () => Promise<void>
@@ -82,13 +83,17 @@ export const trip = {
 // the room, and who is in it
 export const party = {
   on_party_start: () => {},
+  on_town_room: () => {},
   // the last { t: 'room' } of the server, null outside of a room
   room: null as RoomMessage | null,
   heroes: [] as { id: string; label: string }[],
   // true while fighting together inside the real dungeon (dialog is closed)
   is_playing: false,
+  // true when I died or went home early while friends are still in the dungeon
+  can_watch: false,
   is_watching: false,
   is_picking_helper: false,
+  is_saving_ready: false,
   my_who: 0,
   watch_who: 0,
   // by place, from the start of the trip: seats get empty when somebody leaves

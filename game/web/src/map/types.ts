@@ -37,7 +37,7 @@ export interface Offer extends Person { sign: HTMLElement; title: string }
 export interface Pose { facing: number; height?: number; swing_ms?: number; safe_ms?: number; fall_ms?: number; dash?: number }
 export interface Room { cols: number; tiles: string }
 // a friend in a party: what the numbers of read_surface_tick do not say
-export interface HelperOverlay { is_down: boolean; is_lost: boolean; fall_left_ms: number; revive_part: number }
+export interface HelperOverlay { is_down: boolean; is_lost: boolean; fall_left_ms: number; revive_part: number; hide_hp?: boolean }
 export interface PartyOverlays { helpers: HelperOverlay[]; stairs_wait_text: string }
 // the calls into blood, made by window.ts
 export interface MapGame {
@@ -51,6 +51,7 @@ export interface MapGame {
   is_party?: () => boolean
   party_overlays?: () => PartyOverlays | null
   at_gate?: () => boolean
+  prompt_text?: () => string
   // the numbers of read_surface_tick
   tick: (dx: number, dy: number, actions: number, ms: number) => number[]
   walk_to: (x: number, y: number) => void
