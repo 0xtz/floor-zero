@@ -74,24 +74,9 @@ cmd_vercel_build() {
   )
 }
 
-cmd_vercel() {
-  # builds here and sends only the finished site, no sources. how it is set up: docs/online.md
-  # without this file vercel would make a new project
-  if ! grep -qs '"projectName":"floor-zero"' site/.vercel/project.json; then
-    echo "error: first run: cd site && vercel link --project floor-zero --scope 0xdev-team" >&2
-    exit 1
-  fi
-  cmd_vercel_build
-  (cd site && vercel deploy --prebuilt "$@")
-}
-
 case "${1:-all}" in
   vercel-build)
     cmd_vercel_build
-    ;;
-  vercel)
-    shift
-    cmd_vercel "$@"
     ;;
   art)
     cmd_art
@@ -110,7 +95,7 @@ case "${1:-all}" in
     cmd_serve
     ;;
   *)
-    echo "usage: ./run.sh [all | art | build | serve | dev | online | vercel [--prod]]"
+    echo "usage: ./run.sh [all | art | build | serve | dev | online]"
     exit 1
     ;;
 esac
