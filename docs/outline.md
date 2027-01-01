@@ -3,14 +3,14 @@
 Single index of docs, scripts, and key files so you don't need to search the repo.
 
 ## Quick start (`run.sh`)
-- `./run.sh` or `./run.sh all` — rebuild all `.blood` files of `game/` in `game/blood-tmp`, copy only `surface.wasm` into `game/web/` (preserves `index.html`, `styles/`, `src/`), then serve at `http://localhost:8080`
+- `./run.sh` or `./run.sh all` — build the package `game/` (`game/package.blood`) into `game/web/surface.wasm` (preserves `index.html`, `styles/`, `src/`), then serve at `http://localhost:8080`
 - `./run.sh art` — rebuild `game/web/art/` from the images in `assets/`
 - `./run.sh build` — build only: the wasm, and `game/web/src` (TypeScript) into `game/web/dist` (not in git)
 - `./run.sh serve` or `./run.sh dev` — serve only: skips the wasm, builds the TypeScript once at the start, and starts the party server on port 8082 next to it. After an edit there: `bun run --cwd site build:game`, then reload
 - `bun run --cwd site typecheck` checks site and game, `bun run --cwd site test:game` runs the tests in `game/web/src`
 - `./run.sh online` — build the Docker image (`Dockerfile` + `site/server.ts`) and run it on port 8081 (override with `PORT`; pass an env file via `ONLINE_ENV`)
 - `./run.sh vercel --prod` — release to the real address, see [online.md](online.md)
-- Override defaults with env vars: `BLOOD=/path/to/blood`, `PORT=8080`, `PREVIEW_HEIGHT=360`
+- Override defaults with env vars: `BLOOD=/path/to/blood`, `PORT=8080`
 
 ## Project docs
 - [AGENTS.md](../AGENTS.md) — project goal, core loop, rules, scope boundaries, and working rules
@@ -103,6 +103,7 @@ One package, one `namespace preview`: a folder only says where to look. Each fil
 - Tests: [room_tests](../game/party/room_tests.blood), [fall_tests](../game/party/fall_tests.blood), [stairs_tests](../game/party/stairs_tests.blood), [sharing_tests](../game/party/sharing_tests.blood), [lost_tests](../game/party/lost_tests.blood), [state_tests](../game/party/state_tests.blood), [step_tests](../game/party/step_tests.blood)
 
 ### game/exports/
+- [frame](../game/exports/frame.blood) — What the browser calls to open, step and draw the screen. Copied from Blood's `tools/ui-preview`.
 - [hero](../game/exports/hero.blood) — What the browser calls for the hero alone: each moment, save, settings, look, art and room.
 - [party](../game/exports/party.blood) — What the server and the browser call for a party.
 

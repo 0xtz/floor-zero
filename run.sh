@@ -2,11 +2,6 @@
 set -euo pipefail
 
 blood_bin="${BLOOD:-/home/tz/.local/blood/blood}"
-blood_src="${BLOOD_SRC:-/home/tz/.local/blood/src}"
-preview_height="${PREVIEW_HEIGHT:-360}"
-src_file="game/screens/draw.blood" # build.sh wants one file with `draw`
-out_dir="game/web"
-tmp_dir="game/blood-tmp"
 rooms_port="${ROOMS_PORT:-8082}"
 
 cmd_art() {
@@ -16,19 +11,8 @@ cmd_art() {
 }
 
 cmd_build() {
-  echo "building ${src_file} -> ${out_dir}/surface.wasm"
-  rm -rf "${tmp_dir}"
-  # build.sh copies only one file (as view.blood), so put the rest of the game next to it.
-  # start empty: a file that is moved or deleted here would stay there, and its functions would exist twice
-  local package_dir="${blood_src}/.blood/ui-preview/pkg/preview"
-  rm -rf "${package_dir}"
-  mkdir -p "${package_dir}"
-  rsync -am --exclude=/web --exclude="/${src_file#game/}" --include='*/' --include='*.blood' --exclude='*' game/ "${package_dir}/"
-  PREVIEW_HEIGHT="${preview_height}" BLOOD="${blood_bin}" \
-    "${blood_src}/tools/ui-preview/build.sh" "${src_file}" "${tmp_dir}"
-  cp "${tmp_dir}/surface.wasm" "${out_dir}/"
-  rm -rf "${tmp_dir}"
-  echo "ok: updated ${out_dir}/surface.wasm"
+  # the package is game/package.blood. blood gets the ui packages by itself, pinned in package.lock
+  (cd game && "${blood_bin}" build preview --cdylib --target wasm32-unknown-unknown -o web/surface.wasm)
   bun run --cwd site build:game
 }
 

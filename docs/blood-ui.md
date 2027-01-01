@@ -13,15 +13,13 @@ Build the game (all `.blood` files under `game/`, sources to `game/web/surface.w
 ```sh
 ./run.sh build
 ```
-`BLOOD_SRC=/path/to/copy` uses your own copy of the Blood folder, so two builds do not disturb each other.
+The package is `game/package.blood`. Blood downloads its ui packages by itself, at the commit written there (then run `blood pkg lock`). `toolchain` is the compiler version.
 
 Run local dev server:
 ```sh
 python3 -m http.server 8080 -d game/web
 ```
 Open `http://localhost:8080`.
-
-*(First compile loads `std` + `pkg/ui` into `/home/tz/.local/blood/src/.blood/ui-preview` (~20s). Rebuilds reuse the loaded db and cache the last 8 `.wasm` modules.)*
 
 ## App contract (`ui-preview` / `pkg/ui/web`)
 File must be in `namespace preview` and define:
@@ -32,7 +30,7 @@ File must be in `namespace preview` and define:
 
 Output bundle in `game/web/`:
 - `surface.wasm` (~852 KB) + `abi.js`, `editor.js`, `host.js`, `render.js`, `trap.js`, `window.js` (~156 KB) + `ui.wgsl` + `index.html`.
-- Host expects `@export` symbols wrapped by `/home/tz/.local/blood/src/tools/ui-preview/frame.blood`: `open_surface`, `close_surface`, `step_surface`, `edit_surface`, `read_surface_*`.
+- Host expects `@export` symbols wrapped by `game/exports/frame.blood`: `open_surface`, `close_surface`, `step_surface`, `edit_surface`, `read_surface_*`.
 
 ## Verified `pkg/ui` API notes
 - `ui.Style` (`/home/tz/.local/blood/src/pkg/ui/style.blood:254`):
@@ -63,7 +61,7 @@ Output bundle in `game/web/`:
 - `/home/tz/.local/blood/src/docs/targets.md` — build targets
 
 ## Custom fonts & full-screen host overrides
-`build.sh` copies default `render.js` (`system-ui` fonts) and `index.html` (488px preview card) into its output dir. To keep our own, `./run.sh build` lets it write to `game/blood-tmp` and copies only `surface.wasm` from there.
+`./run.sh build` only writes `surface.wasm`. The page and the drawing code are our own, in `game/web`.
 - `game/web/src/render/text.ts` (`FACES` table at the top): map `FACE.bold`/`semibold`/`medium` to `Silkscreen` and `FACE.regular`/`mono` to `JetBrains Mono`.
 - Numbers are always JetBrains Mono: the Silkscreen link in `index.html` asks for letters and signs only (its 4 looks like a 9), so digits fall back to the next font in `FACES`. A new sign must be added to that link.
 - `game/web/index.html`: load Google Fonts, link the files of `./styles/`, set `#surface` with `data-height="auto"`, and await `document.fonts.ready` (with timeout fallback) before `import('./dist/host.js')`.
@@ -90,9 +88,9 @@ The steps that are built are in `tasks/progress.md`, ticked when confirmed.
 - A save the game refuses is never written over (`open_save_slot` in `save/save_slot.ts`). It moves to `floor_zero_save_kept`, a list of `{ words, marker }`, where `marker` says whose account it was. On a start with a new hero (`is_fresh_hero`) the newest kept one that loads comes back and leaves the list. A hero with any progress is not replaced: then both stay, and there is no button yet to get the kept one.
 - If the browser has no room for the copy, nothing is saved over the refused hero.
 - In the database `hero_save_history` has the words from before the first change of each hour, the newest 20 for each hero, written in the same transaction as the save. The table must exist before the site that writes it goes live, or every save to an account fails.
-- The exports are named `read_surface_save` / `read_surface_load` because the preview package only allows `read_surface_*` symbols.
+- The exports are named `read_surface_save` / `read_surface_load` because `ffi` in `game/package.blood` only allows `read_surface_*` symbols.
 - Changed the code, but not the game? `bun game/web/src/replay.test.ts BEFORE.wasm` plays the same random keys in an older `surface.wasm` (copy it out of the repo first) and in the new one, and compares every number. It takes a few seconds, also prints what happened in the fights, and fails when something never happened. `--speed` measures the time per tick instead.
-- Tests: after `./run.sh build`, run `blood --db db test preview` inside `/home/tz/.local/blood/src/.blood/ui-preview`.
+- Tests: run `blood test` in `game/`.
 
 ## Content and art
 - `game/content/` says who exists: heroes, monsters (each written once) and dungeons (which monster is on each floor, `deep_caves.blood`). `game/hero/` holds the rules, `game/screens/` what is shown. `current_hero` (`hero/model.blood`) is where a choice between several heroes goes, `monster_of`, `kills_needed`, `pace_of` and `dungeon_room` (`dungeon/floor.blood`) the one between several dungeons.

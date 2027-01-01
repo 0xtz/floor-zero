@@ -2,7 +2,7 @@
 
 The rules and screens are Blood: `.blood` files in `game/`, one package in `namespace preview`. Map of the files: docs/outline.md.
 Run `blood guide` for syntax/laws, `blood guide std` for typed stdlib signatures, and `blood guide list` for all topics.
-After edits run `./run.sh build`, then `blood --db db check preview` and `blood --db db test preview` in `.blood/ui-preview` of the Blood folder. Plain `blood check` in `game/` does not work, the package is put together there.
+After edits run `./run.sh build`, then `blood check` and `blood test` in `game/`. The package is `game/package.blood`, the versions of Blood's ui packages are pinned there and in `package.lock`.
 
 ## Goal
 A small browser RPG where a level 0 hero gets stronger by going

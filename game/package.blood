@@ -1,0 +1,10 @@
+Package {
+    name: "preview"
+    src: "."
+    toolchain: "0.0.26"
+    deps: [
+        Dep { name: "ui", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "acb1244a194dade3166222f44cfe37d0fe8a9107", path: "pkg/ui" }, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
+        Dep { name: "ui.web", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "acb1244a194dade3166222f44cfe37d0fe8a9107", path: "pkg/ui/web" } },
+    ]
+    ffi: Ffi { symbols: ["open_surface", "close_surface", "step_surface", "edit_surface", "read_surface_*"] }
+}
