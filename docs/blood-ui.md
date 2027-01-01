@@ -29,7 +29,7 @@ File must be in `namespace preview` and define:
 - `pub fn on(mut s: Model, move change: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>`
 
 Output bundle in `game/web/`:
-- `surface.wasm` (~852 KB) + `abi.js`, `editor.js`, `host.js`, `render.js`, `trap.js`, `window.js` (~156 KB) + `ui.wgsl` + `index.html`.
+- `surface.wasm` (~852 KB) + `abi.js`, `editor.js`, `host.js`, `render.js`, `trap.js`, `window.js` (~156 KB) + `index.html`.
 - Host expects `@export` symbols wrapped by `game/exports/frame.blood`: `open_surface`, `close_surface`, `step_surface`, `edit_surface`, `read_surface_*`.
 
 ## Verified `pkg/ui` API notes

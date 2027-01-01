@@ -152,9 +152,8 @@ One package, one `namespace preview`: a folder only says where to look. Each fil
 - [bands.ts](../game/web/src/render/bands.ts) — Sorts quads, strokes and texts into the bands and layers they are drawn in.
 - [clip.ts](../game/web/src/render/clip.ts) — Clips, rounded corners, and the focus frame that is not drawn.
 - [colors.ts](../game/web/src/render/colors.ts) — Reads the colors and gradients that Blood packs into numbers.
-- [gpu.ts](../game/web/src/render/gpu.ts) — Draws boxes and lines with WebGPU.
 - [quads.ts](../game/web/src/render/quads.ts) — Draws boxes on a 2d canvas.
-- [renderer.ts](../game/web/src/render/renderer.ts) — Draws a whole frame, with WebGPU or on a 2d canvas.
+- [renderer.ts](../game/web/src/render/renderer.ts) — Draws a whole frame on a 2d canvas.
 - [strokes.ts](../game/web/src/render/strokes.ts) — Draws lines and curves on a 2d canvas.
 - [text.ts](../game/web/src/render/text.ts) — Fonts, and drawing the texts of a frame.
 - [types.ts](../game/web/src/render/types.ts) — What the painters share: colors, clips and the layers of a frame.

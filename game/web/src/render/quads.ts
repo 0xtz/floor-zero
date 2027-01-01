@@ -5,7 +5,7 @@ import { clip, finiteNonNeg, isSuppressedQuad, readClipSlot, reset2dPaintState }
 import { decodeGradientStops, decodeHalf, decodePremulColor } from './colors.ts'
 import type { Ctx, FocusTarget } from './types.ts'
 
-// Rounded rectangles, rounded clips, and linear gradients for browsers without WebGPU, sharing
+// Rounded rectangles, rounded clips, and linear gradients, sharing
 // the quad-rendering body with the pre-bucketed interleaved Canvas 2D pass.
 export function createQuadPainter(ctx: Ctx, frame: Frame, data: DataView, fbClipCount: number, field: FocusTarget | null, pointerFocus: FocusTarget | null, scale: number) {
   const half = (p: number) => decodeHalf(data.getUint16(p, true))

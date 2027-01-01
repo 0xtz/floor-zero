@@ -55,23 +55,13 @@ export async function start(opts: StartOptions = {}): Promise<Teardown> {
     throw err
   }
 
-  let startupLoss: unknown = null
-  let runtimeReady = false
-  const onDeviceLost = (err: unknown) => {
-    if (!runtimeReady) {
-      startupLoss ??= err
-      return
-    }
-    failRuntime(err, true)
-  }
   const [wasmRes, renRes] = await Promise.allSettled([
     load('surface.wasm'),
-    renderer(back, onDeviceLost, overlayBack),
+    renderer(back, overlayBack),
   ])
   let destroyRenderer = renRes.status === 'fulfilled' ? renRes.value[2] : () => {}
   if (wasmRes.status === 'rejected') { destroyRenderer(); removeCreatedOverlays(); throw wasmRes.reason }
   if (renRes.status === 'rejected') { removeCreatedOverlays(); throw renRes.reason }
-  if (startupLoss) { destroyRenderer(); removeCreatedOverlays(); throw startupLoss }
   const bytes = wasmRes.value
   const [kind, draw] = renRes.value
   let width = 0, height = fixedHeight || posFinite(surface.clientHeight) || 134
@@ -111,13 +101,6 @@ export async function start(opts: StartOptions = {}): Promise<Teardown> {
     removeCreatedOverlays()
     throw err
   }
-  if (startupLoss) {
-    destroyRenderer()
-    removeCreatedOverlays()
-    try { ui?.close() } catch {}
-    throw startupLoss
-  }
-  runtimeReady = true
 
   function clearSchedule() {
     if (raf) { cancelAnimationFrame(raf); raf = 0 }
@@ -329,7 +312,7 @@ export async function start(opts: StartOptions = {}): Promise<Teardown> {
       }
     }, () => lastInputWasPointer, resolveFocusMode)
     setText('status', `Blood / Wasm / ${kind}`)
-    setText('renderer', kind === 'WebGPU' ? 'WebGPU uses the shared WGSL shader' : 'Canvas 2D draws the shapes here')
+    setText('renderer', 'Canvas 2D draws the shapes here')
     const onPointerUp = (e: PointerEvent) => {
       if (pointer === null || pointer !== e.pointerId) return
       releasePointer()
