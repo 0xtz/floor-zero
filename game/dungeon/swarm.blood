@@ -1,0 +1,61 @@
+/// Monsters that swarm: they call each other, and each comes at its target from its own side.
+namespace preview
+
+// the sides they come from, one after the other across the target
+const SPOT_COUNT: u32 = 6u32
+const SPOTS: [(f32, f32); 6] = [(1.0, 0.0), (-1.0, 0.0), (0.5, 0.866), (-0.5, -0.866), (-0.5, 0.866), (0.5, -0.866)]
+// it walks around at this distance, out of reach, until it is on its side
+const CIRCLE: f32 = 70.0
+// closer than this it just goes in, and from further away than that it comes straight
+const CIRCLE_LEAST: f32 = 50.0
+const CIRCLE_FROM: f32 = 220.0
+// on its side when it is this close to it, as the cosine of the angle
+const ON_SIDE: f32 = 0.8
+// a side whose ground this far from the target is a wall is skipped
+const SPOT_ROOM: f32 = 40.0
+// who sees a hero calls those this close
+const CALL_REACH: f32 = 200.0
+
+// the first side no living swarmer has
+fn free_side(d: Dungeon, floor: u32) -> u32 {
+    for spot in 0u32..SPOT_COUNT {
+        let is_taken = false
+        for f in d.foes {
+            if f.state != FOE_DYING && f.spot == spot && monster_of(floor, f.kind).mind == MIND_SWARMS { is_taken = true }
+        }
+        if !is_taken { return spot }
+    }
+    d.spawned % SPOT_COUNT
+}
+
+// those near `f` that see nobody yet come too
+fn call_swarm(mut d: Dungeon, f: Foe, floor: u32) {
+    for i in 0u64..d.foes.len() {
+        let other = d.foes[i]
+        if other.state != FOE_WANDER || monster_of(floor, other.kind).mind != MIND_SWARMS || distance(f.at, other.at) >= CALL_REACH { continue }
+        other.target = f.target
+        set_state(mut other, FOE_CHASE)
+        d.foes[i] = other
+    }
+}
+
+// where it walks now: around the target to its side, then at the target
+fn way_around(f: Foe, room: str, target: Walker) -> Walker {
+    let far = distance(f.at, target)
+    if far <= CIRCLE_LEAST || far > CIRCLE_FROM { return target }
+    let at_x = (f.at.x - target.x) / far
+    let at_y = (f.at.y - target.y) / far
+    let side = SPOTS[(f.spot % SPOT_COUNT).to_u64()]
+    for i in 0u32..SPOT_COUNT {
+        side = SPOTS[((f.spot + i) % SPOT_COUNT).to_u64()]
+        if feet_fit(room, target.x + side.0 * SPOT_ROOM, target.y + side.1 * SPOT_ROOM) { break }
+    }
+    if at_x * side.0 + at_y * side.1 >= ON_SIDE { return target }
+    // an eighth of the circle further: the shorter way round, or the other way when a wall is there
+    let turn: f32 = if at_x * side.1 - at_y * side.0 >= 0.0 { 1.0 } else { -1.0 }
+    for way in [turn, -turn] {
+        let goal = Walker { x: target.x + (at_x - at_y * way) * 0.7071 * CIRCLE, y: target.y + (at_y + at_x * way) * 0.7071 * CIRCLE }
+        if can_walk_to(room, f.at, goal) { return goal }
+    }
+    target
+}

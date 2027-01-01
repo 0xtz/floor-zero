@@ -99,15 +99,19 @@ fn nearest_fighter(d: Dungeon, at: Walker) -> u64 {
     found
 }
 
-// one foe for `ms`. returns true at the moment its attack lands on its target
-fn think(mut d: Dungeon, mut f: Foe, room: str, floor: u32, ms: u32) -> bool {
+// one foe for `ms`. returns true at the moment its attack lands on its target.
+// what a swoop or a slam hits goes into `hits` at once
+fn think(mut d: Dungeon, mut f: Foe, room: str, floor: u32, ms: u32, mut hits: [u32; 4]) -> bool {
     f.state_ms += ms
     f.hurt_ms = less(f.hurt_ms, ms)
     f.blocked_ms = less(f.blocked_ms, ms)
     f.spit_wait_ms = less(f.spit_wait_ms, ms)
     let monster = monster_of(floor, f.kind)
     let is_armoured = monster.mind == MIND_ARMOURED
-    if f.state == FOE_CHASE { find_target(d, mut f, room) }
+    if f.state == FOE_CHASE {
+        find_target(d, mut f, room)
+        if monster.mind == MIND_SWARMS { call_swarm(mut d, f, floor) }
+    }
     let hero = d.fighters[f.target].hero
     let far = distance(f.at, hero)
     let step = (50.0 + monster.speed.to_f32() * 8.0) * PACE * ms.to_f32() / 1000.0
@@ -137,6 +141,10 @@ fn think(mut d: Dungeon, mut f: Foe, room: str, floor: u32, ms: u32) -> bool {
         FOE_CHASE => {
             if far > LOSE_SIGHT && !f.is_pack {
                 set_state(mut f, FOE_WANDER)
+            } else if monster.mind == MIND_SWOOPS {
+                if !aim_swoop(mut f, room, hero) { chase(mut f.at, mut f.path, room, hero, step, ms) }
+            } else if monster.mind == MIND_SLAMS && aim_slam(mut f, room, hero) {
+                return false
             } else if far < FOE_REACH && sees(room, f.at, hero) {
                 // an armoured one strikes only what it has turned to
                 if !is_armoured || turn_to(mut f, hero, ms) {
@@ -145,7 +153,8 @@ fn think(mut d: Dungeon, mut f: Foe, room: str, floor: u32, ms: u32) -> bool {
                 }
             } else if monster.mind != MIND_SPITS || !aim_spit(mut f, room, hero) {
                 let looked = f.at.facing
-                chase(mut f.at, mut f.path, room, hero, step, ms)
+                let goal = if monster.mind == MIND_SWARMS { way_around(f, room, hero) } else { hero }
+                chase(mut f.at, mut f.path, room, goal, step, ms)
                 if is_armoured {
                     // walking does not turn it at once
                     f.at.facing = looked
@@ -161,6 +170,8 @@ fn think(mut d: Dungeon, mut f: Foe, room: str, floor: u32, ms: u32) -> bool {
                     set_state(mut f, FOE_REST)
                     spit(mut d, f.at, hero, monster.attack)
                 }
+            } else if monster.mind == MIND_SWOOPS {
+                if f.state_ms >= WINDUP_MS { take_off(mut f, hero) }
             } else if f.state_ms >= WINDUP_MS {
                 set_state(mut f, FOE_REST)
                 let a = d.fighters[f.target]
@@ -168,7 +179,21 @@ fn think(mut d: Dungeon, mut f: Foe, room: str, floor: u32, ms: u32) -> bool {
                 return far < FOE_HIT_REACH && !is_in_air(a) && !is_guarded(a) && !is_down(a) && a.safe_ms == 0u32
             }
         }
+        FOE_SWOOP => fly_swoop(mut d, mut f, room, ms, monster.attack, mut hits)
+        FOE_FLEE => flee(mut f, room, hero, ms)
+        FOE_SLAM => {
+            if f.state_ms >= SLAM_MS {
+                set_state(mut f, FOE_SLAMMED)
+                slam(mut d, f.at, room, monster.attack, mut hits)
+            }
+        }
+        FOE_SLAMMED => { if f.state_ms >= SLAM_REST_MS { set_state(mut f, FOE_CHASE) } }
         _ => {
+            if monster.mind == MIND_SWOOPS {
+                // it catches its breath before it flies off
+                if f.state_ms >= BREATH_MS { set_state(mut f, FOE_FLEE) }
+                return false
+            }
             let rest = if is_boss_floor(floor) { BOSS_REST_MS } else { REST_MS }
             if f.state_ms >= rest { set_state(mut f, FOE_CHASE) }
         }
@@ -197,7 +222,7 @@ fn move_foes(mut d: Dungeon, room: str, floor: u32, ms: u32) -> [u32; 4] {
         let own_ms = ms - cold + f.chill_ms / 2u32 - (f.chill_ms - cold) / 2u32
         f.chill_ms -= cold
         let was_windup = f.state == FOE_WINDUP
-        if think(mut d, mut f, room, floor, own_ms) {
+        if think(mut d, mut f, room, floor, own_ms, mut hits) {
             hits[f.target] = monster_of(floor, f.kind).attack
             d.fighters[f.target].safe_ms = SAFE_MS
         }
@@ -218,6 +243,11 @@ fn move_foes(mut d: Dungeon, room: str, floor: u32, ms: u32) -> [u32; 4] {
             let other = d.foes[j]
             let gap = distance(f.at, other.at)
             if j != i && can_fight(other) && gap < FOE_GAP {
+                if monster_of(floor, f.kind).mind == MIND_SWARMS && gap > 0.5 {
+                    // straight apart, or a pair on the move drifts off its sides
+                    slide(mut f.at, room, (f.at.x - other.at.x) / gap * 1.5, (f.at.y - other.at.y) / gap * 1.5)
+                    continue
+                }
                 let side = if f.at.x > other.at.x || (f.at.x == other.at.x && i > j) { 1.5 } else { -1.5 }
                 slide(mut f.at, room, side, if f.at.y > other.at.y { 1.0 } else { -1.0 })
             }

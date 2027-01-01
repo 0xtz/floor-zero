@@ -11,7 +11,7 @@ Every step has its own file. Shared decisions and what can be built at the same 
 **Next up, new (053 to 057)**
 
 - `053-hit-feel`: freeze, shake and sparks on hits, the camera looks ahead. Built, waits for the user's test
-- `054-monster-minds`: Bog Frog spits, Crystal Beetle armour, then Echo Bat, Stone Golem slam, Crimson Ant swarm
+- `054-monster-minds`: Bog Frog spits, Crystal Beetle armour, then Echo Bat, Stone Golem slam, Crimson Ant swarm. Built, waits for the user's test
 - `055-real-bosses`: Horn Brute charges and is stunned at a wall, Deep Wraith teleports, summons, rages
 - `056-quest-board`: idea 5 below, 3 quests at the Guild. New save words
 - `057-skill-choices`: each skill splits in two, the player picks one. Power Strike first. Tough Skin and Quick Feet still open

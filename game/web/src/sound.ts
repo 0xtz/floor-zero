@@ -12,7 +12,7 @@
 //   filter       for noise or tones: 'lp' (lowpass), 'bp' (bandpass), 'hp' (highpass)
 //   cutoff       fixed lowpass cutoff in Hz for warming square/saw/tri waves
 //   q            filter resonance (default 0.9)
-import { FOE_DYING, FOE_EMERGE, FOE_REST, FOE_WINDUP } from '../../../site/src/shared/blood_numbers.ts'
+import { FOE_DYING, FOE_EMERGE, FOE_REST, FOE_SLAM, FOE_SLAMMED, FOE_SWOOP, FOE_WINDUP } from '../../../site/src/shared/blood_numbers.ts'
 
 export interface Layer {
   wave: 'square' | 'saw' | 'sine' | 'tri' | 'noise'
@@ -108,6 +108,11 @@ export const SOUNDS = {
     { wave: 'square', from: 1180, to: 1120, ms: 70, vol: 0.16, rise: 1, decay: 3.4, cutoff: 3600 },
     { wave: 'tri', from: 2730, to: 2640, ms: 110, vol: 0.18, rise: 1, decay: 3.0 },
     { wave: 'noise', filter: 'hp', from: 5200, to: 3400, ms: 30, vol: 0.28, rise: 1, decay: 3.6 },
+  ],
+  // a golem's slam lands: a low thud and stones
+  slam: [
+    { wave: 'sine', from: 92, to: 30, ms: 340, vol: 0.62, rise: 2, decay: 2.6, pitch_curve: 0.4 },
+    { wave: 'noise', filter: 'lp', from: 700, to: 90, ms: 300, vol: 0.5, rise: 2, decay: 2.6 },
   ],
   // dungeon
   explosion: [
@@ -436,8 +441,10 @@ export function find_sounds(old: Heard | null, now: Heard) {
     if (!foe) break
     if (foe.hp < was.hp) names.add(foe.is_blocked ? 'clank' : 'hit')
     if (foe.state === was.state) continue
-    if (foe.state === FOE_WINDUP) names.add('monster_windup')
-    if (foe.state === FOE_REST) names.add('monster_attack')
+    if (foe.state === FOE_WINDUP || foe.state === FOE_SLAM) names.add('monster_windup')
+    // a swoop sounds as it takes off, not again as it ends
+    if (foe.state === FOE_SWOOP || foe.state === FOE_REST && was.state !== FOE_SWOOP) names.add('monster_attack')
+    if (foe.state === FOE_SLAMMED && was.state === FOE_SLAM) names.add('slam')
     if (foe.state === FOE_DYING) names.add('monster_fall')
   }
   if (now.foes.slice(i).some(foe => foe.state === FOE_EMERGE)) names.add('wall_crack')

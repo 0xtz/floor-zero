@@ -17,7 +17,7 @@ This file tracks which monster sprites are done (`[x]`) vs still to make (`[ ]`)
 | 9 | Silver Ape | `silver_ape.png` | Stone Golem | `stone_golem.png` |
 | 10 | Deep Wraith (boss) | `deep_wraith.png` | none | |
 
-Most monsters act the same: they chase, wind up for 450 ms, strike, then rest for 700 ms. On boss floors (5 and 10) the rest is 400 ms and the swing hits everybody standing close. Two have a move of their own: the Bog Frog also spits from range, and the Crystal Beetle is armoured in front and turns slowly. Everything else differs only in numbers (HP, attack, speed, XP, stones). The other ranged attacks, screeches and moves in the texts below are ideas, not in the game yet. Checked against `game/dungeon/monsters.blood` and `game/content/monsters.blood`.
+Most monsters act the same: they chase, wind up for 450 ms, strike, then rest for 700 ms. On boss floors (5 and 10) the rest is 400 ms and the swing hits everybody standing close. Five have a move of their own: the Bog Frog also spits from range, the Crystal Beetle is armoured in front and turns slowly, the Echo Bat swoops through its target and flies off, the Stone Golem slams the ground around it, and the Crimson Ants call each other and come from different sides in packs. Everything else differs only in numbers (HP, attack, speed, XP, stones). The other ranged attacks, screeches and moves in the texts below are ideas, not in the game yet. Checked against `game/dungeon/monsters.blood` and `game/content/monsters.blood`.
 
 ## Low Difficulty: Floors 1–4
 

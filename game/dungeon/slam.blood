@@ -1,0 +1,42 @@
+/// A monster that slams the ground: it lifts slowly, then hurts everybody in the ring around it.
+namespace preview
+
+// its target this close makes it lift
+const SLAM_START: f32 = 60.0
+// long enough to walk out of the ring, or to jump as it lands
+const SLAM_MS: u32 = 900u32
+// how far from its middle the slam hurts. the browser draws the ring this wide
+const SLAM_REACH: f32 = 95.0
+// after it, the moment to hit back
+const SLAM_REST_MS: u32 = 1100u32
+// a helper steps this much further than the ring
+const SLAM_CLEAR: f32 = 10.0
+
+// while it chases: true when its target is close enough and it lifts
+fn aim_slam(mut f: Foe, room: str, target: Walker) -> bool {
+    if distance(f.at, target) >= SLAM_START || !sees(room, f.at, target) { return false }
+    f.at.facing = side_of(f.at, target)
+    set_state(mut f, FOE_SLAM)
+    true
+}
+
+// everybody in the ring is hit, but not who is in the air, guarded or behind a wall
+fn slam(mut d: Dungeon, at: Walker, room: str, damage: u32, mut hits: [u32; 4]) {
+    for i in 0u64..d.fighters.len() {
+        let a = d.fighters[i]
+        if is_ignored(a) || is_in_air(a) || is_guarded(a) || a.safe_ms > 0u32 || distance(at, a.hero) >= SLAM_REACH || !sees(room, at, a.hero) { continue }
+        hits[i] = damage
+        d.fighters[i].safe_ms = SAFE_MS
+    }
+}
+
+// a helper walks out of the ring of a golem that lifts. true when he did
+fn steps_out(d: Dungeon, room: str, mut a: Fighter, hero: Walker, step: f32) -> bool {
+    for f in d.foes {
+        if f.state != FOE_SLAM || distance(a.hero, f.at) >= SLAM_REACH + SLAM_CLEAR || !sees(room, f.at, a.hero) { continue }
+        back_away(mut a, f.at, hero, room, step)
+        face(mut a.hero, f.at.x - a.hero.x, f.at.y - a.hero.y)
+        return true
+    }
+    false
+}

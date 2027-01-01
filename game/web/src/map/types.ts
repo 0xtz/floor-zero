@@ -4,7 +4,7 @@ import type { Point } from '../types.ts'
 
 export interface Body { scale: number; wide: number; tall: number }
 export type MonsterArt = { name: string } & Sheet & Body
-export interface FoeView { el: HTMLElement; foe_shadow: HTMLElement; bar: HTMLElement; fill: HTMLElement; crack: HTMLElement; art?: MonsterArt }
+export interface FoeView { el: HTMLElement; foe_shadow: HTMLElement; bar: HTMLElement; fill: HTMLElement; crack: HTMLElement; ring: HTMLElement; art?: MonsterArt }
 export interface Person {
   root: HTMLElement
   shadow: HTMLElement

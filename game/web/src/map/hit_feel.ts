@@ -1,6 +1,6 @@
 // how heavy a hit looks. only the picture: the monster holds still for a moment and then catches up, Blood goes on.
 // no page in here, see hit_feel.test.ts
-import { FOE_BLOCKED, FOE_DYING, FOE_REST, FOE_WINDUP, SWING_MS } from '../../../../site/src/shared/blood_numbers.ts'
+import { FOE_BLOCKED, FOE_DYING, FOE_REST, FOE_SLAM, FOE_SLAMMED, FOE_WINDUP, SWING_MS } from '../../../../site/src/shared/blood_numbers.ts'
 import { FOE_SIZE } from '../../../../site/src/shared/game_exports.ts'
 
 export const HIT_STOP_MS = 60
@@ -34,6 +34,8 @@ export interface Hits {
   blocked: number[]
   // a monster of the floor's main kind struck just now
   is_strike: boolean
+  // and of those whose slam landed just now
+  slams: number[]
 }
 
 export const new_feel = (kind: number, state: number, state_ms: number, hp: number): FoeFeel => ({
@@ -43,7 +45,7 @@ export const new_feel = (kind: number, state: number, state_ms: number, hp: numb
 
 // `foes` is the part of read_surface_tick with the monsters. keeps `feels` in step with it
 export function track_foes(feels: FoeFeel[], foes: number[]): Hits {
-  const hits: Hits = { hurt: [], blocked: [], is_strike: false }
+  const hits: Hits = { hurt: [], blocked: [], is_strike: false, slams: [] }
   const count = foes.length / FOE_SIZE
   for (let i = 0; i < count; i++) {
     const [kind, , , , code, state_ms, hp] = foes.slice(i * FOE_SIZE, (i + 1) * FOE_SIZE)
@@ -54,6 +56,7 @@ export function track_foes(feels: FoeFeel[], foes: number[]): Hits {
     const feel = feels[i]
     if (hp < feel.hp) (code >= FOE_BLOCKED ? hits.blocked : hits.hurt).push(i)
     if (kind === 0 && feel.state === FOE_WINDUP && state === FOE_REST) hits.is_strike = true
+    if (feel.state === FOE_SLAM && state === FOE_SLAMMED) hits.slams.push(i)
     feel.state = state
     feel.state_ms = state_ms
     feel.hp = hp

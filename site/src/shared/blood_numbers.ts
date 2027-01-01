@@ -101,6 +101,10 @@ export const FOE_WINDUP = 2
 export const FOE_REST = 3
 export const FOE_DYING = 4
 export const FOE_EMERGE = 5
+export const FOE_SWOOP = 6
+export const FOE_FLEE = 7
+export const FOE_SLAM = 8
+export const FOE_SLAMMED = 9
 export const FOE_BLOCKED = 40
 
 // kinds of props (dungeon/types.blood)
@@ -119,6 +123,9 @@ export const FALL_MS = 900
 export const DYING_MS = 600
 export const DRAW_CRACK_MS = 1000
 export const LEAP_MS = 300
+// a golem's slam: how long it lifts and how far it hurts (dungeon/slam.blood)
+export const SLAM_MS = 900
+export const SLAM_REACH = 95
 export const CRACK_AWAY = 85
 export const DOOR_REACH = 44
 export const DOOR_AWAY = 60

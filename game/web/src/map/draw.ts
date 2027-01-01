@@ -23,6 +23,7 @@ import { GUILD_GROWTH, PLACES, SCENE_AT_DOOR } from './rules.ts'
 import { feel, foes, last_drawn, props, reduced_motion, screen, stones, talk } from './state.ts'
 
 const STEP_PX = 60 // ground covered between two step sounds
+const SLAM_FELT_PX = 250 // a slam this close shakes my camera
 const SWING_SHOWN_MS = 170
 // this close to the Guild's door its pictures are loaded
 const GUILD_LOAD_PX = 130
@@ -64,6 +65,10 @@ function feel_hits(now: number, list: number[], is_new_room: boolean, swing_ms: 
     const art = last_drawn.monsters[kind]
     const up = art ? art.tall * art.scale / 2 : 20
     burst(now, x, y - up, from.x, from.y - up, count, is_cold)
+  }
+  if (!is_still) for (const i of hits.slams) {
+    const [, x, y] = list.slice(i * FOE_SIZE, i * FOE_SIZE + 3)
+    if (Math.hypot(x - me.x, y - me.y) < SLAM_FELT_PX) add_shake(feel.shake, now, 4, 160)
   }
   // off armour only cold sparks, nothing stops or shakes
   if (!is_still) for (const i of hits.blocked) sparks(i, 5, true)
@@ -186,7 +191,7 @@ export function draw(now: number, state: number[], wants_to_walk: boolean) {
   slash.style.transform = `translate(${x}px, ${y - 28 - height}px) rotate(${SWING_ANGLE[facing] + (shown_swing / SWING_SHOWN_MS - 0.5) * 80}deg)`
 
   for (let i = 0; i < count; i++) draw_foe(i, now, state.slice(TICK_HEADER + i * FOE_SIZE, TICK_HEADER + (i + 1) * FOE_SIZE))
-  for (const { el, foe_shadow, bar, crack } of foes.splice(count)) { el.remove(); foe_shadow.remove(); bar.remove(); crack.remove() }
+  for (const { el, foe_shadow, bar, crack, ring } of foes.splice(count)) { el.remove(); foe_shadow.remove(); bar.remove(); crack.remove(); ring.remove() }
 
   const stones_at = TICK_HEADER + count * FOE_SIZE
   for (let i = 0; i < stone_count; i++) {

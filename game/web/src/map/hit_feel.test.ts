@@ -20,7 +20,13 @@ assert.equal(track_foes(feels, [...foe(0, 3, 0, 1), ...foe(0, 1, 48, 0.25)]).is_
 // a hit on armour is told apart from a real one
 const armoured: FoeFeel[] = []
 track_foes(armoured, foe(0, 1, 0, 1))
-assert.deepEqual(track_foes(armoured, foe(0, 61, 16, 0.9)), { hurt: [], blocked: [0], is_strike: false })
+assert.deepEqual(track_foes(armoured, foe(0, 61, 16, 0.9)), { hurt: [], blocked: [0], is_strike: false, slams: [] })
+
+// a slam is felt once, as it lands
+const golem: FoeFeel[] = []
+track_foes(golem, foe(0, 8, 880, 1))
+assert.deepEqual(track_foes(golem, foe(0, 9, 0, 1)).slams, [0])
+assert.deepEqual(track_foes(golem, foe(0, 9, 16, 1)).slams, [])
 
 // held still, then caught up without a jump
 const feel = new_feel(0, 1, 0, 1)

@@ -105,3 +105,17 @@ test "the numbers for a party carry a spit and a hit on armour" {
     let prop = foe + 7u64
     assert out[prop] == PROP_SPIT.to_f32() && out[prop + 3u64] == 0.0 && out[prop + 4u64] == 1.0
 }
+
+test "the numbers for a party carry the states of a swoop and a slam" {
+    let p = party_in_middle(2u64, 4u32)
+    p.dungeon.foes.clear()
+    p.dungeon.props.clear()
+    for state in [FOE_SWOOP, FOE_FLEE, FOE_SLAM, FOE_SLAMMED] { p.dungeon.foes.push(Foe { hp: 5u32, state, state_ms: 450u32, hurt_ms: 1u32, chill_ms: 1u32 }) }
+    let out = [0.0f32; 1024]
+    let text = [0u8; 256]
+    assert write_party(mut p, 1u64, mut out[0u64..1024u64], mut text[0u64..256u64]) > 0u32
+    for i in 0u64..4u64 {
+        let at = PARTY_HEADER + TICK_HEADER + i * 7u64
+        assert out[at + 4u64] == (p.dungeon.foes[i].state + 30u32).to_f32() && out[at + 5u64] == 450.0
+    }
+}

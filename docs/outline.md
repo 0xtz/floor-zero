@@ -54,10 +54,13 @@ One package, one `namespace preview`: a folder only says where to look. Each fil
 - [props](../game/dungeon/props.blood) — What lies or flies in the dungeon: bombs, blasts, bolts, shots and opened chests.
 - [spit](../game/dungeon/spit.blood) — A monster that spits: it stops away from its target and shoots.
 - [armour](../game/dungeon/armour.blood) — A monster that is armoured in front.
+- [swoop](../game/dungeon/swoop.blood) — A monster that swoops through its target and flies off.
+- [slam](../game/dungeon/slam.blood) — A monster that slams the ground all around it.
+- [swarm](../game/dungeon/swarm.blood) — Monsters that call each other and come from different sides.
 - [loot](../game/dungeon/loot.blood) — Stones, crystals, fangs and chests: how often, how much, and picking them up.
 - [helpers](../game/dungeon/helpers.blood) — What a helper does in a fight: his role, his skill and his hits.
 - [follow](../game/dungeon/follow.blood) — How a helper keeps up with the one he follows.
-- Tests: [floor_tests](../game/dungeon/floor_tests.blood), [spawn_tests](../game/dungeon/spawn_tests.blood), [rush_tests](../game/dungeon/rush_tests.blood), [monsters_tests](../game/dungeon/monsters_tests.blood), [combat_tests](../game/dungeon/combat_tests.blood), [helpers_tests](../game/dungeon/helpers_tests.blood), [minds_tests](../game/dungeon/minds_tests.blood)
+- Tests: [floor_tests](../game/dungeon/floor_tests.blood), [spawn_tests](../game/dungeon/spawn_tests.blood), [rush_tests](../game/dungeon/rush_tests.blood), [monsters_tests](../game/dungeon/monsters_tests.blood), [combat_tests](../game/dungeon/combat_tests.blood), [helpers_tests](../game/dungeon/helpers_tests.blood), [minds_tests](../game/dungeon/minds_tests.blood), [moves_tests](../game/dungeon/moves_tests.blood)
 
 ### game/hero/
 - [model](../game/hero/model.blood) — Everything the game knows about one hero, and the short questions about it.

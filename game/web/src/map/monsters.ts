@@ -1,5 +1,5 @@
 // draws monsters, and the cracks they come out of
-import { CRACK_AWAY, DRAW_CRACK_MS, DYING_MS, FOE_DYING, FOE_EMERGE, FOE_REST, FOE_WINDUP, LEAP_MS, WINDUP_MS } from '../../../../site/src/shared/blood_numbers.ts'
+import { CRACK_AWAY, DRAW_CRACK_MS, DYING_MS, FOE_DYING, FOE_EMERGE, FOE_REST, FOE_SLAM, FOE_SLAMMED, FOE_SWOOP, FOE_WINDUP, LEAP_MS, SLAM_MS, SLAM_REACH, WINDUP_MS } from '../../../../site/src/shared/blood_numbers.ts'
 import { paint } from './art.ts'
 import { make, me, world } from './elements.ts'
 import { draw_held } from './hit_feel.ts'
@@ -29,17 +29,21 @@ export const OTHER_BODY = { scale: 1.36, wide: 40, tall: 45 }
 const SHADOW_WIDE = 44 // same as .map_shadow in styles/people.css
 const LEAP_HEIGHT = 34
 const STONE_FALL_MS = 500
+const SLAM_FLASH_MS = 200
+const SLAM_LIFT = 16
 // from the landing spot to the crack, by the way the monster comes out: down, up (the boss, out of the floor), right, left
 const CRACK_AT = [[0, -CRACK_AWAY], [0, 0], [-CRACK_AWAY, 0], [CRACK_AWAY, 0]]
 
 export function draw_foe(i: number, now: number, [kind, real_x, real_y, way, state, state_ms, hp]: number[]) {
   foes[i] ??= (() => {
+    const ring = make(world, 'map_slam')
+    ring.style.setProperty('--reach', `${SLAM_REACH}px`)
     const el = make(world, 'map_foe')
     const foe_shadow = make(world, 'map_shadow')
     const bar = make(world, 'map_hp')
-    return { el, foe_shadow, bar, fill: make(bar, 'map_hp_fill'), crack: make(world, 'map_crack') }
+    return { el, foe_shadow, bar, fill: make(bar, 'map_hp_fill'), crack: make(world, 'map_crack'), ring }
   })()
-  const { el, foe_shadow, bar, fill, crack } = foes[i]
+  const { el, foe_shadow, bar, fill, crack, ring } = foes[i]
   const art = last_drawn.monsters[kind]
   if (!art) return
   if (foes[i].art !== art) { foes[i].art = art; paint(el, art, art.scale) }
@@ -58,7 +62,8 @@ export function draw_foe(i: number, now: number, [kind, real_x, real_y, way, sta
   let pose = Math.floor(now / 160 + i) % 4
   if (step === FOE_DYING) { row = 3; pose = Math.min(3, Math.floor(state_ms / DYING_MS * 4)) }
   else if (step === FOE_WINDUP) { row = 1; pose = Math.min(2, Math.floor(state_ms / WINDUP_MS * 3)) }
-  else if (step === FOE_REST && state_ms < 200) { row = 1; pose = 3 }
+  else if (step === FOE_SLAM) { row = 1; pose = Math.min(2, Math.floor(state_ms / SLAM_MS * 3)) }
+  else if (step === FOE_SWOOP || (step === FOE_REST || step === FOE_SLAMMED) && state_ms < 200) { row = 1; pose = 3 }
   else if (is_hurt) { row = 2; pose = 1 }
   else if (is_emerging) { row = 1; pose = 2 }
   // just hit, it holds still for a moment
@@ -72,7 +77,9 @@ export function draw_foe(i: number, now: number, [kind, real_x, real_y, way, sta
   const is_rising = way === 1 && !is_still
   // what is left of the boss under the floor
   const sunk = is_rising ? art.tall * art.scale * (1 - leap) : 0
-  const up = is_rising || is_still ? 0 : LEAP_HEIGHT * Math.sin(Math.PI * leap)
+  // a golem rises before its slam
+  const lift = step === FOE_SLAM ? SLAM_LIFT * Math.min(1, state_ms / SLAM_MS * 2) : 0
+  const up = is_rising || is_still ? 0 : LEAP_HEIGHT * Math.sin(Math.PI * leap) + lift
   const grown = is_rising || is_still ? 1 : 0.5 + leap / 2
   el.style.transformOrigin = `50% ${feet}px`
   el.style.transform = `translate(${x + from_x * (1 - leap) - cell / 2}px, ${y + from_y * (1 - leap) - feet + sunk - up}px) scale(${way === 2 ? -grown : grown}, ${grown})`
@@ -81,13 +88,25 @@ export function draw_foe(i: number, now: number, [kind, real_x, real_y, way, sta
   // a big monster standing on the hero would hide him, so up close he is drawn on top
   el.style.zIndex = String(Math.round(y > me.y - 1 && y < me.y + 30 ? me.y - 1 : y))
   el.classList.toggle('is_hurt', is_hurt)
-  el.classList.toggle('is_winding', step === FOE_WINDUP)
+  el.classList.toggle('is_winding', step === FOE_WINDUP || step === FOE_SLAM)
+  draw_slam(ring, x, y, step, state_ms)
   el.classList.toggle('is_chilled', is_chilled)
   foe_shadow.classList.toggle('is_chilled', is_chilled)
   foe_shadow.style.transform = `translate(${x}px, ${y}px) scale(${art.wide * art.scale * 0.75 / SHADOW_WIDE * leap})`
   bar.style.transform = `translate(${x}px, ${y - art.tall * art.scale - 14}px)`
   bar.style.visibility = hp < 1 && step !== FOE_DYING ? '' : 'hidden'
   fill.style.width = `${hp * 100}%`
+}
+
+// the ring on the floor a slam hurts: it fills until it lands, then flashes
+function draw_slam(el: HTMLElement, x: number, y: number, step: number, state_ms: number) {
+  const is_landed = step === FOE_SLAMMED && state_ms < SLAM_FLASH_MS
+  el.hidden = step !== FOE_SLAM && !is_landed
+  if (el.hidden) return
+  el.classList.toggle('is_landed', is_landed)
+  el.style.transform = `translate(${x}px, ${y}px)`
+  el.style.setProperty('--part', String(is_landed ? 1 : Math.min(1, state_ms / SLAM_MS)))
+  el.style.opacity = String(is_landed ? 1 - state_ms / SLAM_FLASH_MS : 1)
 }
 
 // it grows in jumps while small stones fall, and closes again behind the monster

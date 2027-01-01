@@ -112,6 +112,7 @@ fn enter_floor(mut d: Dungeon, floor: u32) {
     d.spawn_ms = ARRIVE_MS
     d.respawn_ms = 0u32
     d.pack_left = 0u32
+    d.pack_swarm = 0u32
     d.spawn_turn = 0u64
     d.is_rush_floor = false
     d.rush_state = RUSH_NONE

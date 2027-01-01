@@ -163,7 +163,7 @@ special items, X and C keys).
   - Update: Built, no new art. Bosses keep the small push
   - Validation: 202 Blood tests, web tests, types and build pass. The user has not played it yet
 - [~] `054-monster-minds` - Bog Frog spits, Crystal Beetle armour, then Echo Bat, Stone Golem slam, Crimson Ant swarm
-  - Update: Steps 1 (frog) and 2 (beetle) built, waiting for the user's test
+  - Update: All five steps built (frog, beetle, bat, golem, ants), waiting for the user's test
   - Task file: `tasks/054-monster-minds.md`
 - [ ] `055-real-bosses` - Horn Brute charges and is stunned at a wall, Deep Wraith has teleport, summon and rage
   - Task file: `tasks/055-real-bosses.md`

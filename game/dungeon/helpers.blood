@@ -108,6 +108,12 @@ fn helper_acts(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, ms: u32,
         return true
     }
     let a = d.fighters[i]
+    let step = walk_speed(a.speed) * role.walk * ms.to_f32() / 1000.0
+    // out of a golem's ring first
+    if steps_out(d, room, mut a, hero, step) {
+        d.fighters[i] = a
+        return true
+    }
     let hero_far = distance(a.hero, hero)
     // catch up smoothly before FOLLOW_LOST when the hero dashes away or puts a wall between us.
     // only raycast when leading or far away; otherwise follow() does it right after
@@ -118,7 +124,6 @@ fn helper_acts(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, ms: u32,
         d.fighters[i] = a
     }
     if hero_far > LEAD_REACH + 20.0 || hero_far > FOLLOW_FAR && !can_see_hero { return false }
-    let step = walk_speed(a.speed) * role.walk * ms.to_f32() / 1000.0
     let prey = if is_led { find_prey(d, hero, a.hero, room, a.role == MAGE) } else { d.foes.len() }
     if prey < d.foes.len() {
         let foe = d.foes[prey].at
@@ -282,7 +287,8 @@ fn find_prey(d: Dungeon, hero: Walker, at: Walker, room: str, is_ranged: bool = 
         let f = d.foes[i]
         let far = distance(at, f.at)
         let reaches = if is_ranged { sees(room, at, f.at) } else { can_walk_to(room, at, f.at) }
-        if can_fight(f) && far < nearest && distance(hero, f.at) <= LEAD_REACH && reaches {
+        // not after a bat that flies off
+        if can_fight(f) && f.state != FOE_FLEE && far < nearest && distance(hero, f.at) <= LEAD_REACH && reaches {
             found = i
             nearest = far
         }
@@ -292,6 +298,6 @@ fn find_prey(d: Dungeon, hero: Walker, at: Walker, room: str, is_ranged: bool = 
 
 // some monster is about to hit him
 fn is_wound_up_at(d: Dungeon, who: u64) -> bool {
-    for f in d.foes { if f.state == FOE_WINDUP && f.target == who { return true } }
+    for f in d.foes { if (f.state == FOE_WINDUP || f.state == FOE_SLAM) && f.target == who { return true } }
     false
 }

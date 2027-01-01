@@ -16,9 +16,12 @@ struct Monster {
     mind: u32 = 0u32
 }
 
-// see dungeon/spit.blood and dungeon/armour.blood
+// see dungeon/spit.blood, armour.blood, swoop.blood, slam.blood and swarm.blood
 const MIND_SPITS: u32 = 1u32
 const MIND_ARMOURED: u32 = 2u32
+const MIND_SWOOPS: u32 = 3u32
+const MIND_SLAMS: u32 = 4u32
+const MIND_SWARMS: u32 = 5u32
 
 // monsters, each written once. any dungeon may use any of them
 
@@ -47,7 +50,7 @@ fn dungeon_lizard() -> Monster {
 }
 
 fn cave_bat() -> Monster {
-    Monster { art: "cave_bat", name: "Echo Bat", max_hp: 56u32, attack: 16u32, speed: 12u32, xp: 15u32, stone_value: 5u32, crack_ms: 600u32 }
+    Monster { art: "cave_bat", name: "Echo Bat", max_hp: 40u32, attack: 14u32, speed: 12u32, xp: 15u32, stone_value: 5u32, crack_ms: 600u32, mind: MIND_SWOOPS }
 }
 
 fn crystal_beetle() -> Monster {
@@ -59,7 +62,7 @@ fn horn_brute() -> Monster {
 }
 
 fn killer_ant() -> Monster {
-    Monster { art: "killer_ant", name: "Crimson Ant", max_hp: 92u32, attack: 22u32, speed: 10u32, xp: 34u32, stone_value: 7u32, crack_ms: 700u32 }
+    Monster { art: "killer_ant", name: "Crimson Ant", max_hp: 76u32, attack: 22u32, speed: 10u32, xp: 28u32, stone_value: 6u32, crack_ms: 700u32, mind: MIND_SWARMS }
 }
 
 fn frog_shooter() -> Monster {
@@ -71,7 +74,7 @@ fn war_shadow() -> Monster {
 }
 
 fn stone_golem() -> Monster {
-    Monster { art: "stone_golem", name: "Stone Golem", max_hp: 160u32, attack: 28u32, speed: 5u32, xp: 45u32, stone_value: 12u32, crack_ms: 1300u32 }
+    Monster { art: "stone_golem", name: "Stone Golem", max_hp: 160u32, attack: 28u32, speed: 5u32, xp: 45u32, stone_value: 12u32, crack_ms: 1300u32, mind: MIND_SLAMS }
 }
 
 fn silver_ape() -> Monster {

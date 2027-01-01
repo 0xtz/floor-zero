@@ -102,7 +102,8 @@ fn add_foe(mut d: Dungeon, floor: u32, kind: u32, at: Walker, is_pack: bool, is_
     } else {
         base_hp
     }
-    d.foes.push(Foe { kind, at, hp: max_hp, max_hp, state: FOE_EMERGE, is_pack, is_rush })
+    let spot = free_side(d, floor)
+    d.foes.push(Foe { kind, at, hp: max_hp, max_hp, state: FOE_EMERGE, is_pack, is_rush, spot })
     d.spawned += 1u32
     if !is_rush { d.wave_spawned += 1u32 }
 }
@@ -118,7 +119,9 @@ const FLOOR_DIRS: [(f32, f32); 16] = [
 fn spawn(mut d: Dungeon, floor: u32, is_rush: bool = false) {
     // regular floors mix the main monster (2 of 3) with the floor's other monster (1 of 3)
     let is_mixed = !is_boss_floor(floor)
-    let kind = if is_mixed && roll(mut d, 3u64) == 0u64 { 1u32 } else { 0u32 }
+    let kind = if d.pack_swarm > 0u32 && !is_rush { d.pack_swarm - 1u32 } else if is_mixed && roll(mut d, 3u64) == 0u64 { 1u32 } else { 0u32 }
+    // one swarmer in a pack brings a pack of them
+    if !is_rush && monster_of(floor, kind).mind == MIND_SWARMS { d.pack_swarm = kind + 1u32 }
     if is_boss_floor(floor) {
         if is_spawn_free(d, BOSS_SPAWN) { add_foe(mut d, floor, kind, BOSS_SPAWN, false, false) }
         return
@@ -227,6 +230,7 @@ fn spawn_some(mut d: Dungeon, floor: u32, ms: u32) {
         let pack = scaled_pack(d, floor)
         let n = if pack < room_for { pack } else { room_for }
         d.pack_left = if n < left_in_wave { n } else { left_in_wave }
+        d.pack_swarm = 0u32
     }
     spawn(mut d, floor)
     if d.pack_left > 0u32 { d.pack_left -= 1u32 }

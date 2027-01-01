@@ -1,0 +1,78 @@
+/// A monster that swoops: it hangs still, flies through the place where its target stands, catches its breath and flies off.
+namespace preview
+
+// it winds up from this close, when nothing is in the way
+const SWOOP_RANGE: f32 = 150.0
+// pixels a second, and how far it flies past that place
+const SWOOP_SPEED: f32 = 420.0
+const SWOOP_PAST: f32 = 30.0
+// small enough that a step aside gets out of its way
+const SWOOP_REACH: f32 = 28.0
+// after the swoop it stays where it is this long, the moment to hit it
+const BREATH_MS: u32 = 700u32
+// then it flies away from its target, no further than this
+const FLEE_MS: u32 = 800u32
+const FLEE_SPEED: f32 = 140.0
+const FLEE_FAR: f32 = 220.0
+
+// while it chases: true when it winds up here. a bat does not strike any other way
+fn aim_swoop(mut f: Foe, room: str, target: Walker) -> bool {
+    if distance(f.at, target) > SWOOP_RANGE || !can_walk_to(room, f.at, target) { return false }
+    f.at.facing = side_of(f.at, target)
+    set_state(mut f, FOE_WINDUP)
+    true
+}
+
+// straight through where the target stands now, and it does not turn on the way
+fn take_off(mut f: Foe, target: Walker) {
+    let far = distance(f.at, target)
+    f.path.way_x = if far > 1.0 { (target.x - f.at.x) / far } else { 1.0 }
+    f.path.way_y = if far > 1.0 { (target.y - f.at.y) / far } else { 0.0 }
+    f.swoop_left = far + SWOOP_PAST
+    f.swoop_hit = 0u32
+    f.at.facing = side_of(f.at, target)
+    set_state(mut f, FOE_SWOOP)
+}
+
+// one step of the swoop. it ends at its far end or at a wall, and hurts each one it touches once
+fn fly_swoop(mut d: Dungeon, mut f: Foe, room: str, ms: u32, damage: u32, mut hits: [u32; 4]) {
+    let step = SWOOP_SPEED * ms.to_f32() / 1000.0
+    let go = if step < f.swoop_left { step } else { f.swoop_left }
+    let x = f.at.x + f.path.way_x * go
+    let y = f.at.y + f.path.way_y * go
+    if !feet_fit(room, x, y) {
+        set_state(mut f, FOE_REST)
+        return
+    }
+    f.at.x = x
+    f.at.y = y
+    f.swoop_left -= go
+    for i in 0u64..d.fighters.len() {
+        let a = d.fighters[i]
+        let bit = 1u32 << i.to_u32()
+        // it passes over who jumps
+        if is_ignored(a) || is_in_air(a) || is_guarded(a) || a.safe_ms > 0u32 || f.swoop_hit & bit != 0u32 || distance(f.at, a.hero) >= SWOOP_REACH { continue }
+        f.swoop_hit = f.swoop_hit | bit
+        hits[i] = damage
+        d.fighters[i].safe_ms = SAFE_MS
+    }
+    if f.swoop_left <= 0.5 { set_state(mut f, FOE_REST) }
+}
+
+// away from `from`, sideways along a wall
+fn flee(mut f: Foe, room: str, from: Walker, ms: u32) {
+    if f.state_ms >= FLEE_MS {
+        set_state(mut f, FOE_CHASE)
+        return
+    }
+    let far = distance(f.at, from)
+    if far >= FLEE_FAR { return }
+    let way_x = if far > 1.0 { (f.at.x - from.x) / far } else { 1.0 }
+    let way_y = if far > 1.0 { (f.at.y - from.y) / far } else { 0.0 }
+    let step = FLEE_SPEED * ms.to_f32() / 1000.0
+    let old = f.at
+    slide(mut f.at, room, way_x * step, way_y * step)
+    if distance(old, f.at) < step * 0.5 { slide(mut f.at, room, -way_y * step, way_x * step) }
+    if distance(old, f.at) < step * 0.5 { slide(mut f.at, room, way_y * step, -way_x * step) }
+    f.at.facing = if way_x > 0.0 { FACE_RIGHT } else { FACE_LEFT }
+}

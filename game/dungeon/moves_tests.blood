@@ -1,0 +1,268 @@
+/// Tests: the swooping bat, the slamming golem and the swarming ants. floor 4 has the bat as its other monster,
+/// floor 8 the golem as its main one and the ant as its other one.
+namespace preview
+
+priv const BAT_FLOOR: u32 = 4u32
+priv const CAVE_FLOOR: u32 = 8u32
+
+// a hero, and one monster `away` pixels right of him
+priv fn one_at(kind: u32, away: f32) -> Dungeon {
+    let d = Dungeon { fighters: [Fighter { hero: Walker { x: 1008.0, y: 600.0 } }] }
+    d.foes.push(Foe { kind, hp: 999u32, state: FOE_CHASE, at: Walker { x: 1008.0 + away, y: 600.0 } })
+    d
+}
+
+// runs until the monster is in `state`
+priv fn until_state(mut d: Dungeon, floor: u32, state: u32) {
+    let room = deep_caves_room()
+    for _ in 0u32..200u32 { if d.foes[0].state != state { let _ = move_foes(mut d, room, floor, 20u32) } }
+    assert d.foes[0].state == state
+}
+
+// what the fighters take while the monster is in `state`
+priv fn while_state(mut d: Dungeon, floor: u32, state: u32) -> [u32; 4] {
+    let room = deep_caves_room()
+    let taken = [0u32; 4]
+    for _ in 0u32..200u32 {
+        if d.foes[0].state != state { break }
+        let hits = move_foes(mut d, room, floor, 20u32)
+        for i in 0u64..4u64 { taken[i] += hits[i] }
+    }
+    taken
+}
+
+test "a bat hangs still, then swoops through who stands there and hurts once" {
+    assert monster_of(BAT_FLOOR, 1u32).mind == MIND_SWOOPS
+    let d = one_at(1u32, 145.0)
+    until_state(mut d, BAT_FLOOR, FOE_WINDUP)
+    let at = d.foes[0].at.x
+    let waited = while_state(mut d, BAT_FLOOR, FOE_WINDUP)
+    assert d.foes[0].state == FOE_SWOOP && d.foes[0].at.x == at && waited[0] == 0u32
+    // without the safe time it would still hurt only once
+    let hurt = 0u32
+    let room = deep_caves_room()
+    for _ in 0u32..40u32 {
+        if d.foes[0].state == FOE_SWOOP {
+            d.fighters[0].safe_ms = 0u32
+            hurt += move_foes(mut d, room, BAT_FLOOR, 20u32)[0]
+        }
+    }
+    assert hurt == monster_of(BAT_FLOOR, 1u32).attack
+    // past the hero, and it catches its breath there within a hero's reach of a few steps
+    assert d.foes[0].state == FOE_REST && d.foes[0].at.x < 990.0 && d.foes[0].at.x > 960.0
+    let _ = swing(mut d, 0u64, room, BAT_FLOOR, 10u32, true)
+    let near = d.foes[0]
+    assert near.hp < 999u32 || distance(near.at, d.fighters[0].hero) > HERO_REACH
+}
+
+test "a bat misses who steps aside or jumps, and who is guarded or safe" {
+    for how in 0u32..4u32 {
+        let d = one_at(1u32, 140.0)
+        until_state(mut d, BAT_FLOOR, FOE_SWOOP)
+        if how == 0u32 { d.fighters[0].hero.y += 40.0 }
+        // the test does not pass time for him, so he stays in the air or guarded
+        if how == 1u32 { d.fighters[0].jump_ms = JUMP_WAIT_MS }
+        if how == 2u32 { d.fighters[0].guard_ms = 5000u32 }
+        if how == 3u32 { d.fighters[0].safe_ms = 5000u32 }
+        assert while_state(mut d, BAT_FLOOR, FOE_SWOOP)[0] == 0u32
+    }
+}
+
+test "a bat flies off for a moment, stays close, and comes again" {
+    let d = one_at(1u32, 140.0)
+    until_state(mut d, BAT_FLOOR, FOE_REST)
+    let breath = 0u32
+    let room = deep_caves_room()
+    for _ in 0u32..100u32 {
+        if d.foes[0].state == FOE_REST { let _ = move_foes(mut d, room, BAT_FLOOR, 20u32); breath += 20u32 }
+    }
+    assert d.foes[0].state == FOE_FLEE && breath >= BREATH_MS && breath <= BREATH_MS + 20u32
+    let from = distance(d.foes[0].at, d.fighters[0].hero)
+    let _ = while_state(mut d, BAT_FLOOR, FOE_FLEE)
+    let far = distance(d.foes[0].at, d.fighters[0].hero)
+    assert d.foes[0].state == FOE_CHASE && far > from && far < FLEE_FAR + 20.0
+    until_state(mut d, BAT_FLOOR, FOE_SWOOP)
+}
+
+test "a bat stays on the floor: no wall in its swoop or its flight, and it does not stick to one" {
+    let room = deep_caves_room()
+    // the hero stands at the west wall, the bat comes from the east and flies on into it
+    let d = Dungeon { fighters: [Fighter { hero: Walker { x: 166.0, y: 900.0 } }] }
+    d.foes.push(Foe { kind: 1u32, hp: 999u32, state: FOE_CHASE, at: Walker { x: 300.0, y: 900.0 } })
+    assert feet_fit(room, 166.0, 900.0) && !feet_fit(room, 120.0, 900.0)
+    let swoops = 0u32
+    let was = FOE_CHASE
+    for _ in 0u32..600u32 {
+        let _ = move_foes(mut d, room, BAT_FLOOR, 20u32)
+        let f = d.foes[0]
+        assert feet_fit(room, f.at.x, f.at.y) && distance(f.at, d.fighters[0].hero) < 300.0
+        if f.state == FOE_SWOOP && was != FOE_SWOOP { swoops += 1u32 }
+        was = f.state
+    }
+    assert swoops >= 3u32
+}
+
+test "a golem lifts, slams all around, and rests long" {
+    assert monster_of(CAVE_FLOOR, 0u32).mind == MIND_SLAMS
+    let d = one_at(0u32, 55.0)
+    // a second hero on the other side of it, and one out of the ring
+    d.fighters.push(Fighter { hero: Walker { x: 1143.0, y: 600.0 } })
+    d.fighters.push(Fighter { hero: Walker { x: 1063.0, y: 600.0 - SLAM_REACH - 2.0 } })
+    let helper = Fighter { is_helper: true, role: 2u32, hp: 50u32, hero: Walker { x: 1063.0, y: 520.0 } }
+    d.fighters.push(helper)
+    until_state(mut d, CAVE_FLOOR, FOE_SLAM)
+    let before = while_state(mut d, CAVE_FLOOR, FOE_SLAM)
+    let attack = monster_of(CAVE_FLOOR, 0u32).attack
+    assert d.foes[0].state == FOE_SLAMMED && before == [attack, attack, 0u32, attack]
+    let rested = 0u32
+    let room = deep_caves_room()
+    for _ in 0u32..100u32 {
+        if d.foes[0].state == FOE_SLAMMED { let _ = move_foes(mut d, room, CAVE_FLOOR, 20u32); rested += 20u32 }
+    }
+    assert rested >= SLAM_REST_MS && rested <= SLAM_REST_MS + 20u32
+}
+
+test "a jump in time, walking out, a guard or a wall save from a slam" {
+    let room = deep_caves_room()
+    // he presses jump this long before it lands
+    for (before, is_hit) in [(100u32, false), (400u32, false), (600u32, true)] {
+        let d = one_at(0u32, 55.0)
+        until_state(mut d, CAVE_FLOOR, FOE_SLAM)
+        let hurt = 0u32
+        for _ in 0u32..60u32 {
+            if d.foes[0].state != FOE_SLAM { break }
+            pass_time(mut d.fighters[0], 20u32)
+            if d.foes[0].state_ms + before == SLAM_MS { d.fighters[0].jump_ms = JUMP_WAIT_MS }
+            hurt += move_foes(mut d, room, CAVE_FLOOR, 20u32)[0]
+        }
+        assert (hurt > 0u32) == is_hit
+    }
+    // walking away at a new hero's speed, from right beside it
+    let walker = one_at(0u32, 40.0)
+    until_state(mut walker, CAVE_FLOOR, FOE_SLAM)
+    let hurt = 0u32
+    for _ in 0u32..60u32 {
+        if walker.foes[0].state != FOE_SLAM { break }
+        walker.fighters[0].hero.x -= walk_speed(0u32) * 0.02
+        hurt += move_foes(mut walker, room, CAVE_FLOOR, 20u32)[0]
+    }
+    assert hurt == 0u32
+    let guarded = one_at(0u32, 55.0)
+    until_state(mut guarded, CAVE_FLOOR, FOE_SLAM)
+    guarded.fighters[0].guard_ms = 5000u32
+    assert while_state(mut guarded, CAVE_FLOOR, FOE_SLAM)[0] == 0u32
+    // the rock is between the two
+    let hits = [0u32; 4]
+    let walled = one_at(0u32, 0.0)
+    walled.fighters[0].hero = Walker { x: 1008.0, y: 740.0 }
+    let under = Walker { x: 1008.0, y: 660.0 }
+    assert distance(under, walled.fighters[0].hero) < SLAM_REACH && !sees(room, under, walled.fighters[0].hero)
+    slam(mut walled, under, room, 9u32, mut hits)
+    assert hits[0] == 0u32
+}
+
+test "a golem that dies or is pushed while it lifts takes its ring along" {
+    let room = deep_caves_room()
+    let d = one_at(0u32, 40.0)
+    until_state(mut d, CAVE_FLOOR, FOE_SLAM)
+    let _ = swing(mut d, 0u64, room, CAVE_FLOOR, 1u32, true)
+    // the ring is drawn where the golem is while its state says it lifts
+    assert d.foes[0].state == FOE_SLAM && d.foes[0].at.x > 1048.0
+    d.fighters[0].hero.x = d.foes[0].at.x - 40.0
+    let _ = swing(mut d, 0u64, room, CAVE_FLOOR, 5000u32, true)
+    // no state that lifts, no ring, and nothing lands
+    assert d.foes[0].state == FOE_DYING
+    for _ in 0u32..60u32 { assert move_foes(mut d, room, CAVE_FLOOR, 20u32)[0] == 0u32 }
+}
+
+test "a helper steps out of the ring" {
+    let room = deep_caves_room()
+    let s = Model { floor: CAVE_FLOOR }
+    add_bot_helpers(mut s, [IRON_DELVER], RANK_F)
+    // without his guard
+    s.dungeon.fighters[1].skill_ms = [60000u32; 2]
+    s.dungeon.fighters[0].hero = Walker { x: 900.0, y: 600.0 }
+    s.dungeon.fighters[1].hero = Walker { x: 956.0, y: 600.0 }
+    s.dungeon.foes.push(Foe { hp: 999u32, state: FOE_SLAM, at: Walker { x: 1000.0, y: 600.0 } })
+    let hp = s.dungeon.fighters[1].hp
+    for _ in 0u32..60u32 {
+        if s.dungeon.foes[0].state != FOE_SLAM { break }
+        s.dungeon.fighters[0].safe_ms = SAFE_MS
+        let _ = move_helpers(mut s.dungeon, 0u64, room, CAVE_FLOOR, 5.0, 20u32)
+        let hits = move_foes(mut s.dungeon, room, CAVE_FLOOR, 20u32)
+        assert hits[1] == 0u32
+    }
+    assert s.dungeon.foes[0].state == FOE_SLAMMED && distance(s.dungeon.fighters[1].hero, s.dungeon.foes[0].at) >= SLAM_REACH && s.dungeon.fighters[1].hp == hp
+}
+
+test "ants call each other and come from different sides" {
+    let room = deep_caves_room()
+    assert monster_of(CAVE_FLOOR, 1u32).mind == MIND_SWARMS
+    let d = Dungeon { fighters: [Fighter { hero: Walker { x: 600.0, y: 900.0 }, sight: 150.0 }] }
+    // all in one clump east of him, and only the first sees him
+    for i in 0u32..4u32 {
+        d.foes.push(Foe { kind: 1u32, hp: 999u32, spot: free_side(d, CAVE_FLOOR), at: Walker { x: 740.0 + 30.0 * i.to_f32(), y: 900.0 } })
+        assert d.foes[i.to_u64()].spot == i
+    }
+    let _ = move_foes(mut d, room, CAVE_FLOOR, 20u32)
+    let _ = move_foes(mut d, room, CAVE_FLOOR, 20u32)
+    for f in d.foes { assert f.state == FOE_CHASE }
+    // where each one stood as it first wound up, as a way from the hero
+    let ways = [(0.0f32, 0.0f32); 4]
+    let came = [false; 4]
+    for _ in 0u32..300u32 {
+        d.fighters[0].safe_ms = SAFE_MS
+        let _ = move_foes(mut d, room, CAVE_FLOOR, 20u32)
+        for i in 0u64..4u64 {
+            let f = d.foes[i]
+            if came[i] || f.state != FOE_WINDUP { continue }
+            came[i] = true
+            let far = distance(f.at, d.fighters[0].hero)
+            ways[i] = ((f.at.x - 600.0) / far, (f.at.y - 900.0) / far)
+        }
+    }
+    for i in 0u64..4u64 {
+        assert came[i]
+        // no two came from the same side
+        for j in 0u64..i { assert ways[i].0 * ways[j].0 + ways[i].1 * ways[j].1 < 0.8 }
+    }
+}
+
+test "a side inside a wall is skipped" {
+    let room = deep_caves_room()
+    // the west wall is right beside him, so the west side is none
+    let hero = Walker { x: 166.0, y: 900.0 }
+    assert feet_fit(room, hero.x, hero.y) && !feet_fit(room, hero.x - SPOT_ROOM, hero.y)
+    let f = Foe { spot: 1u32, at: Walker { x: 270.0, y: 900.0 } }
+    let goal = way_around(f, room, hero)
+    assert feet_fit(room, goal.x, goal.y)
+}
+
+test "a pack with an ant in it goes on with ants, and other packs stay mixed" {
+    let floors_with_ants = 0u32
+    for seed in 1u64..=30u64 {
+        let d = Dungeon { luck: seed * 7919u64 }
+        d.fighters[0].hero = Walker {}
+        d.pack_left = 0u32
+        let first_ant = 99u64
+        for _ in 0u32..4u32 { spawn(mut d, CAVE_FLOOR) }
+        for i in 0u64..d.foes.len() { if d.foes[i].kind == 1u32 && first_ant == 99u64 { first_ant = i } }
+        if first_ant == 99u64 { continue }
+        floors_with_ants += 1u32
+        for i in first_ant..d.foes.len() { assert d.foes[i].kind == 1u32 }
+    }
+    assert floors_with_ants > 10u32
+    // a new pack starts mixed again
+    let d = Dungeon { pack_swarm: 2u32, spawn_ms: 0u32 }
+    d.fighters[0].hero = Walker {}
+    let kinds = [0u32; 2]
+    for _ in 0u32..40u32 {
+        d.foes.clear()
+        d.wave_spawned = 0u32
+        d.pack_left = 0u32
+        d.spawn_ms = 0u32
+        spawn_some(mut d, CAVE_FLOOR, 1u32)
+        for f in d.foes { kinds[f.kind.to_u64()] += 1u32 }
+    }
+    assert kinds[0] > 0u32 && kinds[1] > 0u32
+}
