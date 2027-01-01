@@ -23,19 +23,3 @@ export type Emit = (slot: number, off: number) => void
 export interface DrawTargets { baseInk?: Ctx | null; overlayInk?: Ctx | null; showShapes?: boolean; showLabels?: boolean }
 export type Draw = (frame: Frame, w: number, h: number, scale: number, targets?: DrawTargets | null) => boolean
 export type Renderer = [kind: string, draw: Draw, destroy: () => void]
-// WebGPU only, see USE_GPU
-export interface GpuTarget { view: GPUTextureView; width: number; height: number }
-export interface GpuLayer {
-  qBase: number
-  qFirst: Uint32Array | null
-  qCounts: Uint32Array | null
-  qTotal: number
-  qMax: number
-  sBase: number
-  sFirst: Uint32Array | null
-  sCounts: Uint32Array | null
-  sTotal: number
-  sMax: number
-  loBand?: number
-  hiBand?: number
-}

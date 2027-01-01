@@ -30,7 +30,6 @@ const MIME_TYPES: Record<string, string> = {
   '.txt': 'text/plain; charset=utf-8',
   '.wasm': 'application/wasm',
   '.webp': 'image/webp',
-  '.wgsl': 'text/plain; charset=utf-8',
   '.woff2': 'font/woff2',
 }
 
@@ -43,7 +42,6 @@ const COMPRESSIBLE_EXTS = new Set([
   '.svg',
   '.txt',
   '.wasm',
-  '.wgsl',
 ])
 
 const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable'

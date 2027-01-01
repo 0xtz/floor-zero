@@ -201,7 +201,7 @@ function scatterByBand(data: DataView, count: number, stride: number, readFlags:
   }
 }
 
-export function scatterQuadsByBand(data: DataView, count: number, clipCount: number, field: FocusTarget | null, pointerFocus: FocusTarget | null, part: BandScan, baseFirst: Uint32Array | null, ovFirst: Uint32Array | null, emit: Emit) {
+function scatterQuadsByBand(data: DataView, count: number, clipCount: number, field: FocusTarget | null, pointerFocus: FocusTarget | null, part: BandScan, baseFirst: Uint32Array | null, ovFirst: Uint32Array | null, emit: Emit) {
   scatterByBand(data, count, STRIDE.quad, (d, off) => readQuadFlags(d, off, clipCount, field, pointerFocus), part, baseFirst, ovFirst, emit)
 }
 
@@ -214,7 +214,7 @@ export function buildQuadBuckets(data: DataView, count: number, clipCount: numbe
   return { order, baseFirst, ovFirst }
 }
 
-export function scatterStrokesByBand(data: DataView, count: number, clipCount: number, part: BandScan, baseFirst: Uint32Array | null, ovFirst: Uint32Array | null, emit: Emit) {
+function scatterStrokesByBand(data: DataView, count: number, clipCount: number, part: BandScan, baseFirst: Uint32Array | null, ovFirst: Uint32Array | null, emit: Emit) {
   scatterByBand(data, count, STRIDE.stroke, (d, off) => readStrokeCaps(d, off, clipCount), part, baseFirst, ovFirst, emit)
 }
 

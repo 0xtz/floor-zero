@@ -1,0 +1,161 @@
+/// The building blocks of every sound: a seeded dice, ringing modes, filtered noise and loose grains.
+/// A sound is contact (a click), body (modes that ring and die) and the loose stuff after it.
+namespace preview
+
+const TAU: f64 = 6.283185307179586
+
+// which filter a noise goes through
+const PASS_LOW: u32 = 0u32
+const PASS_BAND: u32 = 1u32
+const PASS_HIGH: u32 = 2u32
+
+// where sounds are written. a loop wraps around its end, a single sound stops there
+@derive(Copy)
+struct Tape {
+    rate: f64
+    is_loop: bool
+}
+
+// the same seed gives the same sound
+@derive(Copy)
+struct Dice {
+    state: u64
+}
+
+fn dice(seed: u64) -> Dice {
+    let d = Dice { state: (seed % 2147483646u64) + 1u64 }
+    // neighbouring seeds start alike, so throw a few away
+    for _i in 0u64..4u64 { throw_dice(mut d) }
+    d
+}
+
+// 0 to 1
+fn throw_dice(mut d: Dice) -> f64 {
+    d.state = (d.state * 48271u64) % 2147483647u64
+    d.state.to_f64() / 2147483647.0
+}
+
+fn pick(mut d: Dice, low: f64, high: f64) -> f64 {
+    low + (high - low) * throw_dice(mut d)
+}
+
+fn samples_of(t: Tape, seconds: f64) -> u64 {
+    if seconds <= 0.0 { return 0u64 }
+    (seconds * t.rate).to_u64()
+}
+
+// adds one sample, `i` places after the start of the tape
+fn put(t: Tape, mut out: [f32], i: u64, value: f64) {
+    let n = out.len()
+    if n == 0u64 { return }
+    if i < n {
+        out[i] += value.to_f32()
+    } else if t.is_loop {
+        out[i % n] += value.to_f32()
+    }
+}
+
+// one mode of a struck thing: a sine that dies to nothing (-60 dB) in `t60` seconds
+fn ring(t: Tape, mut out: [f32], at: f64, hz: f64, t60: f64, amp: f64) {
+    if hz <= 0.0 || hz >= t.rate * 0.45 || t60 <= 0.0 { return }
+    let start = samples_of(t, at)
+    let count = samples_of(t, t60)
+    let step = TAU * hz / t.rate
+    let die = std.f64.exp(-6.9 / (t60 * t.rate))
+    let turn = 2.0 * std.f64.cos(step) * die
+    let back = die * die
+    let last: f64 = 0.0
+    let now = std.f64.sin(step) * die
+    // half a millisecond up, so the start is no hard edge
+    let rise = t.rate * 0.0005
+    for i in 0u64..count {
+        let ramp = if i.to_f64() < rise { i.to_f64() / rise } else { 1.0 }
+        put(t, mut out, start + i, last * amp * ramp)
+        let next = turn * now - back * last
+        last = now
+        now = next
+    }
+}
+
+// noise through a filter that may move from `from` to `to` Hz. it swells for `rise` seconds,
+// then falls away as (1 - part) ^ fall
+struct Noise {
+    pass: u32
+    from: f64
+    to: f64
+    q: f64
+    rise: f64
+    fall: f64
+}
+
+fn noise(t: Tape, mut out: [f32], at: f64, seconds: f64, shape: Noise, amp: f64, mut d: Dice) {
+    let start = samples_of(t, at)
+    let count = samples_of(t, seconds)
+    if count == 0u64 { return }
+    let k = 1.0 / std.f64.max(shape.q, 0.3)
+    let rise = std.f64.max(shape.rise * t.rate, 2.0)
+    let a1: f64 = 0.0
+    let a2: f64 = 0.0
+    let a3: f64 = 0.0
+    let low1: f64 = 0.0
+    let low2: f64 = 0.0
+    for i in 0u64..count {
+        let part = i.to_f64() / count.to_f64()
+        // the filter is set anew every 32 samples
+        if (i % 32u64) == 0u64 {
+            let hz = std.f64.clamp(shape.from * std.f64.pow(shape.to / shape.from, part), 20.0, t.rate * 0.45)
+            let w = TAU * 0.5 * hz / t.rate
+            let g = std.f64.sin(w) / std.f64.cos(w)
+            a1 = 1.0 / (1.0 + g * (g + k))
+            a2 = g * a1
+            a3 = g * a2
+        }
+        let v0 = throw_dice(mut d) * 2.0 - 1.0
+        let v3 = v0 - low2
+        let v1 = a1 * low1 + a2 * v3
+        let v2 = low2 + a2 * low1 + a3 * v3
+        low1 = 2.0 * v1 - low1
+        low2 = 2.0 * v2 - low2
+        let value = match shape.pass {
+            PASS_LOW => v2,
+            PASS_BAND => v1 * k,
+            _ => v0 - k * v1 - v2,
+        }
+        let env = if i.to_f64() < rise {
+            i.to_f64() / rise
+        } else {
+            std.f64.pow(std.f64.max(0.0, (count - i).to_f64() / (count.to_f64() - rise + 1.0)), shape.fall)
+        }
+        put(t, mut out, start + i, value * env * amp)
+    }
+}
+
+// the first 1 to 5 ms of a contact
+fn click(t: Tape, mut out: [f32], at: f64, hz: f64, ms: f64, amp: f64, mut d: Dice) {
+    let shape = Noise { pass: PASS_BAND, from: hz, to: hz, q: 0.8, rise: 0.0002, fall: 2.0 }
+    noise(t, mut out, at, ms * 0.001, shape, amp, mut d)
+}
+
+// the dull weight of a contact
+fn dull(t: Tape, mut out: [f32], at: f64, seconds: f64, hz: f64, amp: f64, mut d: Dice) {
+    let shape = Noise { pass: PASS_LOW, from: hz, to: hz * 0.4, q: 0.7, rise: 0.001, fall: 3.0 }
+    noise(t, mut out, at, seconds, shape, amp, mut d)
+}
+
+// moving air: a swing, a cloak, a breath of wind
+fn air(t: Tape, mut out: [f32], at: f64, seconds: f64, from: f64, to: f64, amp: f64, mut d: Dice) {
+    let shape = Noise { pass: PASS_BAND, from: from, to: to, q: 1.1, rise: seconds * 0.45, fall: 2.2 }
+    noise(t, mut out, at, seconds, shape, amp, mut d)
+}
+
+// grit, chips and droplets: `count` tiny pieces over `span` seconds, fewer and weaker towards the end
+fn grains(t: Tape, mut out: [f32], at: f64, span: f64, count: u32, low: f64, high: f64, amp: f64, mut d: Dice) {
+    for _i in 0u32..count {
+        let late = throw_dice(mut d)
+        let when = at + span * late * late
+        let hz = pick(mut d, low, high)
+        let size = pick(mut d, 0.3, 1.0) * (1.0 - late * 0.7)
+        let shape = Noise { pass: PASS_BAND, from: hz, to: hz, q: pick(mut d, 2.0, 7.0), rise: 0.0003, fall: 3.0 }
+        noise(t, mut out, when, pick(mut d, 0.002, 0.009), shape, amp * size, mut d)
+    }
+}

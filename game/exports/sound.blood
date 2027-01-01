@@ -1,0 +1,16 @@
+/// The sounds and music, as samples the browser plays. No game is needed for them.
+namespace preview
+
+// one kind of one sound, -1 to 1. answers how many samples were written, 0 when there is none
+@export("read_surface_sound")
+pub fn read_surface_sound(number: u32, kind: u32, rate: u32, mut out: [f32]) -> u32 {
+    let len = out.len()
+    write_sound(number, kind, rate, mut out[0u64..len])
+}
+
+// one loop of a music
+@export("read_surface_music")
+pub fn read_surface_music(number: u32, rate: u32, mut out: [f32]) -> u32 {
+    let len = out.len()
+    write_music(number, rate, mut out[0u64..len])
+}

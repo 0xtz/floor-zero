@@ -78,9 +78,11 @@ Quests, rank and pet need new words in the save, see step 007 for how.
   What each town changes in play, and the picture prompts, are in `docs/art_style.md`.
   Decided on 2026-12-30: one town for now.
 - Later, less TypeScript, in this order:
-  1. Delete the unused GPU drawing: `game/web/src/render/gpu.ts` (`USE_GPU` is false)
+  1. Unused GPU drawing deleted, sounds and music made in Blood (`058`). Built
   2. The Blood party server, which waits on its own branch for the user's play test
-  3. Sound making, draw sorting, and the save and camera rules, moved to Blood
+  3. The map: what is drawn where, in which order, camera and effects. The browser only moves the pictures
+  4. Guessing ahead in a party (`early.ts`) with the same Blood rules
+  5. Last or never: drawing the windows, and the save rules, which are small and work
   - New monster and boss rules go in Blood from the start
 
 ## Built

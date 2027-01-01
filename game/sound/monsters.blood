@@ -1,0 +1,73 @@
+/// What the monsters do: draw breath, strike, burst, spit and stamp.
+namespace preview
+
+// the warning before an attack: it draws breath and growls, louder and higher to the end
+fn windup_sound(t: Tape, mut out: [f32], mut d: Dice) {
+    let pitch = pick(mut d, 58.0, 78.0)
+    let mouth: [f64; 3] = [pick(mut d, 320.0, 430.0), pick(mut d, 780.0, 980.0), pick(mut d, 2100.0, 2500.0)]
+    growl(t, mut out, 0.0, Growl { hz: pitch, seconds: 0.43, mouth: mouth, breath: 0.35 }, 0.8, mut d)
+    grains(t, mut out, 0.1, 0.3, 8u32, 1500.0, 3200.0, 0.12, mut d)
+}
+
+// it snaps: jaws, claws through the air, a wet smack
+fn attack_sound(t: Tape, mut out: [f32], mut d: Dice) {
+    air(t, mut out, 0.0, 0.09, 600.0, pick(mut d, 1200.0, 1700.0), 0.7, mut d)
+    let bite = pick(mut d, 0.045, 0.07)
+    for i in 0u32..2u32 {
+        let at = bite + i.to_f64() * pick(mut d, 0.012, 0.022)
+        click(t, mut out, at, pick(mut d, 1600.0, 2400.0), 3.0, 0.7, mut d)
+        strike(t, mut out, at, BONE, pick(mut d, 270.0, 420.0), 0.05, 0.3, mut d)
+    }
+    let wet = Noise { pass: PASS_BAND, from: pick(mut d, 700.0, 1100.0), to: 260.0, q: 2.8, rise: 0.008, fall: 2.0 }
+    noise(t, mut out, bite, 0.11, wet, 1.0, mut d)
+    strike(t, mut out, bite, SKIN, pick(mut d, 120.0, 160.0), 0.06, 0.35, mut d)
+}
+
+// it bursts: a wet body, a shell that cracks, drops that land after
+fn monster_fall_sound(t: Tape, mut out: [f32], mut d: Dice) {
+    click(t, mut out, 0.001, 1200.0, 4.0, 0.9, mut d)
+    let body = Noise { pass: PASS_BAND, from: pick(mut d, 800.0, 1300.0), to: 190.0, q: 2.0, rise: 0.012, fall: 2.0 }
+    noise(t, mut out, 0.002, pick(mut d, 0.2, 0.28), body, 1.6, mut d)
+    strike(t, mut out, 0.002, CHITIN, pick(mut d, 210.0, 330.0), 0.07, 0.35, mut d)
+    // droplets: each one a tiny round ping that dies at once
+    for _i in 0u32..12u32 {
+        let late = throw_dice(mut d)
+        ring(t, mut out, 0.04 + late * 0.36, pick(mut d, 420.0, 1500.0), pick(mut d, 0.012, 0.035), 0.16 * (1.0 - late * 0.6))
+    }
+    strike(t, mut out, pick(mut d, 0.12, 0.17), LEATHER, pick(mut d, 90.0, 120.0), 0.12, 0.45, mut d)
+    grains(t, mut out, 0.05, 0.4, 16u32, 900.0, 3200.0, 0.3, mut d)
+}
+
+// a blob spat through the air
+fn shot_sound(t: Tape, mut out: [f32], mut d: Dice) {
+    click(t, mut out, 0.001, pick(mut d, 700.0, 1100.0), 4.0, 0.8, mut d)
+    ring(t, mut out, 0.002, pick(mut d, 230.0, 320.0), 0.05, 0.4)
+    let spit = Noise { pass: PASS_BAND, from: pick(mut d, 500.0, 700.0), to: pick(mut d, 1300.0, 1800.0), q: 3.0, rise: 0.012, fall: 2.0 }
+    noise(t, mut out, 0.002, 0.09, spit, 1.0, mut d)
+    grains(t, mut out, 0.015, 0.14, 7u32, 900.0, 2600.0, 0.35, mut d)
+}
+
+// a stamp that sends a wave over the floor
+fn ring_sound(t: Tape, mut out: [f32], mut d: Dice) {
+    click(t, mut out, 0.001, 700.0, 5.0, 1.0, mut d)
+    strike(t, mut out, 0.002, SKIN, pick(mut d, 58.0, 70.0), 0.3, 1.0, mut d)
+    strike(t, mut out, 0.002, ROCK, pick(mut d, 180.0, 240.0), 0.14, 0.35, mut d)
+    let wave = Noise { pass: PASS_BAND, from: 260.0, to: pick(mut d, 800.0, 1000.0), q: 1.6, rise: 0.16, fall: 1.8 }
+    noise(t, mut out, 0.03, 0.45, wave, 1.4, mut d)
+    grains(t, mut out, 0.04, 0.4, 22u32, 500.0, 2200.0, 0.3, mut d)
+}
+
+// two stone fists on a stone floor: one a little late, the floor booms, chips rain down
+fn slam_sound(t: Tape, mut out: [f32], mut d: Dice) {
+    let second = pick(mut d, 0.012, 0.03)
+    click(t, mut out, 0.001, pick(mut d, 700.0, 1000.0), 5.0, 1.8, mut d)
+    strike(t, mut out, 0.002, ROCK, pick(mut d, 82.0, 98.0), 0.3, 1.1, mut d)
+    ring(t, mut out, 0.002, pick(mut d, 46.0, 54.0), 0.45, 0.9)
+    click(t, mut out, second, pick(mut d, 900.0, 1300.0), 5.0, 1.0, mut d)
+    strike(t, mut out, second, ROCK, pick(mut d, 120.0, 160.0), 0.18, 0.7, mut d)
+    dull(t, mut out, 0.002, 0.16, 800.0, 1.8, mut d)
+    grains(t, mut out, 0.05, 0.6, 36u32, 400.0, 2600.0, 0.45, mut d)
+    for _i in 0u32..3u32 {
+        strike(t, mut out, pick(mut d, 0.22, 0.6), ROCK, pick(mut d, 320.0, 680.0), 0.04, 0.12, mut d)
+    }
+}

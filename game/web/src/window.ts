@@ -6,6 +6,7 @@ import { create_party } from './party/create_party.ts'
 import { update_stage } from './stage.ts'
 import { update_map } from './map/update_map.ts'
 import { update_icons } from './icons.ts'
+import { use_sounds } from './audio.ts'
 import { type CloudSync, createCloudSync } from './account.ts'
 import type { Words } from './save/types.ts'
 import type { Frame } from './types.ts'
@@ -49,6 +50,7 @@ export async function openWindow(source: Response | BufferSource, width: number,
   const wasm_version = read_wasm_version(source).catch(() => '')
   const game = open_game(await load_wasm(source), width, height, reduced)
   const { e, handle, guard } = game
+  use_sounds(e)
   let last_focus = 0n
   let last_focus_rev = 0n
   // host/start.ts cannot draw again before its first step

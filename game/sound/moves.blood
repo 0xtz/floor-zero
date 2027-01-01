@@ -1,0 +1,43 @@
+/// Boots on stone: a step, a jump, a landing, a dash. The cloak moves the air.
+namespace preview
+
+// kinds 0, 2, 4 are the left foot and 1, 3, 5 the right one, a little lower and grittier
+fn step_sound(t: Tape, mut out: [f32], kind: u32, mut d: Dice) {
+    let right = (kind % 2u32).to_f64()
+    let heel = pick(mut d, 0.001, 0.008)
+    click(t, mut out, heel, pick(mut d, 800.0, 1700.0), 3.0, 0.8, mut d)
+    strike(t, mut out, heel, LEATHER, pick(mut d, 120.0, 175.0) - right * 18.0, pick(mut d, 0.04, 0.065), pick(mut d, 0.25, 0.45), mut d)
+    strike(t, mut out, heel, ROCK, pick(mut d, 380.0, 640.0), 0.025, pick(mut d, 0.03, 0.1), mut d)
+    dull(t, mut out, heel, 0.035, 700.0, 0.9, mut d)
+    // the sole rolls down after the heel
+    let toe = heel + pick(mut d, 0.028, 0.055)
+    dull(t, mut out, toe, 0.03, pick(mut d, 1100.0, 1700.0), 0.35, mut d)
+    grains(t, mut out, heel, 0.085, 5u32 + kind % 2u32 * 4u32, 1200.0, 4200.0, 0.3, mut d)
+}
+
+fn jump_sound(t: Tape, mut out: [f32], mut d: Dice) {
+    // the push off: a scrape of the sole, then cloth in the air
+    click(t, mut out, 0.002, 1100.0, 4.0, 0.5, mut d)
+    strike(t, mut out, 0.002, LEATHER, pick(mut d, 140.0, 165.0), 0.05, 0.35, mut d)
+    grains(t, mut out, 0.002, 0.04, 6u32, 900.0, 3000.0, 0.3, mut d)
+    air(t, mut out, 0.015, pick(mut d, 0.16, 0.2), 420.0, pick(mut d, 850.0, 1100.0), 1.1, mut d)
+}
+
+fn land_sound(t: Tape, mut out: [f32], mut d: Dice) {
+    for foot in 0u32..2u32 {
+        let at = 0.002 + foot.to_f64() * pick(mut d, 0.014, 0.03)
+        click(t, mut out, at, pick(mut d, 800.0, 1300.0), 4.0, 0.6, mut d)
+        strike(t, mut out, at, LEATHER, pick(mut d, 88.0, 108.0), 0.1, 0.6, mut d)
+    }
+    dull(t, mut out, 0.002, 0.09, 600.0, 1.2, mut d)
+    // the buckles and the sword belt
+    strike(t, mut out, 0.035, PLATE, pick(mut d, 1150.0, 1500.0), 0.05, 0.05, mut d)
+    grains(t, mut out, 0.01, 0.13, 12u32, 1100.0, 4000.0, 0.25, mut d)
+}
+
+fn dash_sound(t: Tape, mut out: [f32], mut d: Dice) {
+    click(t, mut out, 0.002, 900.0, 4.0, 0.4, mut d)
+    grains(t, mut out, 0.002, 0.07, 12u32, 1500.0, 3800.0, 0.4, mut d)
+    air(t, mut out, 0.0, pick(mut d, 0.18, 0.22), pick(mut d, 1500.0, 1900.0), 480.0, 1.3, mut d)
+    dull(t, mut out, 0.005, 0.12, 380.0, 0.5, mut d)
+}
