@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">
+  <!-- dark teal dungeon backdrop -->
+  <rect width="16" height="16" fill="#10191c"/>
+  <!-- riveted copper frame -->
+  <rect x="0" y="0" width="16" height="1" fill="#7f6343"/>
+  <rect x="0" y="15" width="16" height="1" fill="#7f6343"/>
+  <rect x="0" y="0" width="1" height="16" fill="#7f6343"/>
+  <rect x="15" y="0" width="1" height="16" fill="#7f6343"/>
+  <!-- corner rivets -->
+  <rect x="0" y="0" width="2" height="2" fill="#c99658"/>
+  <rect x="14" y="0" width="2" height="2" fill="#c99658"/>
+  <rect x="0" y="14" width="2" height="2" fill="#c99658"/>
+  <rect x="14" y="14" width="2" height="2" fill="#c99658"/>
+  <!-- stone dungeon archway -->
+  <rect x="5" y="2" width="6" height="1" fill="#354c4a"/>
+  <rect x="3" y="3" width="2" height="2" fill="#354c4a"/>
+  <rect x="11" y="3" width="2" height="2" fill="#354c4a"/>
+  <rect x="2" y="5" width="2" height="9" fill="#2a3d3b"/>
+  <rect x="12" y="5" width="2" height="9" fill="#2a3d3b"/>
+  <!-- glowing emerald magic crystal -->
+  <rect x="5" y="6" width="6" height="5" fill="#3c8c5e"/>
+  <rect x="4" y="7" width="8" height="3" fill="#62d18c"/>
+  <rect x="5" y="7" width="2" height="2" fill="#a8f0c0"/>
+  <rect x="6" y="11" width="4" height="1" fill="#3c8c5e"/>
+  <!-- golden sword hilt and crossguard -->
+  <rect x="7" y="2" width="2" height="1" fill="#ffe39a"/>
+  <rect x="7" y="3" width="2" height="2" fill="#7f6343"/>
+  <rect x="5" y="5" width="6" height="1" fill="#f3c45d"/>
+  <!-- golden sword blade -->
+  <rect x="7" y="6" width="2" height="7" fill="#f3c45d"/>
+  <rect x="7" y="6" width="1" height="6" fill="#ffe39a"/>
+  <rect x="7" y="13" width="2" height="1" fill="#c99658"/>
+  <!-- gold sparkles -->
+  <rect x="11" y="6" width="1" height="1" fill="#ffe39a"/>
+  <rect x="4" y="11" width="1" height="1" fill="#ffe39a"/>
+</svg>

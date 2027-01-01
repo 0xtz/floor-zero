@@ -1,9 +1,13 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
+import { route_seo } from '../lib/seo'
 
 export const Route = createFileRoute('/privacy')({
-  head: () => ({
-    meta: [{ title: 'What we store · Floor Zero' }],
-  }),
+  head: () =>
+    route_seo({
+      title: 'What we store · Floor Zero',
+      description: 'What Floor Zero stores when you play as a guest or sign in with an account.',
+      path: '/privacy',
+    }),
   component: PrivacyPage,
 })
 

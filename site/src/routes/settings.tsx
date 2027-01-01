@@ -3,6 +3,7 @@ import { Link, createFileRoute, redirect, useNavigate } from '@tanstack/react-ro
 import { SpriteSheet } from '../components/sprite_sheet'
 import { auth_client } from '../lib/auth-client'
 import { auth_only_middleware, fetch_is_authenticated } from '../lib/auth-middleware'
+import { route_seo } from '../lib/seo'
 import type { HeroStatsRow } from '../lib/save-hero'
 import { AVATAR_OPTIONS, get_avatar_option, get_hero_skills } from '../shared/avatars'
 import { DEFAULT_SOUND, type SoundSettings, read_sound_settings, save_sound_settings } from '../shared/sound_settings'
@@ -16,9 +17,13 @@ export const Route = createFileRoute('/settings')({
       throw redirect({ to: '/login' })
     }
   },
-  head: () => ({
-    meta: [{ title: 'Settings · Floor Zero' }],
-  }),
+  head: () =>
+    route_seo({
+      title: 'Settings · Floor Zero',
+      description: 'Manage your Floor Zero hero name, avatar, and sound settings.',
+      path: '/settings',
+      is_no_index: true,
+    }),
   component: SettingsPage,
 })
 

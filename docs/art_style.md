@@ -326,3 +326,7 @@ Keep `explorer` as the built-in default. For each new starter character, generat
 Paste into the **hero, walking** prompt (`assets/heroes_map/<id>.jpg`) and replace the first line's outfit description with the row above; then attach the generated `<id>.jpg` when generating `<id>_1.jpg` with the **hero, attack, hurt and fall** prompt.
 
 All characters (built and planned, with outfit lines to paste): `docs/characters.md`.
+
+## Site SEO & favicon art
+- **OG social preview** (`assets/og_raw.jpg` -> `site/public/og.png`, `1200x630`): Deep Caves room backdrop (`assets/maps/deep_caves.jpg`) with explorer (`assets/heroes_map/explorer.jpg`) on the left, cave slimes (`assets/monsters/cave_slime.jpeg`) and emerald crystals on the right, riveted copper border, and centered gold pixel-art title `FLOOR ZERO` / `BROWSER DUNGEON RPG`.
+- **Favicon & app icon** (`assets/favicon_raw.jpg` -> `site/public/favicon.ico`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, plus hand-coded pixel-grid `site/public/favicon.svg`): 1:1 riveted copper frame over a dark teal stone archway with a downward golden sword piercing a glowing emerald crystal.

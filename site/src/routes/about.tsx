@@ -11,6 +11,7 @@ import { LoopSection } from '../components/loop_section'
 import { PlayCtaSection } from '../components/play_cta_section'
 import { SiteFooter } from '../components/site_footer'
 import { SkillsSection } from '../components/skills_section'
+import { route_seo } from '../lib/seo'
 import { POWER_MS } from '../shared/blood_numbers'
 
 const TITLE = 'About the game · Floor Zero'
@@ -18,9 +19,7 @@ const DESCRIPTION =
   'How Floor Zero works in simple words: keys, hero, skills, 10 floors, the Guild, helpers, playing with friends, titles and saving. With all the numbers.'
 
 export const Route = createFileRoute('/about')({
-  head: () => ({
-    meta: [{ title: TITLE }, { name: 'description', content: DESCRIPTION }],
-  }),
+  head: () => route_seo({ title: TITLE, description: DESCRIPTION, path: '/about' }),
   component: AboutPage,
 })
 

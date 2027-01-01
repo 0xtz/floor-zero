@@ -2,6 +2,7 @@ import { type FormEvent, useCallback, useEffect, useState } from 'react'
 import { Link, createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
 import { auth_client } from '../lib/auth-client'
 import { fetch_is_authenticated, guest_only_middleware } from '../lib/auth-middleware'
+import { route_seo } from '../lib/seo'
 
 type AuthMode = 'signin' | 'signup'
 
@@ -34,9 +35,13 @@ export const Route = createFileRoute('/login')({
       throw redirect({ to: '/' })
     }
   },
-  head: () => ({
-    meta: [{ title: 'Sign in · Floor Zero' }],
-  }),
+  head: () =>
+    route_seo({
+      title: 'Sign in · Floor Zero',
+      description: 'Sign in or create an account to save your Floor Zero hero and play with friends.',
+      path: '/login',
+      is_no_index: true,
+    }),
   component: LoginPage,
 })
 

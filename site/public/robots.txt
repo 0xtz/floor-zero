@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /login
+Disallow: /settings
+
+Sitemap: https://floor-zero.0xtz.me/sitemap.xml

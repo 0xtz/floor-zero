@@ -29,8 +29,10 @@ const MIME_TYPES: Record<string, string> = {
   '.svg': 'image/svg+xml',
   '.txt': 'text/plain; charset=utf-8',
   '.wasm': 'application/wasm',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.webp': 'image/webp',
   '.woff2': 'font/woff2',
+  '.xml': 'application/xml; charset=utf-8',
 }
 
 const COMPRESSIBLE_EXTS = new Set([
@@ -42,6 +44,8 @@ const COMPRESSIBLE_EXTS = new Set([
   '.svg',
   '.txt',
   '.wasm',
+  '.webmanifest',
+  '.xml',
 ])
 
 const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable'
