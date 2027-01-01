@@ -3,6 +3,5 @@
   "framework": null,
   "bunVersion": "1.4.x",
   "ignoreCommand": "[ \"$VERCEL_GIT_COMMIT_REF\" != main ] && [ -z \"$VERCEL_GIT_PULL_REQUEST_ID\" ]",
-  "installCommand": "bunx bun@1.5.0 install --frozen-lockfile",
   "buildCommand": "cd .. && ./run.sh vercel-build"
 }
