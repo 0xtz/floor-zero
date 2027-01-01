@@ -27,13 +27,15 @@ assert.deepEqual([0, 40, 80, 300, SWING_MS - 1].map(swing_pose), [0, 1, 2, 3, 3]
 assert.deepEqual(trail_ends(0), { head: 0, tail: 0 })
 assert.deepEqual(trail_ends(TRAIL_END_MS), { head: 1, tail: 1 })
 
-// j j j j: plain, trail, plain, trail. the same through a whole swing
+// some swings have a trail, by luck, and it stays the same through a whole swing
 const beat = new_beat()
-const swing = (is_power = false) => {
-  const shown = [0, 16, 75, 75, 70, 200, SWING_MS].map(ms => next_beat(beat, ms, is_power))
+const swing = (luck: number, is_power = false) => {
+  const shown = [0, 16, 75, 75, 70, 200, SWING_MS].map(ms => next_beat(beat, ms, is_power, () => luck))
   assert.equal(new Set(shown).size, 1, 'it does not change during a swing')
   return shown[0]
 }
-assert.deepEqual([swing(), swing(), swing(), swing()], [false, true, false, true])
-assert.deepEqual([swing(), swing(true), swing()], [false, true, true], 'a Power Strike does not count')
+assert.deepEqual([0.9, 0.9, 0.9, 0.9, 0.9].map(luck => swing(luck)), [false, false, false, true, false], 'never more than 3 plain')
+assert.deepEqual([0, 0, 0, 0].map(luck => swing(luck)), [true, true, false, true], 'never more than 2 trails')
+assert.equal(swing(0.9, true), true, 'a Power Strike always has one')
+assert.equal(swing(0.9), false)
 console.log('ok')

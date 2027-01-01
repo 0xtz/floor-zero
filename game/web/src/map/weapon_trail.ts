@@ -99,12 +99,21 @@ export function trail_ends(ms: number) {
 
 // the picture is made for looking right. down, up, right, left: as the sword goes in the sprites
 export const TRAIL_TURN = ['rotate(90deg) scaleY(-1)', 'rotate(-90deg)', '', 'scaleX(-1)']
-// every second swing leaves a trail: plain, trail, plain, trail. a Power Strike always does and does not count
-export interface Beat { swing_ms: number; has_trail: boolean }
-export const new_beat = (): Beat => ({ swing_ms: SWING_MS, has_trail: true })
-export function next_beat(beat: Beat, ms: number, is_power: boolean) {
+// some swings leave a trail, by luck. a Power Strike always does and does not count
+const TRAIL_CHANCE = 0.4
+// luck may not give more of the same in a row
+const MOST_PLAIN = 3
+const MOST_TRAILS = 2
+export interface Beat { swing_ms: number; has_trail: boolean; in_a_row: number }
+export const new_beat = (): Beat => ({ swing_ms: SWING_MS, has_trail: false, in_a_row: 0 })
+export function next_beat(beat: Beat, ms: number, is_power: boolean, luck = Math.random) {
   // far back is a new swing. a little back is only a correction of the party server
-  if (beat.swing_ms - ms > SWING_MS / 2 && !is_power) beat.has_trail = !beat.has_trail
+  if (beat.swing_ms - ms > SWING_MS / 2 && !is_power) {
+    const is_enough = beat.in_a_row >= (beat.has_trail ? MOST_TRAILS : MOST_PLAIN)
+    const has_trail = is_enough ? !beat.has_trail : luck() < TRAIL_CHANCE
+    beat.in_a_row = has_trail === beat.has_trail ? beat.in_a_row + 1 : 1
+    beat.has_trail = has_trail
+  }
   beat.swing_ms = ms
   return is_power || beat.has_trail
 }
