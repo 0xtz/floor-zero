@@ -4,7 +4,7 @@ Since 2026-12-30: https://floor-zero.0xtz.me, also https://floor-zero-eight.verc
 Site, game, login and saves are on Vercel. Party rooms need a server that stays on: that is Railway, and it does nothing else (step 031, below).
 
 ## Release
-A push or a merge to `main` releases the real site: Vercel builds it (`vercel.json`). Railway does the same for the party rooms.
+A push or a merge to `main` releases the real site: Vercel builds it (`site/vercel.json`, the project's Root Directory on Vercel is `site`). Railway does the same for the party rooms.
 A pull request gets its own test page. It has no database and no login, only Production has those variables: play as a guest there.
 Other branches build nothing.
 

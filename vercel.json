@@ -1,7 +1,0 @@
-{
-  "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": null,
-  "ignoreCommand": "[ \"$VERCEL_GIT_COMMIT_REF\" != main ] && [ -z \"$VERCEL_GIT_PULL_REQUEST_ID\" ]",
-  "installCommand": "npm install --prefix /tmp/bun bun@1.5.0 && /tmp/bun/node_modules/.bin/bun install --cwd site --frozen-lockfile",
-  "buildCommand": "PATH=/tmp/bun/node_modules/.bin:$PATH ./run.sh vercel-build && rm -rf .vercel/output && mkdir -p .vercel && mv site/.vercel/output .vercel/output"
-}

@@ -57,7 +57,7 @@ cmd_online() {
     "${image_name}"
 }
 
-# makes the finished site in site/.vercel/output. vercel.json runs this too, for the test page of a pull request
+# makes the finished site in site/.vercel/output. site/vercel.json runs this too, for the test page of a pull request
 cmd_vercel_build() {
   (
     cd site
