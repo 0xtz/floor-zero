@@ -103,7 +103,7 @@ export function draw_held(feel: FoeFeel, now: number, x: number, y: number, row:
   return feel
 }
 
-// the time of the hero's swing as it is drawn. the hit came `held_at` ms into the swing
+// the time of the hero's swing as it is drawn. it is held `held_at` ms into the swing
 export function held_swing(stop: Stop & { held_at: number }, now: number, swing_ms: number) {
   // a new swing or the end of this one is shown at once
   if (swing_ms < stop.held_at || swing_ms >= SWING_MS) return swing_ms

@@ -9,15 +9,16 @@ import { find_sheet, paint, preload } from './art.ts'
 import { add_shake, follow, shake_offset } from './camera.ts'
 import { forget_early } from './early.ts'
 import {
-  box, guild_spot, heal_spot, helpers, make, me, mumble, offers, power, prompt, prompt_text, slash,
+  box, guild_spot, heal_spot, helpers, make, me, mumble, offers, power, prompt, prompt_text,
   stairs, stairs_wait, world,
 } from './elements.ts'
 import { HIT_STOP_MS, MY_HIT_PX, POWER_STOP_MS, held_swing, stop_foe, track_foes } from './hit_feel.ts'
 import { BODIES, OTHER_BODY, draw_foe } from './monsters.ts'
 import { MUMBLE, WAVE_MS, draw_mumble } from './mumble.ts'
 import { HERO_PX, draw_helper, draw_offer, draw_person, draw_skills, dress, move_person } from './people.ts'
-import { SWING_ANGLE, draw_prop } from './props.ts'
+import { draw_prop } from './props.ts'
 import { build_room } from './room.ts'
+import { REACH_MS } from './weapon_trail.ts'
 import { burst, clear_sparks, draw_sparks } from './sparks.ts'
 import { GUILD_GROWTH, PLACES, SCENE_AT_DOOR } from './rules.ts'
 import { feel, foes, last_drawn, props, reduced_motion, screen, stones, talk } from './state.ts'
@@ -25,7 +26,6 @@ import { feel, foes, last_drawn, props, reduced_motion, screen, stones, talk } f
 const STEP_PX = 60 // ground covered between two step sounds
 const SLAM_FELT_PX = 250 // a slam this close shakes my camera
 const CRASH_FELT_PX = 700 // and a brute that runs into a wall this close
-const SWING_SHOWN_MS = 170
 // this close to the Guild's door its pictures are loaded
 const GUILD_LOAD_PX = 130
 // kinds of stones that are not a monster's own, 0 and 1 are the monster that dropped it
@@ -35,7 +35,7 @@ const STONES: Record<number, string | undefined> = { 2: 'is_crystal', 3: 'is_fan
 connect_mute_key()
 
 export function build(name: string) {
-  world.append(stairs, stairs_wait, heal_spot, guild_spot, prompt, mumble, me.shadow, me.trail, me.rage, me.el, slash, me.guard)
+  world.append(stairs, stairs_wait, heal_spot, guild_spot, prompt, mumble, me.shadow, me.trail, me.rage, me.el, me.slash, me.guard)
   dress(me, name)
 }
 
@@ -88,7 +88,9 @@ function feel_hits(now: number, list: number[], is_new_room: boolean, swing_ms: 
     if (!is_still) sparks(i, is_my_hit && is_power ? 8 : 5, false)
   }
   if (is_mine) {
-    Object.assign(feel.hero, { at: now, ms: is_power ? POWER_STOP_MS : HIT_STOP_MS, held_at: swing_ms })
+    // he holds still with the sword stretched out, not while it is pulled back
+    const wait = Math.max(0, REACH_MS - swing_ms)
+    Object.assign(feel.hero, { at: now + wait, ms: is_power ? POWER_STOP_MS : HIT_STOP_MS, held_at: swing_ms + wait })
     if (is_power) add_shake(feel.shake, now, 5, 180)
   }
   if (safe_ms > old.safe_ms || fall_ms > 0 && old.fall_ms === 0) {
@@ -189,13 +191,6 @@ export function draw(now: number, state: number[], wants_to_walk: boolean) {
   feel_hits(now, state.slice(TICK_HEADER, TICK_HEADER + count * FOE_SIZE), is_new_room, swing_ms, is_power === 1, safe_ms, fall_ms)
   const shown_swing = held_swing(feel.hero, now, swing_ms)
 
-  // the action sheet shows the sword itself, only the all around power ring is still needed
-  slash.hidden = shown_swing >= SWING_SHOWN_MS || fall_ms > 0 || (!!me.action_sheet && !is_power)
-  slash.classList.toggle('is_power', is_power === 1)
-  slash.style.opacity = String(1 - shown_swing / SWING_SHOWN_MS / 2)
-  slash.style.zIndex = String(Math.round(y) + 1)
-  slash.style.transform = `translate(${x}px, ${y - 28 - height}px) rotate(${SWING_ANGLE[facing] + (shown_swing / SWING_SHOWN_MS - 0.5) * 80}deg)`
-
   for (let i = 0; i < count; i++) draw_foe(i, now, state.slice(TICK_HEADER + i * FOE_SIZE, TICK_HEADER + (i + 1) * FOE_SIZE))
   for (const { el, foe_shadow, bar, crack, ring, stars } of foes.splice(count)) { stars.remove(); el.remove(); foe_shadow.remove(); bar.remove(); crack.remove(); ring.remove() }
 
@@ -248,6 +243,6 @@ export function draw(now: number, state: number[], wants_to_walk: boolean) {
   for (const [name, voice] of find_sounds(last_drawn.heard, next_heard)) play(name, voice)
   last_drawn.heard = next_heard
 
-  draw_person(me, { facing, height, swing_ms: shown_swing, safe_ms, fall_ms, dash })
+  draw_person(me, { facing, height, swing_ms: shown_swing, is_power: is_power === 1, safe_ms, fall_ms, dash })
   draw_sparks(now)
 }

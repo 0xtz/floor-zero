@@ -139,21 +139,10 @@
   background-repeat: no-repeat;
 }
 
+/* the trail of a weapon, drawn by map/weapon_trail.ts */
 .map_slash {
-  width: 105px;
-  height: 105px;
-  margin: -53px 0 0 -53px;
-  box-sizing: border-box;
-  border: 8px solid transparent;
-  border-right-color: #f7dc96;
-  border-radius: 50%;
-}
-
-.map_slash.is_power {
-  width: 156px;
-  height: 156px;
-  margin: -78px 0 0 -78px;
-  border-color: var(--color_gold);
+  image-rendering: pixelated;
+  pointer-events: none;
 }
 
 .map_power {

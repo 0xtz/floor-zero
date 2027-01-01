@@ -5,7 +5,7 @@ import { FLASH_MS, HERO_COLORS } from './people.ts'
 import { PROPS } from './rules.ts'
 import { last_drawn, props, reduced_motion } from './state.ts'
 
-export const SWING_ANGLE = [90, -90, 0, 180]
+const SWING_ANGLE = [90, -90, 0, 180]
 const EXPLOSION_MS = 300
 const CHEST_OPEN_MS = 1500
 

@@ -9,6 +9,7 @@ export interface Person {
   root: HTMLElement
   shadow: HTMLElement
   el: HTMLElement
+  slash: HTMLCanvasElement
   name: string
   sheet: Sheet | null | undefined
   action_sheet: Sheet | null | undefined
@@ -34,7 +35,7 @@ export interface Helper extends Person {
   face_fill: HTMLElement
 }
 export interface Offer extends Person { sign: HTMLElement; title: string }
-export interface Pose { facing: number; height?: number; swing_ms?: number; safe_ms?: number; fall_ms?: number; dash?: number }
+export interface Pose { facing: number; height?: number; swing_ms?: number; is_power?: boolean; safe_ms?: number; fall_ms?: number; dash?: number }
 export interface Room { cols: number; tiles: string }
 // a friend in a party: what the numbers of read_surface_tick do not say
 export interface HelperOverlay { is_down: boolean; is_lost: boolean; fall_left_ms: number; revive_part: number; hide_hp?: boolean }

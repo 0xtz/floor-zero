@@ -9,7 +9,7 @@
     "start": "bun server.ts",
     "db:migrate": "bun db/migrate.ts",
     "test": "DATABASE_URL= bun test ./api.test.ts ./server.test.ts ./party.test.ts ./src/lib/save-hero.test.ts ./src/rooms/lobby.test.ts ./src/rooms/lobby_limits.test.ts ./src/rooms/lobby_helpers.test.ts ./src/rooms/lobby_town.test.ts ./src/rooms/party_game.test.ts ./src/rooms/ticket.test.ts",
-    "test:game": "bun ../game/web/src/save/decide.test.ts && bun ../game/web/src/save/sync.test.ts && bun ../game/web/src/save/save_slot.test.ts && bun ../game/web/src/save/party_sync.test.ts && bun ../game/web/src/same_numbers.test.ts && bun ../game/web/src/party.test.ts && bun ../game/web/src/party/town.test.ts && bun ../game/web/src/sound.test.ts && bun ../game/web/src/helper.test.ts && bun ../game/web/src/map/hit_feel.test.ts",
+    "test:game": "bun ../game/web/src/save/decide.test.ts && bun ../game/web/src/save/sync.test.ts && bun ../game/web/src/save/save_slot.test.ts && bun ../game/web/src/save/party_sync.test.ts && bun ../game/web/src/same_numbers.test.ts && bun ../game/web/src/party.test.ts && bun ../game/web/src/party/town.test.ts && bun ../game/web/src/sound.test.ts && bun ../game/web/src/helper.test.ts && bun ../game/web/src/map/hit_feel.test.ts && bun ../game/web/src/map/weapon_trail.test.ts",
     "typecheck": "tsc --noEmit && tsc -p ../game/web"
   },
   "dependencies": {

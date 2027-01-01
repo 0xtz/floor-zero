@@ -203,6 +203,7 @@ One package, one `namespace preview`: a folder only says where to look. Each fil
 - [room.ts](../game/web/src/map/room.ts) — The room: its picture, its light, and what hides who stands behind it.
 - [rules.ts](../game/web/src/map/rules.ts) — What the map reads out of read_surface_tick, and the keys to walk. numbers Blood knows too are in site/src/shared/blood_numbers.ts.
 - [sparks.ts](../game/web/src/map/sparks.ts) — Sparks where a monster is hit.
+- [weapon_trail.ts](../game/web/src/map/weapon_trail.ts) — The trail of each weapon, and when each pose of a swing is shown.
 - [state.ts](../game/web/src/map/state.ts) — What the map remembers from one frame to the next.
 - [types.ts](../game/web/src/map/types.ts) — Who and what is on the map, and what the map asks the game.
 - [update_map.ts](../game/web/src/map/update_map.ts) — Runs the map: each frame it sends the held keys to Blood and draws the answer.

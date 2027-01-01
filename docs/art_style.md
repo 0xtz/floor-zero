@@ -301,6 +301,7 @@ Titles, records, monster rush, quest board, Guild rank and secret rooms need no 
 Keep `explorer` as the built-in default. For each new starter character, generate 2 matching sheets with `assets/heroes_map/explorer.jpg` attached as style reference:
 1. `assets/heroes_map/<id>.jpg` — walking sheet (`1664x1248`, 4 columns x 3 rows, `#FF00FF` background)
 2. `assets/heroes_map/<id>_1.jpg` — attack, hurt and fall sheet (`1:1`, 4 columns x 4 rows, `#FF00FF` background)
+3. No picture: a line in `WEAPONS` (`game/web/src/map/weapon_trail.ts`) for the trail of the weapon. The code draws it in the hero's two colors (`HERO_COLORS`)
 
 | ID | Gender | Visual silhouette | Colors |
 |---|---|---|---|

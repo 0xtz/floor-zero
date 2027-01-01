@@ -5,6 +5,7 @@ import { find_sheet, paint, preload } from './art.ts'
 import { faces, helpers, make, make_person, me, offers } from './elements.ts'
 import { DASHES, GUARDS, IS_ANGRY, IS_DOWN, IS_HIT, WALKS } from './rules.ts'
 import { last_drawn, reduced_motion, screen } from './state.ts'
+import { TRAIL_TURN, draw_trail, has_trail, swing_pose } from './weapon_trail.ts'
 import type { HelperOverlay, Person, Pose } from './types.ts'
 
 // body of each hero in art pixels, so all of them stand 64 px tall on screen
@@ -20,7 +21,9 @@ export const HERO_COLORS: Record<string, [string, string]> = {
 }
 const WALK_POSE_PX = 15 // ground covered by each of the 4 leg poses, so the feet do not slide
 const ROW = [0, 1, 2, 2] // hero sheet row for facing down, up, right, left (left is right, flipped)
+const UP = 1
 const LEFT = 3
+const CHEST_PX = 28 // the middle of a swing, over his feet
 const RANKS = 'FEDCBAS'
 const FACE_PX = 36 // width of a face under my bars, same as .map_face in styles/people.css
 const FACE_ART_PX = 26 // how much of the hero picture it shows
@@ -51,7 +54,7 @@ export function move_person(person: Person, x: number, y: number, wants_to_walk:
   person.y = y
 }
 
-export function draw_person(person: Person, { facing, height = 0, swing_ms = SWING_MS, safe_ms = 0, fall_ms = 0, dash = 0 }: Pose) {
+export function draw_person(person: Person, { facing, height = 0, swing_ms = SWING_MS, is_power = false, safe_ms = 0, fall_ms = 0, dash = 0 }: Pose) {
   const { shadow, el, sheet, action_sheet, is_walking, walked_px } = person
   if (!sheet) return
   // whole pixels like the camera, or he trembles while it follows him
@@ -70,7 +73,7 @@ export function draw_person(person: Person, { facing, height = 0, swing_ms = SWI
     else if (is_hurt) { row = 3; pose = 0 }
     // the sword stays stretched out while he rushes
     else if (dash > 0) pose = 2
-    else pose = Math.floor(swing_ms / SWING_MS * 4)
+    else pose = swing_pose(swing_ms)
   }
   const shown = is_acting ? action_sheet! : sheet
   // both sheets fill the same box on screen, even if their pixels differ in size
@@ -84,6 +87,16 @@ export function draw_person(person: Person, { facing, height = 0, swing_ms = SWI
   el.style.transformOrigin = `50% ${feet}px`
   el.style.transform = `translate(${x - cell / 2}px, ${y - feet - height}px) scale(${facing === LEFT ? -1 : 1}, ${1 - breath})`
   el.style.zIndex = String(y)
+  const { slash } = person
+  slash.hidden = !has_trail(swing_ms) || fall_ms > 0 || is_hurt || dash > 0
+  if (!slash.hidden) {
+    draw_trail(slash, person.name, HERO_COLORS[person.name] ?? HERO_COLORS.explorer, swing_ms, is_power, reduced_motion.matches)
+    slash.style.transform = `translate(${x}px, ${y - CHEST_PX - height}px) ${is_power ? '' : TRAIL_TURN[facing]}`
+    // he looks away from us: it is behind him
+    slash.style.zIndex = String(facing === UP ? y - 1 : y + 1)
+    // mine is the one to see
+    slash.style.opacity = person === me ? '0.95' : '0.6'
+  }
   el.classList.toggle('is_hurt', is_hurt)
   el.classList.toggle('is_safe', safe_ms > 0 && fall_ms === 0)
 }

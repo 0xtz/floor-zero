@@ -1,0 +1,102 @@
+// what a weapon leaves in the air: a shape for each kind of weapon, in the colors of who swings it.
+// drawn pixel by pixel, so it looks like the sprites. no page in here, see weapon_trail.test.ts
+import { SWING_MS } from '../../../../site/src/shared/blood_numbers.ts'
+
+// how long the sword is pulled back, and when it is stretched out and back again. the cut itself is the shortest
+export const CUT_MS = 30
+export const REACH_MS = 75
+const BACK_MS = 240
+export const TRAIL_END_MS = 230
+const TAIL_MS = 50 // the tail starts this long after the head
+
+export const swing_pose = (ms: number) => ms < CUT_MS ? 0 : ms < REACH_MS ? 1 : ms < BACK_MS ? 2 : 3
+
+// pixels of the trail picture, he stands in its middle. one is as big as a pixel of a hero
+export const TRAIL_SIZE = 116
+export const TRAIL_SCALE = 1.36
+const POWER_REACH = 56 // a Power Strike goes all around, this far
+
+type Shape = 'cut' | 'twin' | 'stab' | 'magic' | 'fan'
+// `reach` is how far the tip gets, `wide` how thick the trail is at most. `from` and `to` are degrees: 0 is ahead, -90 over his head
+interface Weapon { shape: Shape; reach: number; wide: number; from: number; to: number }
+const SWORD: Weapon = { shape: 'cut', reach: 34, wide: 8, from: -115, to: 50 }
+const SABER: Weapon = { shape: 'cut', reach: 36, wide: 5, from: -125, to: 65 }
+const GREATSWORD: Weapon = { shape: 'cut', reach: 41, wide: 14, from: -130, to: 60 }
+const STAFF: Weapon = { shape: 'magic', reach: 37, wide: 12, from: -115, to: 55 }
+export const WEAPONS: Record<string, Weapon | undefined> = {
+  explorer: SWORD, moss_scout: SWORD, iron_delver: SWORD, lantern_sage: SWORD,
+  ember_blade: SABER, dusk_blade: { ...SABER, reach: 40 }, rose_blade: { ...SABER, wide: 4 }, spark_runner: { ...SABER, reach: 32 },
+  giant_sword: GREATSWORD, forge_smith: { ...GREATSWORD, reach: 39, wide: 11 }, axe_bulwark: { ...GREATSWORD, reach: 37, wide: 17 },
+  twin_blades: { ...SABER, shape: 'twin', wide: 6 },
+  wind_rapier: { ...SABER, shape: 'stab', reach: 44, wide: 4 }, gold_captain: { ...SABER, shape: 'stab', reach: 50, wide: 5 },
+  // a crossbow: the thin line of its bolt
+  pack_scout: { ...SABER, shape: 'stab', reach: 54, wide: 2 },
+  green_archmage: STAFF, dawn_patron: { ...STAFF, reach: 34, wide: 9 },
+  gold_fox: { shape: 'fan', reach: 38, wide: 18, from: -75, to: 75 },
+}
+
+// 0 nothing, 1 his color, 2 his light color, 3 white. `along` is 0 at the tail and 1 at the head, `deep` 0 at the edge and 1 inside
+const shade = (along: number, deep: number) => along > 0.55 && deep < 0.35 ? 3 : along > 0.25 && deep < 0.7 ? 2 : 1
+
+// the color of the pixel at x, y from his middle, when he looks to the right. head and tail are 0..1 of the way
+export function trail_pixel(weapon: Weapon, x: number, y: number, head: number, tail: number, is_power = false): number {
+  if (head <= tail) return 0
+  const { shape } = weapon
+  if (shape === 'stab' && !is_power) {
+    const along = (x / weapon.reach - 0.25) / 0.75
+    const part = (along - tail) / (head - tail)
+    if (part < 0 || part > 1) return 0
+    // thickest shortly before the tip
+    const half = weapon.wide * (part < 0.8 ? part / 0.8 : (1 - part) / 0.2)
+    return Math.abs(y) > half ? 0 : shade(part, Math.abs(y) / (half + 0.01))
+  }
+  if (shape === 'twin' && !is_power) {
+    const one: Weapon = { ...weapon, shape: 'cut' }
+    return Math.max(trail_pixel(one, x, y, head, tail), trail_pixel(one, x, -y, head, tail))
+  }
+  const reach = is_power ? POWER_REACH : weapon.reach
+  const from = weapon.from
+  const turn = is_power ? 360 : weapon.to - from
+  const angle = Math.atan2(y, x) * 180 / Math.PI
+  const part = ((((angle - from) % 360 + 360) % 360) / turn - tail) / (head - tail)
+  if (part < 0 || part > 1) return 0
+  // thin at the tail, thick at the head, and the head is round
+  const wide = weapon.wide * part ** 0.8 * Math.min(1, Math.sqrt((1 - part) * 8))
+  const in_from_edge = reach - Math.hypot(x, y)
+  if (in_from_edge < 0 || in_from_edge > Math.max(1, wide)) return 0
+  const deep = in_from_edge / Math.max(1, wide)
+  // a fan moves air: three thin lines
+  if (shape === 'fan') return in_from_edge % 7 < 2.5 ? shade(part, deep) : 0
+  // light falls apart into sparks of 2 pixels, most of them at the tail
+  if (shape === 'magic') {
+    const noise = Math.abs(Math.sin(Math.floor(x / 2) * 12.9898 + Math.floor(y / 2) * 78.233) * 43758.5453) % 1
+    if (noise > part * 1.1) return 0
+  }
+  return shade(part, deep)
+}
+
+// `ms` is the time of the swing. is_still: the whole shape at once, without moving
+export function draw_trail(canvas: HTMLCanvasElement, name: string, [color, light]: [string, string], ms: number, is_power: boolean, is_still: boolean) {
+  const ctx = canvas.getContext('2d')!
+  ctx.clearRect(0, 0, TRAIL_SIZE, TRAIL_SIZE)
+  const weapon = WEAPONS[name] ?? SWORD
+  const { head, tail } = is_still ? { head: 1, tail: 0 } : trail_ends(ms)
+  const colors = ['', color, light, '#ffffff']
+  const half = TRAIL_SIZE / 2
+  for (let y = 0; y < TRAIL_SIZE; y++) for (let x = 0; x < TRAIL_SIZE; x++) {
+    const shown = trail_pixel(weapon, x - half + 0.5, y - half + 0.5, head, tail, is_power)
+    if (shown === 0) continue
+    ctx.fillStyle = colors[shown]
+    ctx.fillRect(x, y, 1, 1)
+  }
+}
+
+// the head is at the end when the sword is stretched out, the tail follows more slowly
+export function trail_ends(ms: number) {
+  const part = (from: number, to: number) => Math.min(1, Math.max(0, (ms - from) / (to - from)))
+  return { head: part(0, REACH_MS), tail: part(TAIL_MS, TRAIL_END_MS) ** 1.5 }
+}
+
+// the picture is made for looking right. down, up, right, left: as the sword goes in the sprites
+export const TRAIL_TURN = ['rotate(90deg) scaleY(-1)', 'rotate(-90deg)', '', 'scaleX(-1)']
+export const has_trail = (ms: number) => ms < Math.min(TRAIL_END_MS, SWING_MS)
