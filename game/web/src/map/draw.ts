@@ -6,17 +6,21 @@ import { connect_mute_key, play, play_music } from '../audio.ts'
 import { find_sounds } from '../sound.ts'
 import { get_zoom } from '../zoom.ts'
 import { find_sheet, paint, preload } from './art.ts'
+import { add_shake, follow, shake_offset } from './camera.ts'
+import { forget_early } from './early.ts'
 import {
   box, guild_spot, heal_spot, helpers, make, me, mumble, offers, power, prompt, prompt_text, slash,
   stairs, stairs_wait, world,
 } from './elements.ts'
+import { HIT_STOP_MS, MY_HIT_PX, POWER_STOP_MS, held_swing, stop_foe, track_foes } from './hit_feel.ts'
 import { BODIES, OTHER_BODY, draw_foe } from './monsters.ts'
 import { MUMBLE, WAVE_MS, draw_mumble } from './mumble.ts'
 import { HERO_PX, draw_helper, draw_offer, draw_person, draw_skills, dress, move_person } from './people.ts'
 import { SWING_ANGLE, draw_prop } from './props.ts'
 import { build_room } from './room.ts'
+import { burst, clear_sparks, draw_sparks } from './sparks.ts'
 import { GUILD_GROWTH, PLACES, SCENE_AT_DOOR } from './rules.ts'
-import { foes, last_drawn, props, reduced_motion, screen, stones, talk } from './state.ts'
+import { feel, foes, last_drawn, props, reduced_motion, screen, stones, talk } from './state.ts'
 
 const STEP_PX = 60 // ground covered between two step sounds
 const SWING_SHOWN_MS = 170
@@ -46,6 +50,37 @@ const camera = (at: number, view: number, room: number) => room <= view
   ? Math.round((room - view) / 2)
   : Math.round(Math.min(Math.max(at - view / 2, 0), room - view))
 
+// what the monsters that lost hp and my own hurt look like. last_drawn.heard is still the frame before
+function feel_hits(now: number, list: number[], is_new_room: boolean, swing_ms: number, is_power: boolean, safe_ms: number, fall_ms: number) {
+  const hits = track_foes(feel.foes, list)
+  const old = last_drawn.heard
+  if (is_new_room || !old) return
+  const is_still = reduced_motion.matches
+  const is_swung = swing_ms < old.swing_ms
+  let is_mine = false
+  for (const i of hits.hurt) {
+    const [kind, x, y] = list.slice(i * FOE_SIZE, i * FOE_SIZE + 3)
+    // in a party a friend or a helper may have hit it: my swing and camera stay as they are then
+    const is_my_hit = is_swung && Math.hypot(x - me.x, y - me.y) < MY_HIT_PX
+    is_mine ||= is_my_hit
+    stop_foe(feel.foes[i], now, is_my_hit && is_power ? POWER_STOP_MS : HIT_STOP_MS)
+    if (is_still) continue
+    // away from whoever stands closest, that is who hit it
+    const from = [me, ...helpers].reduce((a, b) => Math.hypot(x - a.x, y - a.y) <= Math.hypot(x - b.x, y - b.y) ? a : b)
+    const art = last_drawn.monsters[kind]
+    const up = art ? art.tall * art.scale / 2 : 20
+    burst(now, x, y - up, from.x, from.y - up, is_my_hit && is_power ? 8 : 5)
+  }
+  if (is_mine) {
+    Object.assign(feel.hero, { at: now, ms: is_power ? POWER_STOP_MS : HIT_STOP_MS, held_at: swing_ms })
+    if (is_power) add_shake(feel.shake, now, 5, 180)
+  }
+  if (safe_ms > old.safe_ms || fall_ms > 0 && old.fall_ms === 0) {
+    const is_boss_hit = hits.is_strike && screen.game.map().endsWith('_boss')
+    add_shake(feel.shake, now, is_boss_hit ? 5 : 3, is_boss_hit ? 180 : 120)
+  }
+}
+
 // `state` is what read_surface_tick writes, in the same order
 export function draw(now: number, state: number[], wants_to_walk: boolean) {
   const [exact_x, exact_y, facing, height, swing_ms, is_power, safe_ms, stairs_x, stairs_y, stairs_state, next_floor, power_part, count, fall_ms, heal_x, heal_y, ui_rev, guild_x, guild_y, stone_count, prop_count, next_scene, guard_ms, rage_ms, dash] = state
@@ -69,6 +104,10 @@ export function draw(now: number, state: number[], wants_to_walk: boolean) {
     talk.wave_ms = WAVE_MS
     talk.talk_ms = talk.old_place = 0
     me.painted = null
+    feel.foes.length = 0
+    feel.hero.at = feel.shake.at = -Infinity
+    clear_sparks()
+    forget_early()
     for (const person of [me, ...helpers]) {
       person.trail.hidden = true
       person.dash_seen = -Infinity
@@ -90,8 +129,12 @@ export function draw(now: number, state: number[], wants_to_walk: boolean) {
   const view_w = screen.box_width || box.clientWidth
   const view_h = screen.box_height || box.clientHeight
   const zoom = Math.max(view_w / 1920, view_h / 1344, 0.96) * (get_zoom() / 100)
-  const cam_x = camera(x, view_w / zoom, screen.size.width)
-  const cam_y = camera(y, view_h / zoom, screen.size.height)
+  const is_still = reduced_motion.matches
+  follow(feel.camera, now, exact_x, exact_y, view_w / zoom, view_h / zoom, is_new_room || is_still)
+  // the rush warning shakes the room by itself, see styles/danger.css
+  const [shake_x, shake_y] = is_still || rush_state === 1 ? [0, 0] : shake_offset(feel.shake, now)
+  const cam_x = camera(x + feel.camera.shown_x, view_w / zoom, screen.size.width) + shake_x
+  const cam_y = camera(y + feel.camera.shown_y, view_h / zoom, screen.size.height) + shake_y
   world.style.transformOrigin = '0 0'
   world.style.transform = `scale(${zoom}) translate(${-cam_x}px, ${-cam_y}px)`
   stairs.hidden = stairs_state === 0 || last_drawn.is_in_guild
@@ -127,12 +170,15 @@ export function draw(now: number, state: number[], wants_to_walk: boolean) {
   power.style.width = `${power_part * 100}%`
   power.classList.toggle('is_ready', power_part === 1)
 
+  feel_hits(now, state.slice(TICK_HEADER, TICK_HEADER + count * FOE_SIZE), is_new_room, swing_ms, is_power === 1, safe_ms, fall_ms)
+  const shown_swing = held_swing(feel.hero, now, swing_ms)
+
   // the action sheet shows the sword itself, only the all around power ring is still needed
-  slash.hidden = swing_ms >= SWING_SHOWN_MS || fall_ms > 0 || (!!me.action_sheet && !is_power)
+  slash.hidden = shown_swing >= SWING_SHOWN_MS || fall_ms > 0 || (!!me.action_sheet && !is_power)
   slash.classList.toggle('is_power', is_power === 1)
-  slash.style.opacity = String(1 - swing_ms / SWING_SHOWN_MS / 2)
+  slash.style.opacity = String(1 - shown_swing / SWING_SHOWN_MS / 2)
   slash.style.zIndex = String(Math.round(y) + 1)
-  slash.style.transform = `translate(${x}px, ${y - 28 - height}px) rotate(${SWING_ANGLE[facing] + (swing_ms / SWING_SHOWN_MS - 0.5) * 80}deg)`
+  slash.style.transform = `translate(${x}px, ${y - 28 - height}px) rotate(${SWING_ANGLE[facing] + (shown_swing / SWING_SHOWN_MS - 0.5) * 80}deg)`
 
   for (let i = 0; i < count; i++) draw_foe(i, now, state.slice(TICK_HEADER + i * FOE_SIZE, TICK_HEADER + (i + 1) * FOE_SIZE))
   for (const { el, foe_shadow, bar, crack } of foes.splice(count)) { el.remove(); foe_shadow.remove(); bar.remove(); crack.remove() }
@@ -186,5 +232,6 @@ export function draw(now: number, state: number[], wants_to_walk: boolean) {
   for (const name of find_sounds(last_drawn.heard, next_heard)) play(name)
   last_drawn.heard = next_heard
 
-  draw_person(me, { facing, height, swing_ms, safe_ms, fall_ms, dash })
+  draw_person(me, { facing, height, swing_ms: shown_swing, safe_ms, fall_ms, dash })
+  draw_sparks(now)
 }

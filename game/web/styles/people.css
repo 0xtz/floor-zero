@@ -31,6 +31,20 @@
   box-shadow: 0 0 0 3px rgb(222 246 255 / 0.9);
 }
 
+/* flies off a monster that is hit, see map/sparks.ts */
+.map_spark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 999;
+  width: 4px;
+  height: 4px;
+  margin: -2px 0 0 -2px;
+  background: #fff0c0;
+  box-shadow: 0 0 0 1px #f28c38;
+  pointer-events: none;
+}
+
 /* the warning before a monster hits */
 .map_foe.is_winding {
   filter: drop-shadow(0 0 5px #ff5a3c);

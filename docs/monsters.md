@@ -17,6 +17,8 @@ This file tracks which monster sprites are done (`[x]`) vs still to make (`[ ]`)
 | 9 | Silver Ape | `silver_ape.png` | Stone Golem | `stone_golem.png` |
 | 10 | Deep Wraith (boss) | `deep_wraith.png` | none | |
 
+Today all monsters act the same: they chase, wind up for 450 ms, strike, then rest for 700 ms. On boss floors (5 and 10) the rest is 400 ms and the swing hits everybody standing close. Only the numbers differ (HP, attack, speed, XP, stones). The ranged attacks, screeches and other moves in the texts below are ideas, not in the game yet. Checked against `game/dungeon/monsters.blood` and `game/content/monsters.blood`.
+
 ## Low Difficulty: Floors 1–4
 
 - [x] Goblin (`tunnel_goblin.png`) : Small, green-skinned humanoid monsters that serve as the weakest starter enemies on the very first floors.

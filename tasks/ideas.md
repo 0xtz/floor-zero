@@ -8,6 +8,16 @@ buy gear, go deeper. Take the ideas, but use our own names, heroes and art.
 ## Next, in this order
 Every step has its own file. Shared decisions and what can be built at the same time: `plan-007-025.md`.
 
+**Next up, new (053 to 057)**
+
+- `053-hit-feel`: freeze, shake and sparks on hits, the camera looks ahead. Built, waits for the user's test
+- `054-monster-minds`: Bog Frog spits, Crystal Beetle armour, then Echo Bat, Stone Golem slam, Crimson Ant swarm
+- `055-real-bosses`: Horn Brute charges and is stunned at a wall, Deep Wraith teleports, summons, rages
+- `056-quest-board`: idea 5 below, 3 quests at the Guild. New save words
+- `057-skill-choices`: each skill splits in two, the player picks one. Power Strike first. Tough Skin and Quick Feet still open
+
+The steps below are older. Each one is already built where `tasks/progress.md` marks it `[x]` or `[~]` (built, waits for the user's test). `010` is `[!]`, it waits. Do not build them again.
+
 **Online**
 1. `007-safe-updates`: no update can cost anybody their hero
 2. `008-one-server`: one container for site, game and saves
@@ -67,6 +77,11 @@ Quests, rank and pet need new words in the save, see step 007 for how.
   Fire, Water, Ice, Poison forest, Clockwork, Dark magic, Mirror.
   What each town changes in play, and the picture prompts, are in `docs/art_style.md`.
   Decided on 2026-12-30: one town for now.
+- Later, less TypeScript, in this order:
+  1. Delete the unused GPU drawing: `game/web/src/render/gpu.ts` (`USE_GPU` is false)
+  2. The Blood party server, which waits on its own branch for the user's play test
+  3. Sound making, draw sorting, and the save and camera rules, moved to Blood
+  - New monster and boss rules go in Blood from the start
 
 ## Built
 - Monsters come out of the walls

@@ -2,7 +2,8 @@
 import { CRACK_AWAY, DRAW_CRACK_MS, DYING_MS, FOE_DYING, FOE_EMERGE, FOE_REST, FOE_WINDUP, LEAP_MS, WINDUP_MS } from '../../../../site/src/shared/blood_numbers.ts'
 import { paint } from './art.ts'
 import { make, me, world } from './elements.ts'
-import { foes, last_drawn, reduced_motion } from './state.ts'
+import { draw_held } from './hit_feel.ts'
+import { feel, foes, last_drawn, reduced_motion } from './state.ts'
 import type { Body } from './types.ts'
 
 // how big each monster is next to the hero, who is 41 wide and 64 tall on screen.
@@ -31,7 +32,7 @@ const STONE_FALL_MS = 500
 // from the landing spot to the crack, by the way the monster comes out: down, up (the boss, out of the floor), right, left
 const CRACK_AT = [[0, -CRACK_AWAY], [0, 0], [-CRACK_AWAY, 0], [CRACK_AWAY, 0]]
 
-export function draw_foe(i: number, now: number, [kind, x, y, way, state, state_ms, hp]: number[]) {
+export function draw_foe(i: number, now: number, [kind, real_x, real_y, way, state, state_ms, hp]: number[]) {
   foes[i] ??= (() => {
     const el = make(world, 'map_foe')
     const foe_shadow = make(world, 'map_shadow')
@@ -51,7 +52,7 @@ export function draw_foe(i: number, now: number, [kind, x, y, way, state, state_
   const leap = is_emerging ? Math.min(1, Math.max(0, (state_ms - DRAW_CRACK_MS) / LEAP_MS)) : 1
   el.hidden = foe_shadow.hidden = is_cracking
   crack.hidden = !is_emerging
-  if (is_emerging) draw_crack(crack, x, y, way, state_ms, leap)
+  if (is_emerging) draw_crack(crack, real_x, real_y, way, state_ms, leap)
   // sheet rows: idle, attack, hurt, fall
   let row = 0
   let pose = Math.floor(now / 160 + i) % 4
@@ -60,8 +61,11 @@ export function draw_foe(i: number, now: number, [kind, x, y, way, state, state_
   else if (step === FOE_REST && state_ms < 200) { row = 1; pose = 3 }
   else if (is_hurt) { row = 2; pose = 1 }
   else if (is_emerging) { row = 1; pose = 2 }
+  // just hit, it holds still for a moment
+  const held = draw_held(feel.foes[i], now, real_x, real_y, row, pose)
+  const { x, y } = held
   const cell = art.cell * art.scale
-  el.style.backgroundPosition = `${-pose * cell}px ${-row * cell}px`
+  el.style.backgroundPosition = `${-held.pose * cell}px ${-held.row * cell}px`
   const feet = art.feet * art.scale
   const is_still = reduced_motion.matches
   const [from_x, from_y] = is_still ? [0, 0] : CRACK_AT[way]

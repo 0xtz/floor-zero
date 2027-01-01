@@ -1,5 +1,7 @@
 // what the map remembers from one frame to the next
 import type { Heard } from '../sound.ts'
+import { new_follow, new_shake } from './camera.ts'
+import type { FoeFeel } from './hit_feel.ts'
 import type { FoeView, MapGame, MonsterArt } from './types.ts'
 
 // pressed or tapped since the last frame
@@ -46,6 +48,15 @@ export const screen = {
 export let foes: FoeView[] = []
 export const stones: HTMLElement[] = []
 export const props: HTMLElement[] = []
+
+// how the last hits and the walking are shown, see hit_feel.ts and camera.ts
+export const feel = {
+  foes: [] as FoeFeel[],
+  // the hero's swing, held for a moment. held_at is how far into the swing he was
+  hero: { at: -Infinity, ms: 0, held_at: 0 },
+  camera: new_follow(),
+  shake: new_shake(),
+}
 
 // what Mumble does
 export const talk = {

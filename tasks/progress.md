@@ -156,6 +156,23 @@ special items, X and C keys).
   - Validation: Sign up, save, phone size, login limit and secrets checked on the real address
 - [!] `010-backup-and-undo` - Waits. Party online needs Railway or another server that stays on
 
+## Hit feel, monsters and skills, tasks 053 to 057 (order in tasks/ideas.md)
+- [~] `053-hit-feel` - Freeze, shake and sparks on hits, the camera looks ahead, a standing hero breathes
+  - Task file: `tasks/053-hit-feel.md`
+  - Owner: `Claude Sonnet, checked by parent`
+  - Update: Built, no new art. Bosses keep the small push
+  - Validation: 202 Blood tests, web tests, types and build pass. The user has not played it yet
+- [ ] `054-monster-minds` - Bog Frog spits, Crystal Beetle armour, then Echo Bat, Stone Golem slam, Crimson Ant swarm
+  - Task file: `tasks/054-monster-minds.md`
+- [ ] `055-real-bosses` - Horn Brute charges and is stunned at a wall, Deep Wraith has teleport, summon and rage
+  - Task file: `tasks/055-real-bosses.md`
+- [ ] `056-quest-board` - Three quests at the Guild, new ones after each trip
+  - Task file: `tasks/056-quest-board.md`
+  - Depends on: new save words, added at the end
+- [ ] `057-skill-choices` - Each skill splits in two and the player picks one, Power Strike first
+  - Task file: `tasks/057-skill-choices.md`
+  - Depends on: new save words, added at the end. Tough Skin and Quick Feet are still open
+
 ## Audit work, 2026-12-30 (task files in tasks/)
 User decisions: 10 floors, one town. Cleared floors can be skipped. Very rare drops. Crack time by monster.
 Free hero switching. Skills not decided, so not changed.

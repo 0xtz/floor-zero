@@ -27,6 +27,8 @@ const FACE_ART_PX = 26 // how much of the hero picture it shows
 export const FLASH_MS = 450
 const GUARD_ENDS_MS = 400
 const TRAIL_MS = 220
+const BREATH_MS = 2600
+const BREATH = 0.02 // how much lower a standing hero gets
 
 export function dress(person: Person, name: string) {
   person.name = name
@@ -74,7 +76,13 @@ export function draw_person(person: Person, { facing, height = 0, swing_ms = SWI
   // both sheets fill the same box on screen, even if their pixels differ in size
   if (person.painted !== shown) { person.painted = shown; paint(el, { file: shown.file, cell: sheet.cell }, scale) }
   el.style.backgroundPosition = `${-pose * cell}px ${-row * cell}px`
-  el.style.transform = `translate(${x - cell / 2}px, ${y - shown.feet / shown.cell * cell - height}px) scaleX(${facing === LEFT ? -1 : 1})`
+  const feet = shown.feet / shown.cell * cell
+  const is_standing = !is_walking && !is_acting && height === 0 && fall_ms === 0 && dash === 0 && swing_ms >= SWING_MS && !reduced_motion.matches
+  // each in their own time, by where they stand
+  const breath = is_standing ? BREATH / 2 * (1 - Math.cos((screen.clock / BREATH_MS + x / 97) * 2 * Math.PI)) : 0
+  // squashed from the feet, so they stay on the ground
+  el.style.transformOrigin = `50% ${feet}px`
+  el.style.transform = `translate(${x - cell / 2}px, ${y - feet - height}px) scale(${facing === LEFT ? -1 : 1}, ${1 - breath})`
   el.style.zIndex = String(y)
   el.classList.toggle('is_hurt', is_hurt)
   el.classList.toggle('is_safe', safe_ms > 0 && fall_ms === 0)

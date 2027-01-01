@@ -4,6 +4,8 @@ namespace preview
 const HURT_MS: u32 = 200u32
 
 const KNOCKBACK: f32 = 12.0
+// a Power Strike throws it farther
+const POWER_KNOCKBACK: f32 = 30.0
 
 const HERO_REACH: f32 = 66.0
 const HERO_REACH_SIDE: f32 = 41.0
@@ -32,8 +34,8 @@ fn is_in_swing(hero: Walker, foe: Walker) -> bool {
 // a hit of a hero landed, by hand, bolt, bomb or skill: his helpers attack now
 fn lead(mut a: Fighter) { if !a.is_helper { a.lead_ms = LEAD_MS } }
 
-// one foe takes damage by fighter `who`, that comes from `from`
-fn hurt(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, damage: u32, from: Walker, mut won: Kills) {
+// one foe takes damage by fighter `who`, that comes from `from` and pushes it `push` pixels away
+fn hurt(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, damage: u32, from: Walker, push: f32, mut won: Kills) {
     lead(mut d.fighters[who])
     let f = d.foes[i]
     d.fighters[who].dealt += if damage >= f.hp { f.hp } else { damage }
@@ -63,7 +65,16 @@ fn hurt(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, damage: u32, fr
         }
         let far = distance(from, f.at)
         if far > 1.0 {
-            slide(mut f.at, room, (f.at.x - from.x) / far * KNOCKBACK, (f.at.y - from.y) / far * KNOCKBACK)
+            let way_x = (f.at.x - from.x) / far
+            let way_y = (f.at.y - from.y) / far
+            // in steps shorter than a wall is thick, so it stops at a wall and never jumps over it
+            // a boss is too heavy for the longer one
+            let left = if is_boss_floor(floor) && f.kind == 0u32 { KNOCKBACK } else { push }
+            while left > 0.0 {
+                let step = if left < KNOCKBACK { left } else { KNOCKBACK }
+                slide(mut f.at, room, way_x * step, way_y * step)
+                left -= step
+            }
         }
     }
     d.foes[i] = f
@@ -80,7 +91,7 @@ fn swing(mut d: Dungeon, who: u64, room: str, floor: u32, damage: u32, is_power:
         let f = d.foes[i]
         let is_hit = if is_power { distance(hero, f.at) < HERO_REACH + 12.0 } else { is_in_swing(hero, f.at) }
         if !can_fight(f) || !is_hit || !sees(room, hero, f.at) { continue }
-        hurt(mut d, who, i, room, floor, damage, hero, mut won)
+        hurt(mut d, who, i, room, floor, damage, hero, if is_power { POWER_KNOCKBACK } else { KNOCKBACK }, mut won)
     }
     won
 }
@@ -91,6 +102,6 @@ fn hurt_once(mut d: Dungeon, who: u64, at: Walker, reach: f32, bit: u32, damage:
         let f = d.foes[i]
         if !can_fight(f) || f.hit_by & bit != 0u32 || distance(at, f.at) >= reach || !sees(room, at, f.at) { continue }
         d.foes[i].hit_by = f.hit_by | bit
-        hurt(mut d, who, i, room, floor, damage, at, mut won)
+        hurt(mut d, who, i, room, floor, damage, at, KNOCKBACK, mut won)
     }
 }

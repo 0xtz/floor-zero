@@ -44,7 +44,7 @@ fn cast(mut d: Dungeon, who: u64, slot: u64, k: Skill, way_x: f32, way_y: f32, a
                 let f = d.foes[i]
                 let far = distance(hero, f.at)
                 if !can_fight(f) || far >= k.reach || !sees(room, hero, f.at) { continue }
-                hurt(mut d, who, i, room, floor, damage, hero, mut won)
+                hurt(mut d, who, i, room, floor, damage, hero, KNOCKBACK, mut won)
                 if far <= 1.0 || !can_fight(d.foes[i]) { continue }
                 // in small steps, so he comes to stand right at a wall
                 for _ in 0u32..6u32 { slide(mut d.foes[i].at, room, (f.at.x - hero.x) / far * RING_PUSH / 6.0, (f.at.y - hero.y) / far * RING_PUSH / 6.0) }

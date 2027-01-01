@@ -159,8 +159,11 @@ One package, one `namespace preview`: a folder only says where to look. Each fil
 
 ### map/ — the town, the Guild and the dungeon with everyone in it
 - [art.ts](../game/web/src/map/art.ts) — Pictures: loading them, and showing one cell of a sheet.
+- [camera.ts](../game/web/src/map/camera.ts) — How the camera follows the hero, looks ahead and shakes.
 - [draw.ts](../game/web/src/map/draw.ts) — Draws one moment of the map from the numbers of Blood.
+- [early.ts](../game/web/src/map/early.ts) — A tap a moment too early still counts.
 - [elements.ts](../game/web/src/map/elements.ts) — The page elements of the map, made once.
+- [hit_feel.ts](../game/web/src/map/hit_feel.ts) — How heavy a hit looks: the monster and the swing hold still for a moment.
 - [keys.ts](../game/web/src/map/keys.ts) — Keys and taps on the map.
 - [monsters.ts](../game/web/src/map/monsters.ts) — Draws monsters, and the cracks they come out of.
 - [mumble.ts](../game/web/src/map/mumble.ts) — Draws Mumble at the counter of the Guild.
@@ -168,6 +171,7 @@ One package, one `namespace preview`: a folder only says where to look. Each fil
 - [props.ts](../game/web/src/map/props.ts) — Draws bombs, bolts, chests and what skills leave behind.
 - [room.ts](../game/web/src/map/room.ts) — The room: its picture, its light, and what hides who stands behind it.
 - [rules.ts](../game/web/src/map/rules.ts) — What the map reads out of read_surface_tick, and the keys to walk. numbers Blood knows too are in site/src/shared/blood_numbers.ts.
+- [sparks.ts](../game/web/src/map/sparks.ts) — Sparks where a monster is hit.
 - [state.ts](../game/web/src/map/state.ts) — What the map remembers from one frame to the next.
 - [types.ts](../game/web/src/map/types.ts) — Who and what is on the map, and what the map asks the game.
 - [update_map.ts](../game/web/src/map/update_map.ts) — Runs the map: each frame it sends the held keys to Blood and draws the answer.

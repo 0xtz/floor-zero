@@ -42,7 +42,7 @@ fn fly(mut d: Dungeon, mut p: Prop, room: str, floor: u32, damage: u32, ms: u32,
     }
     if first == d.foes.len() { return false }
     let from = p.at
-    hurt(mut d, p.owner, first, room, floor, damage, from, mut won)
+    hurt(mut d, p.owner, first, room, floor, damage, from, KNOCKBACK, mut won)
     true
 }
 
@@ -62,7 +62,7 @@ fn move_props(mut d: Dungeon, room: str, floor: u32, attacks: [u32; 4], ms: u32)
                     for j in 0u64..d.foes.len() {
                         let f = d.foes[j]
                         if !can_fight(f) || distance(p.at, f.at) >= BLAST_REACH || !sees(room, p.at, f.at) { continue }
-                        hurt(mut d, p.owner, j, room, floor, attacks[p.owner] + BOMB_DAMAGE, p.at, mut won[p.owner])
+                        hurt(mut d, p.owner, j, room, floor, attacks[p.owner] + BOMB_DAMAGE, p.at, KNOCKBACK, mut won[p.owner])
                     }
                 }
             }
@@ -92,7 +92,7 @@ fn move_props(mut d: Dungeon, room: str, floor: u32, attacks: [u32; 4], ms: u32)
                         }
                         if first < d.foes.len() {
                             d.foes[first].hit_by = d.foes[first].hit_by | p.bit
-                            hurt(mut d, p.owner, first, room, floor, p.damage, p.at, mut won[p.owner])
+                            hurt(mut d, p.owner, first, room, floor, p.damage, p.at, KNOCKBACK, mut won[p.owner])
                             is_over = true
                         }
                     } else {

@@ -54,6 +54,7 @@ Public rooms with strangers, chat, fighting each other, trading,
 full inventory (bag), story
 
 ## Working rules
+- Use RTK for shell commands: `rtk git status`, `rtk grep`, `rtk ls`. It keeps the output short. Only when it cuts something you need: `rtk proxy <command>`
 - One job per file, about 400 lines, at most 500. Tests in `*_tests.blood`. Split before you
   add to a file that is too big.
 - Do only the current step, then stop so I can test it

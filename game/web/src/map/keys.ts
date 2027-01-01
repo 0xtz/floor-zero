@@ -3,6 +3,7 @@ import {
   HOLDS_BOLT, HOLDS_JUMP, HOLDS_POWER, HOLDS_SECOND_SKILL, HOLDS_SKILL, HOLDS_SWING, TAPS_BIG_POTION, TAPS_BLUE_POTION,
   TAPS_BOMB, TAPS_ESCAPE, TAPS_POTION, TAPS_SCROLL, TAPS_SETTINGS, TAPS_SHEET, TAPS_USE,
 } from '../../../../site/src/shared/blood_numbers.ts'
+import { forget_early, press_early } from './early.ts'
 import { box, guild_spot, prompt, world } from './elements.ts'
 import { MOVES, SCENE_AT_DOOR, SCENE_PAUSED, SCENE_SHOP } from './rules.ts'
 import { held, input, last_drawn, screen, tapped_moves } from './state.ts'
@@ -54,6 +55,7 @@ addEventListener('keydown', e => {
   held.add(e.code)
   if (e.repeat) return
   input.tapped |= (ACTIONS[e.code] ?? 0) | (TAPS[e.code] ?? 0)
+  press_early(ACTIONS[e.code] ?? 0, performance.now())
   if (MOVES[e.code]) tapped_moves.add(e.code)
 }, { capture: true })
 addEventListener('pointerdown', e => {
@@ -65,7 +67,7 @@ addEventListener('pointerdown', e => {
   input.tapped |= TAPS_ESCAPE
 }, { capture: true })
 addEventListener('keyup', e => { held.delete(e.code) }, { capture: true })
-addEventListener('blur', () => { held.clear(); tapped_moves.clear(); input.tapped = 0 })
+addEventListener('blur', () => { held.clear(); tapped_moves.clear(); input.tapped = 0; forget_early() })
 const hits_hud_button = (e: PointerEvent) => {
   for (const btn of document.querySelectorAll('#access button, #access-overlay button')) {
     const r = btn.getBoundingClientRect()
@@ -76,7 +78,10 @@ const hits_hud_button = (e: PointerEvent) => {
 
 box.addEventListener('pointerdown', e => {
   if (e.button !== 0 || is_menu_open() || hits_hud_button(e)) return
-  if (last_drawn.floor > 0) input.tapped |= HOLDS_SWING
+  if (last_drawn.floor > 0) {
+    input.tapped |= HOLDS_SWING
+    press_early(HOLDS_SWING, performance.now())
+  }
   else if (e.target === prompt || (e.target as Element).parentElement === prompt || e.target === guild_spot) input.tapped |= TAPS_USE
   else if (last_drawn.is_in_guild) {
     const { left, top, width } = world.getBoundingClientRect()

@@ -4,6 +4,7 @@ import { IS_TABBED, IS_TOUCH } from '../../../../site/src/shared/blood_numbers.t
 import type { SurfaceSlot } from '../types.ts'
 import { preload } from './art.ts'
 import { build, draw } from './draw.ts'
+import { early_bits, forget_early } from './early.ts'
 import { box, me } from './elements.ts'
 import { ACTIONS, error_dialog, focused_button, is_menu_open } from './keys.ts'
 import { FRONTS } from './room.ts'
@@ -25,7 +26,7 @@ function tick(now: number) {
   screen.last_ms = now
   let dx = 0
   let dy = 0
-  let actions = input.tapped | (input.is_touch ? IS_TOUCH : 0) | (focused_button() ? IS_TABBED : 0)
+  let actions = input.tapped | (input.is_touch ? IS_TOUCH : 0) | (focused_button() ? IS_TABBED : 0) | early_bits(now)
   input.tapped = 0
   for (const code of held) {
     if (MOVES[code]) { dx += MOVES[code][0]; dy += MOVES[code][1] } else actions |= ACTIONS[code] ?? 0
@@ -41,6 +42,8 @@ function tick(now: number) {
   box.classList.toggle('is_paused', is_paused)
   box.classList.toggle('is_away', is_away)
   if (!is_paused) screen.clock += ms
+  // a window is open, in a party too: a tap from before it is forgotten
+  if (is_away || state[21] === SCENE_PAUSED || state[21] === SCENE_SHOP) forget_early()
   draw(screen.clock, state, (dx !== 0 || dy !== 0) && !is_paused && state[21] !== SCENE_SHOP)
 }
 
@@ -52,6 +55,7 @@ export function update_map(slot: SurfaceSlot | undefined, next_game: MapGame) {
     held.clear()
     tapped_moves.clear()
     input.tapped = 0
+    forget_early()
     return
   }
   if (!box.isConnected) {
