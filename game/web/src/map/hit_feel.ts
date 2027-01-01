@@ -1,6 +1,6 @@
 // how heavy a hit looks. only the picture: the monster holds still for a moment and then catches up, Blood goes on.
 // no page in here, see hit_feel.test.ts
-import { FOE_BLOCKED, FOE_DYING, FOE_REST, FOE_SLAM, FOE_SLAMMED, FOE_WINDUP, SWING_MS } from '../../../../site/src/shared/blood_numbers.ts'
+import { FOE_BLOCKED, FOE_CHARGE, FOE_DYING, FOE_HURT, FOE_REST, FOE_SLAM, FOE_SLAMMED, FOE_STUNNED, FOE_WINDUP, SWING_MS } from '../../../../site/src/shared/blood_numbers.ts'
 import { FOE_SIZE } from '../../../../site/src/shared/game_exports.ts'
 
 export const HIT_STOP_MS = 60
@@ -32,10 +32,12 @@ export interface Hits {
   hurt: number[]
   // and of those whose armour took the hit: no stop for them
   blocked: number[]
-  // a monster of the floor's main kind struck just now
+  // a monster of the floor's main kind struck just now, or is charging
   is_strike: boolean
   // and of those whose slam landed just now
   slams: number[]
+  // and of those who ran into a wall just now
+  crashes: number[]
 }
 
 export const new_feel = (kind: number, state: number, state_ms: number, hp: number): FoeFeel => ({
@@ -45,18 +47,19 @@ export const new_feel = (kind: number, state: number, state_ms: number, hp: numb
 
 // `foes` is the part of read_surface_tick with the monsters. keeps `feels` in step with it
 export function track_foes(feels: FoeFeel[], foes: number[]): Hits {
-  const hits: Hits = { hurt: [], blocked: [], is_strike: false, slams: [] }
+  const hits: Hits = { hurt: [], blocked: [], is_strike: false, slams: [], crashes: [] }
   const count = foes.length / FOE_SIZE
   for (let i = 0; i < count; i++) {
     const [kind, , , , code, state_ms, hp] = foes.slice(i * FOE_SIZE, (i + 1) * FOE_SIZE)
-    const state = code % 10
+    const state = code % FOE_HURT
     // only the dead leave the list, new ones join at its end
     while (feels[i]?.state === FOE_DYING && !(state === FOE_DYING && state_ms >= feels[i].state_ms)) feels.splice(i, 1)
     if (feels[i]?.kind !== kind) feels[i] = new_feel(kind, state, state_ms, hp)
     const feel = feels[i]
     if (hp < feel.hp) (code >= FOE_BLOCKED ? hits.blocked : hits.hurt).push(i)
-    if (kind === 0 && feel.state === FOE_WINDUP && state === FOE_REST) hits.is_strike = true
+    if (kind === 0 && (feel.state === FOE_WINDUP && state === FOE_REST || state === FOE_CHARGE)) hits.is_strike = true
     if (feel.state === FOE_SLAM && state === FOE_SLAMMED) hits.slams.push(i)
+    if (feel.state === FOE_CHARGE && state === FOE_STUNNED) hits.crashes.push(i)
     feel.state = state
     feel.state_ms = state_ms
     feel.hp = hp

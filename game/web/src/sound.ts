@@ -1,7 +1,7 @@
 // which sound plays when, and getting its samples. sounds and music are made in Blood (game/sound):
 // no audio files. listen to them on /game/sounds.html. audio.ts plays them, this file runs without a browser too
 import {
-  FOE_DYING, FOE_EMERGE, FOE_REST, FOE_SLAM, FOE_SLAMMED, FOE_SWOOP, FOE_WINDUP, MUSIC_BOSS, MUSIC_DUNGEON, MUSIC_MOST_MS, MUSIC_TOWN,
+  FOE_AIM, FOE_CHARGE, FOE_DYING, FOE_EMERGE, FOE_REST, FOE_SLAM, FOE_SLAMMED, FOE_STUNNED, FOE_SWOOP, FOE_WINDUP, MUSIC_BOSS, MUSIC_DUNGEON, MUSIC_MOST_MS, MUSIC_TOWN,
   SOUND_MOST_MS, SOUND_STEP, SOUND_JUMP, SOUND_LAND, SOUND_SWING, SOUND_HIT, SOUND_POWER_READY,
   SOUND_POWER_STRIKE, SOUND_HURT, SOUND_FALL, SOUND_MONSTER_WINDUP, SOUND_MONSTER_ATTACK, SOUND_MONSTER_FALL,
   SOUND_WALL_CRACK, SOUND_CLANK, SOUND_EXPLOSION, SOUND_STONE_PICKUP, SOUND_CHEST_OPEN, SOUND_STAIRS_OPEN,
@@ -137,10 +137,10 @@ export function find_sounds(old: Heard | null, now: Heard) {
     if (!foe) break
     if (foe.hp < was.hp) add(foe.is_blocked ? 'clank' : 'hit')
     if (foe.state === was.state) continue
-    if (foe.state === FOE_WINDUP || foe.state === FOE_SLAM) add('monster_windup', foe.voice)
-    // a swoop sounds as it takes off, not again as it ends
-    if (foe.state === FOE_SWOOP || foe.state === FOE_REST && was.state !== FOE_SWOOP) add('monster_attack', foe.voice)
-    if (foe.state === FOE_SLAMMED && was.state === FOE_SLAM) add('slam')
+    if (foe.state === FOE_WINDUP || foe.state === FOE_SLAM || foe.state === FOE_AIM) add('monster_windup', foe.voice)
+    // a swoop or a charge sounds as it starts, not again as it ends
+    if (foe.state === FOE_SWOOP || foe.state === FOE_CHARGE || foe.state === FOE_REST && was.state !== FOE_SWOOP && was.state !== FOE_CHARGE) add('monster_attack', foe.voice)
+    if (foe.state === FOE_SLAMMED && was.state === FOE_SLAM || foe.state === FOE_STUNNED) add('slam')
     if (foe.state === FOE_DYING) add('monster_fall', foe.voice)
   }
   if (now.foes.slice(i).some(foe => foe.state === FOE_EMERGE)) add('wall_crack')

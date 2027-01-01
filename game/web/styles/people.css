@@ -56,6 +56,48 @@
   filter: drop-shadow(0 0 5px #ff5a3c);
 }
 
+/* a brute runs, with a fiery trail. its picture looks left, so behind it is right */
+.map_foe.is_charging {
+  filter: drop-shadow(12px 0 0 rgb(255 120 50 / 0.45)) drop-shadow(0 0 5px #ffb04a);
+}
+
+/* it ran into a wall: pale, and stars go around its head */
+.map_foe.is_stunned:not(.is_hurt) {
+  filter: saturate(0.45) brightness(1.25);
+}
+
+.map_stars {
+  width: 72px;
+  height: 72px;
+  margin: -36px 0 0 -36px;
+  z-index: 1000;
+  pointer-events: none;
+}
+
+/* three of them, on a ring seen from the side */
+.map_stars::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 50% 10%, #fff6c0 0 4px, #f2b632 4px 7px, transparent 7px),
+    radial-gradient(circle at 85% 70%, #fff6c0 0 4px, #f2b632 4px 7px, transparent 7px),
+    radial-gradient(circle at 15% 70%, #fff6c0 0 4px, #f2b632 4px 7px, transparent 7px);
+  animation: stars_turn 900ms linear infinite;
+}
+
+@keyframes stars_turn {
+  from { transform: scaleY(0.45) rotate(0deg); }
+  to { transform: scaleY(0.45) rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map_stars::before {
+    transform: scaleY(0.45);
+    animation: none;
+  }
+}
+
 .map_hp {
   width: 40px;
   height: 6px;

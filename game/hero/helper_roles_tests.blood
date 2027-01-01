@@ -340,13 +340,14 @@ test "mage kills count for XP, stones and stairs, but not Power Strike" {
 }
 
 test "a boss switches off a shield after attacking him and comes back after the next attack, while normal monsters stay" {
+    // only his swings here, a charge is in charge_tests.blood
     // 1. boss on floor 5 with hero and shield both standing: targets alternate shield -> hero -> shield -> hero
     let boss = with_helpers([IRON_DELVER], 5u32)
     boss.floor = DEEP_CAVES_MINI_BOSS
     let boss_room = dungeon_room(boss.floor)
     boss.dungeon.fighters[ME].hero = Walker { x: 960.0, y: 720.0 }
     boss.dungeon.fighters[1].hero = Walker { x: 1056.0, y: 720.0 }
-    boss.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: 1008.0, y: 720.0 }, state: FOE_CHASE })
+    boss.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: 1008.0, y: 720.0 }, state: FOE_CHASE, charge_wait_ms: 900000u32 })
     let boss_targets: Vec<u64> = []
     for _ in 0u32..600u32 {
         refill(mut boss)
@@ -363,7 +364,7 @@ test "a boss switches off a shield after attacking him and comes back after the 
     alone.floor = DEEP_CAVES_MINI_BOSS
     alone.dungeon.fighters[ME].hero = Walker { x: 1008.0, y: 1200.0 }
     alone.dungeon.fighters[1].hero = Walker { x: 1030.0, y: 600.0 }
-    alone.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: 1008.0, y: 600.0 }, state: FOE_CHASE })
+    alone.dungeon.foes.push(Foe { hp: 9000u32, at: Walker { x: 1008.0, y: 600.0 }, state: FOE_CHASE, charge_wait_ms: 900000u32 })
     let alone_targets: Vec<u64> = []
     for _ in 0u32..500u32 {
         refill(mut alone)

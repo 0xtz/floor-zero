@@ -1,0 +1,121 @@
+/// A monster that charges: it aims, runs in a straight line, and is stunned when it runs into a wall.
+namespace preview
+
+// it aims from this close, when nothing is in the way
+const CHARGE_RANGE: f32 = 380.0
+// its way is fixed as it begins to aim. long enough to see it and walk out of its way
+const CHARGE_AIM_MS: u32 = 800u32
+// pixels a second, and how far it runs past that place. a wall on this bit stuns it, so a hero lures it there
+const CHARGE_SPEED: f32 = 480.0
+const CHARGE_PAST: f32 = 1000.0
+// how far to each side of its way it hurts. the browser draws the lane this wide
+const CHARGE_REACH: f32 = 44.0
+// after running into a wall it does nothing this long
+const CHARGE_STUN_MS: u32 = 2000u32
+// from the start of one run to the next time it may aim
+const CHARGE_WAIT_MS: u32 = 6000u32
+// it stops this far from the way to town: nobody should walk out of the fight by following it
+const CHARGE_DOOR_CLEAR: f32 = 320.0
+// a helper steps this much further than the lane
+const CHARGE_CLEAR: f32 = 10.0
+
+// while it chases: true when it aims at where its target stands now
+fn aim_charge(mut f: Foe, room: str, target: Walker) -> bool {
+    let far = distance(f.at, target)
+    if f.charge_wait_ms > 0u32 || far > CHARGE_RANGE || !can_walk_to(room, f.at, target) { return false }
+    f.path.way_x = if far > 1.0 { (target.x - f.at.x) / far } else { 1.0 }
+    f.path.way_y = if far > 1.0 { (target.y - f.at.y) / far } else { 0.0 }
+    f.swoop_left = far + CHARGE_PAST
+    f.swoop_hit = 0u32
+    f.at.facing = side_of(f.at, target)
+    set_state(mut f, FOE_AIM)
+    true
+}
+
+// how far ahead of a charging monster somebody stands, and how far beside its way
+fn in_lane(f: Foe, who: Walker) -> (f32, f32) {
+    let dx = who.x - f.at.x
+    let dy = who.y - f.at.y
+    (dx * f.path.way_x + dy * f.path.way_y, (dy * f.path.way_x - dx * f.path.way_y).abs())
+}
+
+// it runs no closer to the way to town than this
+fn is_at_door(floor: u32, from: Walker, x: f32, y: f32) -> bool {
+    let exit = exit_of(floor)
+    let far = distance(exit, Walker { x, y })
+    far < CHARGE_DOOR_CLEAR && far < distance(exit, from)
+}
+
+// in steps shorter than any wall is thick, so a slow frame passes no wall and nobody
+fn run_charge(mut d: Dungeon, mut f: Foe, room: str, floor: u32, ms: u32, damage: u32, mut hits: [u32; 4]) {
+    let left = CHARGE_SPEED * ms.to_f32() / 1000.0
+    while left > 0.0 {
+        ram(mut d, mut f, room, damage, mut hits)
+        let most = if left < DASH_STEP { left } else { DASH_STEP }
+        let step = if most < f.swoop_left { most } else { f.swoop_left }
+        let x = f.at.x + f.path.way_x * step
+        let y = f.at.y + f.path.way_y * step
+        if !feet_fit(room, x, y) {
+            set_state(mut f, FOE_STUNNED)
+            return
+        }
+        if is_at_door(floor, f.at, x, y) {
+            set_state(mut f, FOE_REST)
+            return
+        }
+        f.at.x = x
+        f.at.y = y
+        left -= step
+        f.swoop_left -= step
+        if f.swoop_left <= 0.5 {
+            set_state(mut f, FOE_REST)
+            return
+        }
+    }
+}
+
+// hurts each one it touches once in a charge, but nobody behind it
+fn ram(mut d: Dungeon, mut f: Foe, room: str, damage: u32, mut hits: [u32; 4]) {
+    for i in 0u64..d.fighters.len() {
+        let a = d.fighters[i]
+        let bit = 1u32 << i.to_u32()
+        if is_ignored(a) || is_in_air(a) || is_guarded(a) || a.safe_ms > 0u32 || f.swoop_hit & bit != 0u32 || distance(f.at, a.hero) >= CHARGE_REACH { continue }
+        if in_lane(f, a.hero).0 < 0.0 || !sees(room, f.at, a.hero) { continue }
+        f.swoop_hit = f.swoop_hit | bit
+        hits[i] = damage
+        d.fighters[i].safe_ms = SAFE_MS
+    }
+}
+
+// the way from where it stands to where this charge ends, for the picture of the lane
+fn lane_of(f: Foe, room: str, floor: u32) -> (f32, f32) {
+    let far = 0.0
+    while far < f.swoop_left {
+        let x = f.at.x + f.path.way_x * (far + DASH_STEP)
+        let y = f.at.y + f.path.way_y * (far + DASH_STEP)
+        if !feet_fit(room, x, y) || is_at_door(floor, f.at, x, y) { break }
+        far += DASH_STEP
+    }
+    (f.path.way_x * far, f.path.way_y * far)
+}
+
+fn has_lane(f: Foe) -> bool { f.state == FOE_AIM || f.state == FOE_CHARGE }
+
+// a helper walks out of the lane on the side he is on, or on the other one at a wall. true when he did
+fn steps_aside(d: Dungeon, room: str, mut a: Fighter, step: f32) -> bool {
+    for f in d.foes {
+        if !has_lane(f) || !sees(room, f.at, a.hero) { continue }
+        let (ahead, aside) = in_lane(f, a.hero)
+        if ahead < 0.0 || ahead > f.swoop_left + CHARGE_REACH || aside >= CHARGE_REACH + CHARGE_CLEAR { continue }
+        let side = if (a.hero.y - f.at.y) * f.path.way_x - (a.hero.x - f.at.x) * f.path.way_y >= 0.0 { step } else { -step }
+        let old = a.hero
+        slide(mut a.hero, room, -f.path.way_y * side, f.path.way_x * side)
+        if distance(old, a.hero) < step * 0.5 { slide(mut a.hero, room, f.path.way_y * side, -f.path.way_x * side) }
+        a.is_walking = distance(old, a.hero) > 0.0
+        a.behind = FOLLOW_GAIN
+        a.stuck_ms = 0u32
+        face(mut a.hero, f.at.x - a.hero.x, f.at.y - a.hero.y)
+        return true
+    }
+    false
+}

@@ -16,12 +16,13 @@ struct Monster {
     mind: u32 = 0u32
 }
 
-// see dungeon/spit.blood, armour.blood, swoop.blood, slam.blood and swarm.blood
+// see dungeon/spit.blood, armour.blood, swoop.blood, slam.blood, swarm.blood and charge.blood
 const MIND_SPITS: u32 = 1u32
 const MIND_ARMOURED: u32 = 2u32
 const MIND_SWOOPS: u32 = 3u32
 const MIND_SLAMS: u32 = 4u32
 const MIND_SWARMS: u32 = 5u32
+const MIND_CHARGES: u32 = 6u32
 
 // monsters, each written once. any dungeon may use any of them
 
@@ -58,7 +59,7 @@ fn crystal_beetle() -> Monster {
 }
 
 fn horn_brute() -> Monster {
-    Monster { art: "horn_brute", name: "Horn Brute", max_hp: 700u32, attack: 32u32, speed: 9u32, xp: 100u32, stone_value: 60u32, crack_ms: 1500u32 }
+    Monster { art: "horn_brute", name: "Horn Brute", max_hp: 800u32, attack: 32u32, speed: 9u32, xp: 100u32, stone_value: 60u32, crack_ms: 1500u32, mind: MIND_CHARGES }
 }
 
 fn killer_ant() -> Monster {

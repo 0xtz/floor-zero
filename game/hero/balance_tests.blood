@@ -6,7 +6,9 @@ priv const MID_FANG_GEAR: [u32; 21] = [0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 1u32,
 priv const BEST_FANG_GEAR: [u32; 21] = [0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 1u32, 0u32, 1u32, 1u32, 1u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 1u32]
 
 test "floor 5 mini boss fits level 4 with mid gear" {
-    assert boss_wins(DEEP_CAVES_MINI_BOSS, 1u32, false, true, with_tools(MID_GEAR)) == 0u32
+    // who jumps over every charge wins now and then at level 1, and never without that
+    assert boss_wins(DEEP_CAVES_MINI_BOSS, 1u32, false, true, with_tools(MID_GEAR)) <= 3u32
+    assert boss_wins(DEEP_CAVES_MINI_BOSS, 1u32, false, false, with_tools(MID_GEAR)) == 0u32
     assert boss_wins(DEEP_CAVES_MINI_BOSS, 2u32, false, false, MID_GEAR) == 0u32
     assert boss_wins(DEEP_CAVES_MINI_BOSS, 4u32, false, true, with_tools(MID_GEAR)) >= 15u32
     assert boss_wins(DEEP_CAVES_MINI_BOSS, 4u32, true, true, with_tools(MID_GEAR)) >= 15u32

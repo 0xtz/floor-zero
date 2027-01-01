@@ -1,0 +1,193 @@
+/// Tests: the charging Horn Brute, on floor 5.
+namespace preview
+
+priv const BRUTE_FLOOR: u32 = 5u32
+
+// a hero, and a brute `away` pixels right of him that just began to aim
+priv fn aiming(hero: Walker, away: f32) -> Dungeon {
+    let d = Dungeon { fighters: [Fighter { hero }] }
+    d.foes.push(Foe { hp: 999u32, state: FOE_CHASE, at: Walker { x: hero.x + away, y: hero.y } })
+    let _ = move_foes(mut d, deep_caves_boss_room(), BRUTE_FLOOR, 20u32)
+    assert d.foes[0].state == FOE_AIM
+    d
+}
+
+// goes on while the brute is in `state`, and says what the fighters take and how long it was
+priv fn pass_state(mut d: Dungeon, state: u32, ms: u32 = 20u32) -> ([u32; 4], u32) {
+    let taken = [0u32; 4]
+    let time = 0u32
+    for _ in 0u32..1000u32 {
+        if d.foes[0].state != state { break }
+        let hits = move_foes(mut d, deep_caves_boss_room(), BRUTE_FLOOR, ms)
+        for i in 0u64..4u64 { taken[i] += hits[i] }
+        time += ms
+        assert feet_fit(deep_caves_boss_room(), d.foes[0].at.x, d.foes[0].at.y)
+    }
+    assert d.foes[0].state != state
+    (taken, time)
+}
+
+priv fn in_the_open() -> Walker { Walker { x: 1008.0, y: 600.0 } }
+
+test "a charge hits who stands in its way once, also in slow frames, and the one behind him too" {
+    assert monster_of(BRUTE_FLOOR, 0u32).mind == MIND_CHARGES && monster_of(10u32, 0u32).mind == 0u32
+    let attack = monster_of(BRUTE_FLOOR, 0u32).attack
+    for ms in [5u32, 20u32, 50u32, 400u32] {
+        let d = aiming(in_the_open(), 300.0)
+        d.fighters.push(Fighter { hero: Walker { x: 900.0, y: 600.0 } })
+        d.fighters.push(Fighter { hero: Walker { x: 900.0, y: 500.0 } })
+        let at = d.foes[0].at.x
+        let (waited, aimed) = pass_state(mut d, FOE_AIM)
+        assert waited == [0u32; 4] && d.foes[0].state == FOE_CHARGE && d.foes[0].at.x == at && aimed + 20u32 >= CHARGE_AIM_MS
+        // without the safe time it would still hurt only once
+        let taken = [0u32; 4]
+        for _ in 0u32..1000u32 {
+            if d.foes[0].state != FOE_CHARGE { break }
+            for i in 0u64..3u64 { d.fighters[i].safe_ms = 0u32 }
+            let hits = move_foes(mut d, deep_caves_boss_room(), BRUTE_FLOOR, ms)
+            for i in 0u64..4u64 { taken[i] += hits[i] }
+        }
+        assert taken == [attack, attack, 0u32, 0u32]
+    }
+}
+
+test "the way of a charge is fixed: a step aside, a jump, a guard or safe time save from it" {
+    for how in 0u32..4u32 {
+        let d = aiming(in_the_open(), 200.0)
+        // he walks at a new hero's speed, 300 ms after it began
+        if how == 0u32 {
+            for _ in 0u32..100u32 {
+                if d.foes[0].state != FOE_AIM { break }
+                if d.foes[0].state_ms > 300u32 { d.fighters[0].hero.y += walk_speed(0u32) * 0.02 }
+                assert move_foes(mut d, deep_caves_boss_room(), BRUTE_FLOOR, 20u32)[0] == 0u32
+            }
+        }
+        // the test does not pass time for him, so he stays in the air or guarded
+        if how == 1u32 { d.fighters[0].jump_ms = JUMP_WAIT_MS }
+        if how == 2u32 { d.fighters[0].guard_ms = 5000u32 }
+        if how == 3u32 { d.fighters[0].safe_ms = 5000u32 }
+        let _ = pass_state(mut d, FOE_AIM)
+        let y = d.foes[0].at.y
+        assert pass_state(mut d, FOE_CHARGE).0[0] == 0u32 && d.foes[0].at.x < 1008.0 && d.foes[0].at.y == y
+    }
+    // who ran past it while it aimed is behind it
+    let past = aiming(in_the_open(), 40.0)
+    past.fighters[0].hero.x = past.foes[0].at.x + 20.0
+    let _ = pass_state(mut past, FOE_AIM)
+    assert pass_state(mut past, FOE_CHARGE).0[0] == 0u32
+}
+
+test "a wall stuns it: it stands still, hits nobody, can be hit, and comes again" {
+    for hero in [Walker { x: 300.0, y: 720.0 }, Walker { x: 112.0, y: 280.0 }, Walker { x: 440.0, y: 430.0 }] {
+        let d = aiming(hero, 200.0)
+        d.fighters[0].guard_ms = 900000u32
+        let _ = pass_state(mut d, FOE_AIM)
+        let _ = pass_state(mut d, FOE_CHARGE)
+        assert d.foes[0].state == FOE_STUNNED
+        let at = d.foes[0].at
+        d.fighters[0].guard_ms = 0u32
+        d.fighters[0].hero = Walker { x: at.x + 30.0, y: at.y, facing: FACE_LEFT }
+        let (taken, stunned) = pass_state(mut d, FOE_STUNNED)
+        assert taken[0] == 0u32 && distance(at, d.foes[0].at) == 0.0
+        assert stunned >= CHARGE_STUN_MS && stunned <= CHARGE_STUN_MS + 20u32 && d.foes[0].state == FOE_CHASE
+        // a hit does not wake it
+        set_state(mut d.foes[0], FOE_STUNNED)
+        let _ = swing(mut d, 0u64, deep_caves_boss_room(), BRUTE_FLOOR, 10u32, false)
+        assert d.foes[0].hp == 989u32 && d.foes[0].state == FOE_STUNNED
+        // then it swings at who stands there, and charges again only after its wait
+        let _ = pass_state(mut d, FOE_STUNNED)
+        let hurt = 0u32
+        let waited = 0u32
+        for _ in 0u32..500u32 {
+            if d.foes[0].state == FOE_AIM { break }
+            waited += 20u32
+            hurt += move_foes(mut d, deep_caves_boss_room(), BRUTE_FLOOR, 20u32)[0]
+        }
+        assert d.foes[0].state == FOE_AIM && hurt > 0u32 && waited <= CHARGE_WAIT_MS
+    }
+}
+
+test "without a wall it runs past and recovers like after a swing, and it stops before the way to town" {
+    let d = aiming(Walker { x: 1300.0, y: 720.0 }, 200.0)
+    let _ = pass_state(mut d, FOE_AIM)
+    let (_, ran) = pass_state(mut d, FOE_CHARGE)
+    assert d.foes[0].state == FOE_REST && ran > 2000u32 && ran < 3000u32
+    assert (1300.0 - d.foes[0].at.x - CHARGE_PAST).abs() < 2.0
+    assert pass_state(mut d, FOE_REST).1 <= BOSS_REST_MS + 20u32
+    // from north of the hero straight at the south door
+    let south = Dungeon { fighters: [Fighter { hero: Walker { x: 1008.0, y: 1100.0 } }] }
+    south.foes.push(Foe { hp: 999u32, state: FOE_CHASE, at: Walker { x: 1008.0, y: 800.0 } })
+    let _ = move_foes(mut south, deep_caves_boss_room(), BRUTE_FLOOR, 20u32)
+    let _ = pass_state(mut south, FOE_AIM)
+    assert pass_state(mut south, FOE_CHARGE).0[0] == 0u32 && south.foes[0].state == FOE_REST
+    let left = distance(south.foes[0].at, exit_of(BRUTE_FLOOR))
+    assert left >= CHARGE_DOOR_CLEAR - 1.0 && left < CHARGE_DOOR_CLEAR + 10.0
+}
+
+test "pushes, cold, a fallen target and death leave it whole, and it never sticks anywhere" {
+    let room = deep_caves_boss_room()
+    // colder is slower, not shorter
+    let cold = aiming(in_the_open(), 200.0)
+    cold.foes[0].chill_ms = 5000u32
+    assert pass_state(mut cold, FOE_AIM).1 >= CHARGE_AIM_MS * 2u32 - 60u32
+    // pushed while it aims, its way stays the same one
+    let pushed = aiming(in_the_open(), 50.0)
+    pushed.fighters[0].hero.facing = FACE_RIGHT
+    let _ = swing(mut pushed, 0u64, room, BRUTE_FLOOR, 1u32, true)
+    assert pushed.foes[0].state == FOE_AIM && pushed.foes[0].at.x > 1058.0 && pushed.foes[0].path.way_x == -1.0
+    // it dies as it aims or runs: nothing more comes
+    for state in [FOE_AIM, FOE_CHARGE] {
+        let dying = aiming(in_the_open(), 50.0)
+        dying.fighters[0].hero.facing = FACE_RIGHT
+        set_state(mut dying.foes[0], state)
+        let _ = swing(mut dying, 0u64, room, BRUTE_FLOOR, 5000u32, false)
+        assert dying.foes[0].state == FOE_DYING && !has_lane(dying.foes[0])
+        for _ in 0u32..60u32 { assert move_foes(mut dying, room, BRUTE_FLOOR, 20u32)[0] == 0u32 }
+    }
+    // its target falls
+    let fallen = aiming(in_the_open(), 200.0)
+    fallen.fighters[0].is_fallen = true
+    let _ = pass_state(mut fallen, FOE_AIM)
+    assert pass_state(mut fallen, FOE_CHARGE).0[0] == 0u32
+    // a hero who walks anywhere and pushes it about for long
+    let d = aiming(in_the_open(), 200.0)
+    d.luck = 7919u64
+    let stuns = 0u32
+    let same = 0u32
+    for i in 0u32..20000u32 {
+        let was = d.foes[0].state
+        if i % 200u32 == 0u32 {
+            let to = Walker { x: 110.0 + roll(mut d, 1790u64).to_f32(), y: 220.0 + roll(mut d, 1040u64).to_f32() }
+            if feet_fit(room, to.x, to.y) { d.fighters[0].hero = to }
+        }
+        if i % 37u32 == 0u32 { let _ = swing(mut d, 0u64, room, BRUTE_FLOOR, 0u32, true) }
+        let _ = move_foes(mut d, room, BRUTE_FLOOR, 10u32 + i % 41u32)
+        let f = d.foes[0]
+        assert feet_fit(room, f.at.x, f.at.y)
+        same = if f.state == was { same + 1u32 } else { 0u32 }
+        assert f.state == FOE_CHASE || f.state == FOE_WANDER || same < 300u32
+        if f.state == FOE_STUNNED && was != FOE_STUNNED { stuns += 1u32 }
+    }
+    assert stuns >= 5u32
+}
+
+test "after a charge at a shield it goes for somebody else, and a helper steps out of the lane" {
+    let room = deep_caves_boss_room()
+    for side in [-10.0f32, 0.0f32, 10.0f32] {
+        let s = Model { floor: BRUTE_FLOOR }
+        add_bot_helpers(mut s, [IRON_DELVER], RANK_F)
+        // without his guard
+        s.dungeon.fighters[1].skill_ms = [60000u32; 2]
+        s.dungeon.fighters[0].hero = Walker { x: 800.0, y: 450.0 }
+        s.dungeon.fighters[1].hero = Walker { x: 800.0, y: 600.0 }
+        s.dungeon.foes.push(Foe { hp: 999u32, state: FOE_CHASE, at: Walker { x: 980.0, y: 600.0 + side } })
+        for _ in 0u32..300u32 {
+            let hits = move_foes(mut s.dungeon, room, BRUTE_FLOOR, 20u32)
+            assert hits[1] == 0u32
+            if s.dungeon.foes[0].state == FOE_REST || s.dungeon.foes[0].state == FOE_STUNNED { break }
+            let _ = move_helpers(mut s.dungeon, 0u64, room, BRUTE_FLOOR, 2.0, 20u32)
+        }
+        let f = s.dungeon.foes[0]
+        assert !has_lane(f) && f.at.x < 800.0 && f.skip_shield
+    }
+}

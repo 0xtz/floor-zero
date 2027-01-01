@@ -60,6 +60,7 @@
 .map_rage,
 .map_trail,
 .map_hp,
+.map_stars,
 .map_foe,
 .map_hero {
   position: absolute;

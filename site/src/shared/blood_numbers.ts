@@ -105,7 +105,13 @@ export const FOE_SWOOP = 6
 export const FOE_FLEE = 7
 export const FOE_SLAM = 8
 export const FOE_SLAMMED = 9
-export const FOE_BLOCKED = 40
+export const FOE_AIM = 10
+export const FOE_CHARGE = 11
+export const FOE_STUNNED = 12
+// added to one of these
+export const FOE_HURT = 20
+export const FOE_CHILLED = 40
+export const FOE_BLOCKED = 80
 
 // kinds of props (dungeon/types.blood)
 export const PROP_BOLT = 2
@@ -116,6 +122,7 @@ export const PROP_RING = 6
 export const PROP_CHILL = 7
 export const PROP_HEAL = 8
 export const PROP_SPIT = 9
+export const PROP_LANE = 10
 
 // how long things take, and how far doors and cracks reach
 export const SWING_MS = 380
@@ -126,6 +133,9 @@ export const LEAP_MS = 300
 // a golem's slam: how long it lifts and how far it hurts (dungeon/slam.blood)
 export const SLAM_MS = 900
 export const SLAM_REACH = 95
+// a brute's charge: how long it aims and how far to each side of its way it hurts (dungeon/charge.blood)
+export const CHARGE_AIM_MS = 800
+export const CHARGE_REACH = 44
 export const CRACK_AWAY = 85
 export const DOOR_REACH = 44
 export const DOOR_AWAY = 60

@@ -109,8 +109,8 @@ fn helper_acts(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, ms: u32,
     }
     let a = d.fighters[i]
     let step = walk_speed(a.speed) * role.walk * ms.to_f32() / 1000.0
-    // out of a golem's ring first
-    if steps_out(d, room, mut a, hero, step) {
+    // out of a golem's ring or a brute's way first
+    if steps_out(d, room, mut a, hero, step) || steps_aside(d, room, mut a, step) {
         d.fighters[i] = a
         return true
     }

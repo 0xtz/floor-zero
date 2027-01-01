@@ -18,7 +18,7 @@ export const RECEPTION = 1
 // what X does at each of them
 export const PLACES = [, 'Sell', 'Shop', 'Read']
 // kinds of props in read_surface_tick, by number
-export const PROPS = ['is_bomb', 'is_explosion', 'is_bolt', 'is_chest', 'is_chest is_open', 'is_shot', 'is_ring', 'is_chill', 'is_heal', 'is_spit']
+export const PROPS = ['is_bomb', 'is_explosion', 'is_bolt', 'is_chest', 'is_chest is_open', 'is_shot', 'is_ring', 'is_chill', 'is_heal', 'is_spit', 'is_lane']
 // what a helper does, a sum of these: see read_surface_tick
 export const WALKS = 1
 export const GUARDS = 2

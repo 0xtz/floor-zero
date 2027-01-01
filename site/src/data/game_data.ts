@@ -282,7 +282,7 @@ export const MONSTERS: Readonly<Record<MonsterArtName, MonsterEntry>> = {
   dungeon_lizard: monster('Cave Lizard', 50, 14, 9, 14, 4, 64, 56, 'dungeon_lizard'),
   cave_bat: monster('Echo Bat', 40, 14, 12, 15, 5, 100, 93, 'cave_bat'),
   crystal_beetle: monster('Crystal Beetle', 64, 17, 4, 16, 6, 64, 61, 'crystal_beetle'),
-  horn_brute: monster('Horn Brute', 700, 32, 9, 100, 60, 64, 62, 'horn_brute'),
+  horn_brute: monster('Horn Brute', 800, 32, 9, 100, 60, 64, 62, 'horn_brute'),
   killer_ant: monster('Crimson Ant', 76, 22, 10, 28, 6, 64, 53, 'killer_ant'),
   frog_shooter: monster('Bog Frog', 100, 23, 6, 32, 8, 64, 59, 'frog_shooter'),
   war_shadow: monster('Claw Shade', 115, 27, 14, 38, 10, 64, 59, 'war_shadow'),

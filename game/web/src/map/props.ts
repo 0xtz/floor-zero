@@ -1,9 +1,9 @@
 // draws bombs, bolts, chests and what skills leave behind
-import { PROP_HEAL, PROP_OWNER_STEP, PROP_SHOT, PROP_SPIT } from '../../../../site/src/shared/blood_numbers.ts'
+import { CHARGE_AIM_MS, CHARGE_REACH, FOE_AIM, PROP_HEAL, PROP_LANE, PROP_OWNER_STEP, PROP_SHOT, PROP_SPIT } from '../../../../site/src/shared/blood_numbers.ts'
 import { helpers, make, me, world } from './elements.ts'
 import { FLASH_MS, HERO_COLORS } from './people.ts'
 import { PROPS } from './rules.ts'
-import { props, reduced_motion } from './state.ts'
+import { last_drawn, props, reduced_motion } from './state.ts'
 
 export const SWING_ANGLE = [90, -90, 0, 180]
 const EXPLOSION_MS = 300
@@ -28,6 +28,17 @@ export function draw_prop(i: number, [raw_kind, x, y, value, more]: number[]) {
   }
   el.style.transform = `translate(${x}px, ${y}px)`
   el.style.zIndex = String(Math.round(y))
+  if (kind === PROP_LANE) {
+    // on the floor, under everyone. value and more go to where the charge ends. it fills until he runs.
+    // ponytail: the first one that aims, there is never more than one
+    el.style.zIndex = el.style.opacity = ''
+    const aiming = last_drawn.heard?.foes.find(foe => foe.state === FOE_AIM)
+    el.style.setProperty('--long', `${Math.hypot(value, more) + CHARGE_REACH}px`)
+    el.style.setProperty('--reach', `${CHARGE_REACH}px`)
+    el.style.transform = `translate(${x}px, ${y}px) rotate(${Math.atan2(more, value)}rad)`
+    el.style.setProperty('--part', String(aiming ? Math.min(1, aiming.state_ms / CHARGE_AIM_MS) : 1))
+    return
+  }
   const part = value / EXPLOSION_MS
   // a heal light has to be seen on who got it, the rest of a helper is half as bright as mine
   const dim = !is_helper ? 1 : kind === PROP_HEAL ? 0.85 : 0.5

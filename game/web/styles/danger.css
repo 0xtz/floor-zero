@@ -183,6 +183,29 @@
   background: rgb(255 236 180 / 0.7);
 }
 
+/* where a charge goes, to the wall when it ends at one. it fills until he runs */
+.map_prop.is_lane {
+  width: var(--long);
+  height: calc(var(--reach) * 2);
+  margin-top: calc(var(--reach) * -1);
+  box-sizing: border-box;
+  transform-origin: 0 50%;
+  border: 3px solid #ff6a3c;
+  border-radius: 0 var(--reach) var(--reach) 0;
+  background: rgb(255 80 40 / 0.14);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.map_prop.is_lane::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: scaleX(var(--part));
+  transform-origin: 0 50%;
+  background: linear-gradient(to right, rgb(255 106 60 / 0.2), rgb(255 150 70 / 0.5));
+}
+
 /* the ring is as wide as the blast hurts, 110px to each side */
 .map_prop.is_explosion {
   width: 220px;

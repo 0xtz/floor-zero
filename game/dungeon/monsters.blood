@@ -100,12 +100,13 @@ fn nearest_fighter(d: Dungeon, at: Walker) -> u64 {
 }
 
 // one foe for `ms`. returns true at the moment its attack lands on its target.
-// what a swoop or a slam hits goes into `hits` at once
+// what a swoop, a slam or a charge hits goes into `hits` at once
 fn think(mut d: Dungeon, mut f: Foe, room: str, floor: u32, ms: u32, mut hits: [u32; 4]) -> bool {
     f.state_ms += ms
     f.hurt_ms = less(f.hurt_ms, ms)
     f.blocked_ms = less(f.blocked_ms, ms)
     f.spit_wait_ms = less(f.spit_wait_ms, ms)
+    f.charge_wait_ms = less(f.charge_wait_ms, ms)
     let monster = monster_of(floor, f.kind)
     let is_armoured = monster.mind == MIND_ARMOURED
     if f.state == FOE_CHASE {
@@ -143,7 +144,7 @@ fn think(mut d: Dungeon, mut f: Foe, room: str, floor: u32, ms: u32, mut hits: [
                 set_state(mut f, FOE_WANDER)
             } else if monster.mind == MIND_SWOOPS {
                 if !aim_swoop(mut f, room, hero) { chase(mut f.at, mut f.path, room, hero, step, ms) }
-            } else if monster.mind == MIND_SLAMS && aim_slam(mut f, room, hero) {
+            } else if monster.mind == MIND_SLAMS && aim_slam(mut f, room, hero) || monster.mind == MIND_CHARGES && aim_charge(mut f, room, hero) {
                 return false
             } else if far < FOE_REACH && sees(room, f.at, hero) {
                 // an armoured one strikes only what it has turned to
@@ -187,6 +188,16 @@ fn think(mut d: Dungeon, mut f: Foe, room: str, floor: u32, ms: u32, mut hits: [
                 slam(mut d, f.at, room, monster.attack, mut hits)
             }
         }
+        FOE_AIM => {
+            if f.state_ms >= CHARGE_AIM_MS {
+                f.charge_wait_ms = CHARGE_WAIT_MS
+                // like a swing: after one at a shield the next goes at somebody else
+                f.skip_shield = d.fighters[f.target].role == SHIELD
+                set_state(mut f, FOE_CHARGE)
+            }
+        }
+        FOE_CHARGE => run_charge(mut d, mut f, room, floor, ms, monster.attack, mut hits)
+        FOE_STUNNED => { if f.state_ms >= CHARGE_STUN_MS { set_state(mut f, FOE_CHASE) } }
         FOE_SLAMMED => { if f.state_ms >= SLAM_REST_MS { set_state(mut f, FOE_CHASE) } }
         _ => {
             if monster.mind == MIND_SWOOPS {

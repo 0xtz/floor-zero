@@ -165,7 +165,8 @@ special items, X and C keys).
 - [~] `054-monster-minds` - Bog Frog spits, Crystal Beetle armour, then Echo Bat, Stone Golem slam, Crimson Ant swarm
   - Update: All five steps built (frog, beetle, bat, golem, ants), waiting for the user's test
   - Task file: `tasks/054-monster-minds.md`
-- [ ] `055-real-bosses` - Horn Brute charges and is stunned at a wall, Deep Wraith has teleport, summon and rage
+- [~] `055-real-bosses` - Horn Brute charges and is stunned at a wall, Deep Wraith has teleport, summon and rage
+  - Update: Step 1 built (the Horn Brute charges), waiting for the user's test. Steps 2 to 4 (Deep Wraith) not started
   - Task file: `tasks/055-real-bosses.md`
 - [ ] `056-quest-board` - Three quests at the Guild, new ones after each trip
   - Task file: `tasks/056-quest-board.md`

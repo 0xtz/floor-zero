@@ -15,8 +15,15 @@ const FOE_FLEE: u32 = 7u32
 // a golem lifts for its slam, then rests long after it, see slam.blood
 const FOE_SLAM: u32 = 8u32
 const FOE_SLAMMED: u32 = 9u32
-// added to the state the picture gets, while the armour just stopped most of a hit
-const FOE_BLOCKED: u32 = 40u32
+// a brute aims, charges, and is stunned when it ran into a wall, see charge.blood
+const FOE_AIM: u32 = 10u32
+const FOE_CHARGE: u32 = 11u32
+const FOE_STUNNED: u32 = 12u32
+// added to the state the picture gets: just hit, chilled, and while the armour just stopped most of a hit.
+// every state is below the first one, and each is twice the one before
+const FOE_HURT: u32 = 20u32
+const FOE_CHILLED: u32 = 40u32
+const FOE_BLOCKED: u32 = 80u32
 
 // what else is on the floor, drawn by web/src/map/props.ts
 const PROP_BOMB: u32 = 0u32
@@ -31,6 +38,8 @@ const PROP_CHILL: u32 = 7u32
 const PROP_HEAL: u32 = 8u32
 // flies from a monster at the heroes. it has no owner, see spit.blood
 const PROP_SPIT: u32 = 9u32
+// where a charge goes. only for the picture, it is never in `props`, see screens/map_numbers.blood
+const PROP_LANE: u32 = 10u32
 
 // how many heroes and helpers a dungeon can hold. `Foe.hit_by` has room for no more, see `skill_bit`
 const MOST_FIGHTERS: u64 = 4u64
@@ -70,9 +79,11 @@ pub struct Foe {
     // a spitter: time until it may wind up again, and whether this windup ends in a spit
     spit_wait_ms: u32 = 0u32
     is_spitting: bool = false
-    // a swooper: the way still to fly, and one bit for each fighter this swoop already hit
+    // a swooper or a charger: the way still to go, and one bit for each fighter it already hit on it
     swoop_left: f32 = 0.0
     swoop_hit: u32 = 0u32
+    // a charger: time until it may aim again
+    charge_wait_ms: u32 = 0u32
     // a swarmer: the side of its target it comes from, see SPOTS
     spot: u32 = 0u32
     path: Path = Path {}
