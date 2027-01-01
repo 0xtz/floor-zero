@@ -57,6 +57,12 @@ fn put(t: Tape, mut out: [f32], i: u64, value: f64) {
 
 // one mode of a struck thing: a sine that dies to nothing (-60 dB) in `t60` seconds
 fn ring(t: Tape, mut out: [f32], at: f64, hz: f64, t60: f64, amp: f64) {
+    // half a millisecond up, so the start is no hard edge
+    ring_rise(t, mut out, at, hz, t60, 0.0005, amp)
+}
+
+// the same with a soft start of `soft_s` seconds: a felt hammer is no hard edge at all
+fn ring_rise(t: Tape, mut out: [f32], at: f64, hz: f64, t60: f64, soft_s: f64, amp: f64) {
     if hz <= 0.0 || hz >= t.rate * 0.45 || t60 <= 0.0 { return }
     let start = samples_of(t, at)
     let count = samples_of(t, t60)
@@ -66,8 +72,7 @@ fn ring(t: Tape, mut out: [f32], at: f64, hz: f64, t60: f64, amp: f64) {
     let back = die * die
     let last: f64 = 0.0
     let now = std.f64.sin(step) * die
-    // half a millisecond up, so the start is no hard edge
-    let rise = t.rate * 0.0005
+    let rise = t.rate * soft_s
     for i in 0u64..count {
         let ramp = if i.to_f64() < rise { i.to_f64() / rise } else { 1.0 }
         put(t, mut out, start + i, last * amp * ramp)

@@ -1,0 +1,49 @@
+namespace preview
+
+test "MIDI numbers give their pitch" {
+    assert key_hz(69.0) == 440.0
+    assert std.f64.abs(key_hz(57.0) - 220.0) < 0.001
+}
+
+// how often the wave goes up through zero in a second: its pitch, when it is a clean note
+fn rises(out: [f32], from: u64, to: u64, rate: f64) -> f64 {
+    let count: f64 = 0.0
+    for i in from..to {
+        if out[i - 1u64] < 0.0f32 && out[i] >= 0.0f32 { count += 1.0 }
+    }
+    count * rate / (to - from).to_f64()
+}
+
+test "the plucked string and the flute play the pitch asked for" {
+    let t = Tape { rate: 24000.0, is_loop: false }
+    let d = dice(5u64)
+    let string = Vec.filled<f32>(24000u64, 0.0)
+    harp(t, mut string, 0.0, 220.0, 3.0, 0.0, 0.5, mut d)
+    assert std.f64.abs(rises(string, 4800u64, 16800u64, 24000.0) - 220.0) < 6.0
+    let flute = Vec.filled<f32>(24000u64, 0.0)
+    held(t, mut flute, 0.0, 440.0, 1.0, Held { breath: 0.0, wobble: 0.0, ..FLUTE }, 0.3, mut d)
+    assert std.f64.abs(rises(flute, 4800u64, 16800u64, 24000.0) - 440.0) < 5.0
+    assert peak_of(flute) < 0.6 && peak_of(flute[23000u64..24000u64]) < 0.1
+}
+
+test "the theme and its dark form have 8 bars of 3 beats" {
+    let plain: f64 = 0.0
+    let middle: f64 = 0.0
+    let dark: f64 = 0.0
+    for i in 0u64..18u64 {
+        plain += THEME[i][1u64]
+        middle += THEME_MIDDLE[i][1u64]
+        dark += THEME_DARK[i][1u64]
+    }
+    assert plain == 24.0 && middle == 24.0 && dark == 24.0
+}
+
+test "each loop fits the longest, is not silent and does not clip" {
+    let out = Vec.filled<f32>(samples_of(Tape { rate: 8000.0, is_loop: true }, MUSIC_MOST_MS.to_f64() * 0.001), 0.0)
+    for number in 0u32..MUSIC_COUNT {
+        let n = write_music(number, 8000u32, mut out).to_u64()
+        assert n > 0u64 && n <= out.len()
+        let most = peak_of(out[0u64..n])
+        assert most > 0.05 && most < 0.6
+    }
+}

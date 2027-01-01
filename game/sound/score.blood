@@ -1,0 +1,71 @@
+/// What the three pieces share: the theme, and how a line is played by a person.
+///
+/// The theme, D Dorian, three beats to a bar. A question that stays open and its answer:
+///   D  A . | G . F E | F  G  A | E . .
+///   D  A . | C . B G | A  F  E | D . .
+namespace preview
+
+// a note is [MIDI number, beats]. number 0 is a rest
+const THEME: [[f64; 2]; 18] = [
+    [62.0, 1.0], [69.0, 2.0], [67.0, 1.5], [65.0, 0.5], [64.0, 1.0], [65.0, 1.0], [67.0, 1.0], [69.0, 1.0], [64.0, 3.0],
+    [62.0, 1.0], [69.0, 2.0], [72.0, 1.5], [71.0, 0.5], [67.0, 1.0], [69.0, 1.0], [65.0, 1.0], [64.0, 1.0], [62.0, 3.0],
+]
+// the middle part of the town: brighter, around F, and it ends on the open chord
+const THEME_MIDDLE: [[f64; 2]; 18] = [
+    [69.0, 1.0], [72.0, 2.0], [74.0, 1.5], [72.0, 0.5], [69.0, 1.0], [70.0, 1.0], [69.0, 1.0], [67.0, 1.0], [69.0, 3.0],
+    [65.0, 1.0], [72.0, 2.0], [74.0, 1.0], [76.0, 1.0], [72.0, 1.0], [74.0, 1.5], [71.0, 0.5], [67.0, 1.0], [69.0, 3.0],
+]
+
+// who plays a line
+const BY_PIANO: u32 = 0u32
+const BY_BOX: u32 = 1u32
+const BY_FLUTE: u32 = 2u32
+const BY_CELLO: u32 = 3u32
+const BY_HORN: u32 = 4u32
+
+// the clock of a piece: where beat `b` falls. within a phrase of `phrase` beats the players
+// take their time at both ends and move on in the middle, and meet the beat again
+struct Clock {
+    beat: f64
+    phrase: f64
+    give: f64
+}
+
+fn when(c: Clock, b: f64) -> f64 {
+    b * c.beat + c.give * std.f64.sin(TAU * b / c.phrase)
+}
+
+struct Part {
+    by: u32
+    // half tones up or down
+    shift: f64
+    amp: f64
+}
+
+// plays a line from beat `from`. strength follows the shape of the phrase and the height of the note,
+// every note starts a little early or late and rings into the next one
+fn line(t: Tape, mut out: [f32], c: Clock, from: f64, notes: [[f64; 2]], who: Part, mut d: Dice) {
+    let b = from
+    for i in 0u64..notes.len() {
+        let key = notes[i][0u64]
+        let beats = notes[i][1u64]
+        if key > 0.0 {
+            let place = (b - from) % c.phrase / c.phrase
+            let arch = 0.86 + 0.24 * std.f64.sin(TAU * 0.5 * place)
+            let first = if (b - from) % 3.0 < 0.01 { 1.08 } else { 1.0 }
+            let high = 1.0 + (key - 68.0) * 0.012
+            let amp = who.amp * arch * first * high * pick(mut d, 0.93, 1.07)
+            let at = when(c, b) + pick(mut d, -0.006, 0.012)
+            let length = when(c, b + beats) - when(c, b)
+            let hz = key_hz(key + who.shift)
+            match who.by {
+                BY_PIANO => piano(t, mut out, at, hz, 1.2 + length * 1.4, amp, mut d),
+                BY_BOX => music_box(t, mut out, at, hz, amp, mut d),
+                BY_FLUTE => held(t, mut out, at, hz, length + 0.12, FLUTE, amp, mut d),
+                BY_CELLO => held(t, mut out, at, hz, length + 0.3, CELLO, amp, mut d),
+                _ => held(t, mut out, at, hz, length + 0.08, HORN, amp, mut d),
+            }
+        }
+        b += beats
+    }
+}

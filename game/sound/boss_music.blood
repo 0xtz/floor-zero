@@ -1,0 +1,125 @@
+/// The boss: the same theme, turned against you.
+///
+/// D Phrygian (the E of the theme sinks to E flat), 3 fast beats, 64 bars. A bar of the theme
+/// is two of these bars. 8 bars the drum and the low strings wake, A (horn, low), B (choir, the
+/// climb), A (horn and cellos an octave apart, choir), B the climb again, higher, 8 bars that fall back.
+/// A: Dm C Bb A | Dm Eb Bb Dm        B: Eb Dm Eb A | Gm Bb Eb A
+namespace preview
+
+// the theme, darkened: B flat for B, and E flat in the last bar but one
+const THEME_DARK: [[f64; 2]; 18] = [
+    [62.0, 1.0], [69.0, 2.0], [67.0, 1.5], [65.0, 0.5], [64.0, 1.0], [65.0, 1.0], [67.0, 1.0], [69.0, 1.0], [64.0, 3.0],
+    [62.0, 1.0], [69.0, 2.0], [72.0, 1.5], [70.0, 0.5], [67.0, 1.0], [69.0, 1.0], [65.0, 1.0], [63.0, 1.0], [62.0, 3.0],
+]
+// the low note of each pair of bars
+const BOSS_A: [f64; 8] = [50.0, 48.0, 46.0, 45.0, 50.0, 51.0, 46.0, 50.0]
+const BOSS_B: [f64; 4] = [51.0, 50.0, 51.0, 45.0]
+const BOSS_CLIMB: [f64; 4] = [43.0, 46.0, 51.0, 45.0]
+// six eighths of a bar: how hard the bow and the drum come
+const BOW_ONE: [f64; 6] = [1.0, 0.0, 0.55, 0.8, 0.0, 0.6]
+const BOW_TWO: [f64; 6] = [1.0, 0.45, 0.6, 0.85, 0.6, 0.5]
+const DRUM_ONE: [f64; 6] = [1.0, 0.0, 0.0, 0.0, 0.65, 0.0]
+const DRUM_TWO: [f64; 6] = [1.0, 0.0, 0.45, 0.75, 0.0, 0.55]
+
+// a quick beat of the boss
+const BOSS_BEAT: f64 = 0.38
+
+// one bar of short strokes on a low note. its overtones are what small speakers play
+fn low_strings(t: Tape, mut out: [f32], bar: u64, key: f64, amp: f64, mut d: Dice) {
+    let start = (bar * 3u64).to_f64() * BOSS_BEAT
+    for i in 0u64..6u64 {
+        let force = if (bar % 2u64) == 0u64 { BOW_ONE[i] } else { BOW_TWO[i] }
+        if force > 0.0 {
+            let at = start + i.to_f64() * BOSS_BEAT * 0.5 + pick(mut d, 0.0, 0.007)
+            // the half tone above leans on the next bar
+            let lean = if i == 5u64 && (bar % 4u64) == 3u64 { 1.0 } else { 0.0 }
+            held(t, mut out, at, key_hz(key + lean), 0.18, STROKE, amp * force * 1.2 * pick(mut d, 0.9, 1.1), mut d)
+        }
+    }
+}
+
+fn drum_bar(t: Tape, mut out: [f32], bar: u64, how: [f64; 6], amp: f64, mut d: Dice) {
+    let start = (bar * 3u64).to_f64() * BOSS_BEAT
+    for i in 0u64..6u64 {
+        if how[i] > 0.0 {
+            war_drum(t, mut out, start + i.to_f64() * BOSS_BEAT * 0.5 + pick(mut d, 0.0, 0.006), amp * how[i] * pick(mut d, 0.9, 1.1), mut d)
+        }
+    }
+}
+
+// hands on small drums, faster and stronger into the next part
+fn drum_roll(t: Tape, mut out: [f32], bar: u64, bars: u64, amp: f64, mut d: Dice) {
+    let start = (bar * 3u64).to_f64() * BOSS_BEAT
+    let count = bars * 12u64
+    for i in 0u64..count {
+        let part = i.to_f64() / count.to_f64()
+        let hz = if (i % 2u64) == 0u64 { 190.0 } else { 215.0 }
+        hand_drum(t, mut out, start + i.to_f64() * BOSS_BEAT * 0.25 + pick(mut d, 0.0, 0.005), hz, amp * (0.15 + part * part), mut d)
+    }
+}
+
+// a chord of the choir over a low note, as long as `bars`
+fn dark_chord(t: Tape, mut out: [f32], bar: u64, bars: u64, key: f64, amp: f64, mut d: Dice) {
+    let at = (bar * 3u64).to_f64() * BOSS_BEAT
+    let seconds = (bars * 3u64).to_f64() * BOSS_BEAT + 0.8
+    // the third of D is minor, of the others major (C, Bb, Eb, A), of G minor
+    let third: f64 = if key == 50.0 || key == 43.0 { 3.0 } else { 4.0 }
+    let up = if key < 48.0 { 12.0 } else { 0.0 }
+    choir(t, mut out, at, key_hz(key + up + 7.0), seconds, amp, mut d)
+    choir(t, mut out, at, key_hz(key + up + 12.0 + third), seconds, amp * 0.8, mut d)
+}
+
+fn boss_music(t: Tape, mut near: [f32], mut far: [f32], mut d: Dice) {
+    // 2 beats of the theme are 3 quick ones of the fight: one bar of theme is two bars
+    let slow = Clock { beat: BOSS_BEAT * 2.0, phrase: 12.0, give: 0.0 }
+    // waking: the low strings, the drum comes one stroke at a time
+    for bar in 0u64..8u64 {
+        low_strings(t, mut near, bar, 50.0, 0.08 + bar.to_f64() * 0.005, mut d)
+        if (bar % 2u64) == 0u64 { war_drum(t, mut near, (bar * 3u64).to_f64() * BOSS_BEAT, 0.22 + bar.to_f64() * 0.008, mut d) }
+    }
+    drum_roll(t, mut near, 7u64, 1u64, 0.15, mut d)
+    // A: the horn, low
+    for bar in 8u64..24u64 {
+        let key = BOSS_A[(bar - 8u64) / 2u64]
+        low_strings(t, mut near, bar, key, 0.095, mut d)
+        drum_bar(t, mut near, bar, if (bar % 2u64) == 0u64 { DRUM_ONE } else { DRUM_TWO }, 0.22, mut d)
+    }
+    line(t, mut near, slow, 12.0, THEME_DARK, Part { by: BY_HORN, shift: -12.0, amp: 0.2 }, mut d)
+    // B: the drum stops, the choir climbs over the low strings
+    for bar in 24u64..32u64 {
+        low_strings(t, mut near, bar, BOSS_B[(bar - 24u64) / 2u64], 0.085 + (bar - 24u64).to_f64() * 0.004, mut d)
+        // the drum holds its breath: one stroke to a bar
+        war_drum(t, mut near, (bar * 3u64).to_f64() * BOSS_BEAT, 0.1 + (bar - 24u64).to_f64() * 0.012, mut d)
+    }
+    for i in 0u64..4u64 { dark_chord(t, mut far, 24u64 + i * 2u64, 2u64, BOSS_B[i], 0.11 + i.to_f64() * 0.018, mut d) }
+    drum_roll(t, mut near, 30u64, 2u64, 0.2, mut d)
+    // A: all of it. horn low, cellos above, choir behind
+    for bar in 32u64..48u64 {
+        let key = BOSS_A[(bar - 32u64) / 2u64]
+        low_strings(t, mut near, bar, key, 0.1, mut d)
+        drum_bar(t, mut near, bar, if (bar % 4u64) == 3u64 { DRUM_TWO } else { DRUM_ONE }, 0.26, mut d)
+        hand_drum(t, mut near, ((bar * 3u64).to_f64() + 1.0) * BOSS_BEAT, 180.0, 0.08, mut d)
+        hand_drum(t, mut near, ((bar * 3u64).to_f64() + 2.5) * BOSS_BEAT, 225.0, 0.06, mut d)
+    }
+    for i in 0u64..8u64 { dark_chord(t, mut far, 32u64 + i * 2u64, 2u64, BOSS_A[i], 0.035, mut d) }
+    line(t, mut near, slow, 48.0, THEME_DARK, Part { by: BY_HORN, shift: -12.0, amp: 0.19 }, mut d)
+    line(t, mut near, slow, 48.0, THEME_DARK, Part { by: BY_CELLO, shift: 0.0, amp: 0.13 }, mut d)
+    // B again: lower ground, higher voices
+    for bar in 48u64..56u64 {
+        low_strings(t, mut near, bar, BOSS_CLIMB[(bar - 48u64) / 2u64], 0.09, mut d)
+        drum_bar(t, mut near, bar, DRUM_TWO, 0.2 + (bar - 48u64).to_f64() * 0.012, mut d)
+    }
+    for i in 0u64..4u64 { dark_chord(t, mut far, 48u64 + i * 2u64, 2u64, BOSS_CLIMB[i], 0.055, mut d) }
+    // the top of the theme's leap, again and again, each time higher
+    let climb: [[f64; 2]; 8] = [[62.0, 1.0], [67.0, 2.0], [65.0, 1.0], [70.0, 2.0], [67.0, 1.0], [75.0, 2.0], [73.0, 1.5], [69.0, 1.5]]
+    line(t, mut near, slow, 72.0, climb, Part { by: BY_HORN, shift: -12.0, amp: 0.18 }, mut d)
+    line(t, mut near, slow, 72.0, climb, Part { by: BY_CELLO, shift: 0.0, amp: 0.1 }, mut d)
+    // falls back: a heartbeat and one long note, and it begins again
+    war_drum(t, mut near, 168.0 * BOSS_BEAT, 0.34, mut d)
+    for bar in 56u64..64u64 {
+        low_strings(t, mut near, bar, 50.0, 0.065 - (bar - 56u64).to_f64() * 0.004, mut d)
+        if (bar % 2u64) == 1u64 { war_drum(t, mut near, (bar * 3u64).to_f64() * BOSS_BEAT, 0.13, mut d) }
+    }
+    held(t, mut far, 168.0 * BOSS_BEAT, key_hz(57.0), 7.5, CELLO, 0.07, mut d)
+    held(t, mut far, 180.0 * BOSS_BEAT, key_hz(51.0), 4.5, CELLO, 0.06, mut d)
+}

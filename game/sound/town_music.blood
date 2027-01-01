@@ -1,0 +1,91 @@
+/// The town: the theme warm and whole, by the fire.
+///
+/// D Dorian, 3 beats, 36 bars: 2 bars in, A (felt piano), A again (flute, cello answers),
+/// B (flute, around F), A (piano, the music box above the answer), 2 bars out.
+/// A: Dm C F Am | Dm G Dm-A7 Dm          question stops on the minor fifth, answer comes home
+/// B: F Dm7 Gm F | F/A Bb-C G Asus4-A    to F, up to the bright G, and the open chord leads back
+namespace preview
+
+// one bar of harp: bass, then two inner voices. inner voices move by step
+const TOWN_A: [[f64; 3]; 8] = [
+    [50.0, 53.0, 57.0], [48.0, 52.0, 55.0], [53.0, 57.0, 60.0], [45.0, 52.0, 57.0],
+    [50.0, 53.0, 57.0], [43.0, 50.0, 55.0], [45.0, 53.0, 57.0], [50.0, 53.0, 57.0],
+]
+const TOWN_B: [[f64; 3]; 8] = [
+    [53.0, 57.0, 60.0], [50.0, 57.0, 60.0], [43.0, 55.0, 58.0], [53.0, 57.0, 60.0],
+    [45.0, 57.0, 60.0], [46.0, 53.0, 62.0], [43.0, 55.0, 59.0], [45.0, 57.0, 62.0],
+]
+// the cello under the second A and the last one: a slow line against the theme
+const TOWN_COUNTER: [[f64; 2]; 10] = [
+    [57.0, 3.0], [55.0, 3.0], [53.0, 3.0], [52.0, 3.0], [53.0, 3.0], [55.0, 3.0], [57.0, 2.0], [61.0, 1.0], [62.0, 2.0], [57.0, 1.0],
+]
+// and its long notes under the middle part
+const TOWN_LOW: [[f64; 2]; 10] = [
+    [53.0, 3.0], [50.0, 3.0], [55.0, 3.0], [57.0, 3.0], [57.0, 3.0], [58.0, 2.0], [60.0, 1.0], [59.0, 3.0], [62.0, 2.0], [61.0, 1.0],
+]
+
+// how the harp plays its bar
+const ROLLED: u32 = 0u32
+const WALKING: u32 = 1u32
+
+// 8 bars of harp from beat `from`. `turns`: the last bars change chord on the third beat
+fn harp_bars(t: Tape, mut out: [f32], c: Clock, from: f64, bars: [[f64; 3]], how: u32, amp: f64, mut d: Dice) {
+    for bar in 0u64..8u64 {
+        let b = from + bar.to_f64() * 3.0
+        let low = bars[bar][0u64]
+        let one = bars[bar][1u64]
+        let two = bars[bar][2u64]
+        harp(t, mut out, when(c, b) + pick(mut d, 0.0, 0.008), key_hz(low), 3.2, 0.4, amp * pick(mut d, 0.95, 1.1), mut d)
+        if how == ROLLED {
+            // the two inner notes rolled together, a hand spread
+            harp(t, mut out, when(c, b + 1.0) + pick(mut d, -0.006, 0.008), key_hz(one), 2.2, 0.55, amp * 0.6 * pick(mut d, 0.85, 1.1), mut d)
+            harp(t, mut out, when(c, b + 1.0) + pick(mut d, 0.03, 0.045), key_hz(two), 2.2, 0.55, amp * 0.5 * pick(mut d, 0.85, 1.1), mut d)
+            // A major before home
+            if bar == 6u64 && low == 45.0 { harp(t, mut out, when(c, b + 2.0), key_hz(61.0), 1.5, 0.35, amp * 0.45, mut d) }
+        } else {
+            harp(t, mut out, when(c, b + 1.0) + pick(mut d, -0.008, 0.01), key_hz(one), 2.0, 0.55, amp * 0.55 * pick(mut d, 0.85, 1.1), mut d)
+            // the third beat: A major on the way home
+            let last = if bar == 6u64 && low == 45.0 { two + 4.0 } else if bar == 7u64 && low == 45.0 { two - 1.0 } else { two }
+            harp(t, mut out, when(c, b + 2.0) + pick(mut d, -0.008, 0.01), key_hz(last), 1.8, 0.6, amp * 0.5 * pick(mut d, 0.8, 1.1), mut d)
+        }
+    }
+}
+
+// `near` is the dry stage, `far` stands back in the cave
+fn town_music(t: Tape, mut near: [f32], mut far: [f32], mut d: Dice) {
+    let c = Clock { beat: 0.72, phrase: 12.0, give: 0.09 }
+    // in: the leap of the theme from a music box, over one low string of the harp
+    harp(t, mut near, 0.0, key_hz(38.0), 4.5, 0.2, 0.2, mut d)
+    harp(t, mut near, when(c, 0.05), key_hz(50.0), 4.0, 0.25, 0.16, mut d)
+    music_box(t, mut far, when(c, 1.0), key_hz(74.0), 0.12, mut d)
+    music_box(t, mut far, when(c, 2.0), key_hz(81.0), 0.14, mut d)
+    music_box(t, mut far, when(c, 4.0), key_hz(76.0), 0.08, mut d)
+
+    // A: the theme, plain
+    harp_bars(t, mut near, c, 6.0, TOWN_A, ROLLED, 0.15, mut d)
+    line(t, mut near, c, 6.0, THEME, Part { by: BY_PIANO, shift: 0.0, amp: 0.36 }, mut d)
+
+    // A again: the flute takes it, the cello answers
+    harp_bars(t, mut near, c, 30.0, TOWN_A, WALKING, 0.14, mut d)
+    line(t, mut near, c, 30.0, THEME, Part { by: BY_FLUTE, shift: 0.0, amp: 0.125 }, mut d)
+    line(t, mut far, c, 30.0, TOWN_COUNTER, Part { by: BY_CELLO, shift: 0.0, amp: 0.06 }, mut d)
+
+    // B: brighter and fuller, then it lets go
+    harp_bars(t, mut near, c, 54.0, TOWN_B, WALKING, 0.135, mut d)
+    line(t, mut near, c, 54.0, THEME_MIDDLE, Part { by: BY_FLUTE, shift: 0.0, amp: 0.16 }, mut d)
+    line(t, mut far, c, 54.0, TOWN_LOW, Part { by: BY_CELLO, shift: -12.0, amp: 0.07 }, mut d)
+    line(t, mut far, c, 54.0, TOWN_LOW, Part { by: BY_CELLO, shift: 0.0, amp: 0.022 }, mut d)
+
+    // A, the last time: quiet again, the music box joins for the answer
+    harp_bars(t, mut near, c, 78.0, TOWN_A, ROLLED, 0.12, mut d)
+    line(t, mut near, c, 78.0, THEME, Part { by: BY_PIANO, shift: 0.0, amp: 0.31 }, mut d)
+    let answer: [[f64; 2]] = THEME[9u64..18u64]
+    line(t, mut far, c, 90.0, answer, Part { by: BY_BOX, shift: 12.0, amp: 0.06 }, mut d)
+    line(t, mut far, c, 78.0, TOWN_COUNTER, Part { by: BY_CELLO, shift: 0.0, amp: 0.045 }, mut d)
+
+    // out: one rolled chord, and quiet before it starts again
+    harp(t, mut near, when(c, 102.0), key_hz(50.0), 3.5, 0.2, 0.13, mut d)
+    harp(t, mut near, when(c, 102.0) + 0.09, key_hz(57.0), 3.0, 0.25, 0.09, mut d)
+    harp(t, mut near, when(c, 102.0) + 0.19, key_hz(64.0), 3.0, 0.25, 0.08, mut d)
+    music_box(t, mut far, when(c, 103.5), key_hz(81.0), 0.05, mut d)
+}

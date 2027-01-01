@@ -192,4 +192,4 @@ export const MUSIC_TOWN = 0
 export const MUSIC_DUNGEON = 1
 export const MUSIC_BOSS = 2
 export const MUSIC_COUNT = 3
-export const MUSIC_MOST_MS = 64000
+export const MUSIC_MOST_MS = 96000

@@ -117,8 +117,15 @@ One package, one `namespace preview`: a folder only says where to look. Each fil
 - [monsters](../game/sound/monsters.blood) — Windup, attack, death, spit and stamp.
 - [dungeon](../game/sound/dungeon.blood) — Breaking wall, bomb, stone, chest, stairs, war horn.
 - [skills](../game/sound/skills.blood) — Blade ready, bolt, heal, shield, rage, cold.
-- [music](../game/sound/music.blood) — The town, dungeon and boss loops.
-- Tests: [sound_tests](../game/sound/sound_tests.blood)
+- [music](../game/sound/music.blood) — The three loops: their length and strength, put into the cave.
+- [score](../game/sound/score.blood) — The theme, and how a line is played: phrasing, timing, who plays.
+- [town_music](../game/sound/town_music.blood) — The theme warm and whole: harp, felt piano, flute, cello, music box.
+- [dungeon_music](../game/sound/dungeon_music.blood) — Broken pieces of the theme, low cellos, far choir, drips.
+- [boss_music](../game/sound/boss_music.blood) — The theme darkened: horn, low strings, war drum, choir.
+- [instruments](../game/sound/instruments.blood) — Harp, felt piano, music box, drums.
+- [held](../game/sound/held.blood) — Cello, wooden flute, horn, choir.
+- [hall](../game/sound/hall.blood) — The long echo of the music.
+- Tests: [sound_tests](../game/sound/sound_tests.blood), [music_tests](../game/sound/music_tests.blood)
 
 ### game/exports/
 - [frame](../game/exports/frame.blood) — What the browser calls to open, step and draw the screen. Copied from Blood's `tools/ui-preview`.

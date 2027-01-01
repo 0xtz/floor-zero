@@ -1,0 +1,96 @@
+/// The instruments that are plucked or struck: harp, felt piano, music box and hand drums.
+namespace preview
+
+// the note with this MIDI number (69 is A4, 440 Hz)
+fn key_hz(key: f64) -> f64 {
+    440.0 * std.f64.pow(2.0, (key - 69.0) / 12.0)
+}
+
+// a plucked string (Karplus-Strong): the shape the finger gives it goes round and round,
+// and loses its highs on every round. `bright` is 0 (thumb, near the middle) to 1 (nail)
+fn harp(t: Tape, mut out: [f32], at: f64, hz: f64, t60: f64, bright: f64, amp: f64, mut d: Dice) {
+    let period = t.rate / hz
+    if hz <= 0.0 || period < 6.0 { return }
+    // the filter holds back `soft_part` of a sample, the all-pass the rest of the fraction
+    let soft_part = 0.5 - 0.35 * bright
+    let size = (period - soft_part - 0.1).to_u64()
+    let frac = period - soft_part - size.to_f64()
+    let turn = (1.0 - frac) / (1.0 + frac)
+    let keep = std.f64.pow(0.001, period / (t60 * t.rate))
+    // the pluck: a triangle with its corner at the finger, and a little grain
+    let line = Vec.filled<f32>(size, 0.0)
+    let corner = size.to_f64() * (0.28 - 0.14 * bright)
+    let smooth: f64 = 0.0
+    let sum: f64 = 0.0
+    for i in 0u64..size {
+        let x = i.to_f64()
+        let shape = if x < corner { x / corner } else { (size.to_f64() - x) / (size.to_f64() - corner) }
+        smooth += (throw_dice(mut d) * 2.0 - 1.0 - smooth) * (0.15 + 0.5 * bright)
+        let value = shape + smooth * (0.12 + 0.25 * bright)
+        line[i] = value.to_f32()
+        sum += value
+    }
+    let middle = (sum / size.to_f64()).to_f32()
+    for i in 0u64..size { line[i] -= middle }
+    let start = samples_of(t, at)
+    let count = samples_of(t, t60 * 0.8)
+    let rise = t.rate * 0.0015
+    let fall = count.to_f64() * 0.25
+    let here = 0u64
+    let last: f64 = 0.0
+    let pass_in: f64 = 0.0
+    let pass_out: f64 = 0.0
+    for i in 0u64..count {
+        let x = line[here].to_f64()
+        let low = x * (1.0 - soft_part) + last * soft_part
+        last = x
+        pass_out = turn * low + pass_in - turn * pass_out
+        pass_in = low
+        line[here] = (pass_out * keep).to_f32()
+        here += 1u64
+        if here >= size { here = 0u64 }
+        let up = std.f64.min(1.0, i.to_f64() / rise)
+        let down = std.f64.min(1.0, (count - i).to_f64() / fall)
+        put(t, mut out, start + i, x * amp * up * down)
+    }
+    // the wooden body answers the finger
+    dull(t, mut out, at, 0.018, 700.0, amp * 0.18, mut d)
+}
+
+// a soft felt piano: two strings a hair apart, highs that go first, and a soft hammer
+fn piano(t: Tape, mut out: [f32], at: f64, hz: f64, t60: f64, amp: f64, mut d: Dice) {
+    let shares: [f64; 6] = [1.0, 0.55, 0.32, 0.18, 0.1, 0.06]
+    for i in 0u64..6u64 {
+        let n = (i + 1u64).to_f64()
+        let partial = hz * n * std.f64.sqrt(1.0 + 0.0004 * n * n)
+        ring_rise(t, mut out, at, partial, t60 / (1.0 + 0.6 * (n - 1.0)), 0.007, amp * shares[i] * 0.7)
+        if i < 3u64 {
+            ring_rise(t, mut out, at, partial * 1.0017, t60 * 0.8 / n, 0.009, amp * shares[i] * 0.35)
+        }
+    }
+    dull(t, mut out, at, 0.025, hz * 6.0, amp * 0.12, mut d)
+}
+
+// a music box: one thin steel tooth, its high chime and the tick of the pin
+fn music_box(t: Tape, mut out: [f32], at: f64, hz: f64, amp: f64, mut d: Dice) {
+    ring_rise(t, mut out, at, hz, 2.4, 0.001, amp)
+    ring(t, mut out, at, hz * 1.0022, 1.8, amp * 0.3)
+    ring(t, mut out, at, hz * 2.0, 0.9, amp * 0.14)
+    ring(t, mut out, at, hz * 5.4, 0.18, amp * 0.07)
+    click(t, mut out, at, 2600.0, 2.5, amp * 0.12, mut d)
+}
+
+// the great drum of the deep: its skin, its boom, and a slap that small speakers can play too
+fn war_drum(t: Tape, mut out: [f32], at: f64, amp: f64, mut d: Dice) {
+    strike(t, mut out, at, SKIN, pick(mut d, 70.0, 74.0), 0.7, amp, mut d)
+    ring_rise(t, mut out, at, 55.0, 0.6, 0.004, amp * 1.2)
+    strike(t, mut out, at, SKIN, pick(mut d, 168.0, 176.0), 0.28, amp * 0.4, mut d)
+    dull(t, mut out, at, 0.09, 800.0, amp * 1.3, mut d)
+    click(t, mut out, at, 900.0, 5.0, amp * 0.35, mut d)
+}
+
+// a small frame drum under the hand
+fn hand_drum(t: Tape, mut out: [f32], at: f64, hz: f64, amp: f64, mut d: Dice) {
+    strike(t, mut out, at, SKIN, hz, 0.22, amp, mut d)
+    dull(t, mut out, at, 0.035, 1500.0, amp * 0.9, mut d)
+}

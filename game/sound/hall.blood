@@ -1,0 +1,50 @@
+/// The great cave the music stands in: six dark echoes and two that smear them.
+/// Much longer than the room of the effects (room.blood), so the music sits behind them.
+namespace preview
+
+const ECHOES: [f64; 6] = [0.0297, 0.0371, 0.0411, 0.0437, 0.0533, 0.0613]
+const SMEARS: [f64; 2] = [0.0051, 0.0017]
+// seconds the echo takes to die
+const HALL_S: f64 = 2.6
+
+// adds the echo of `send` to `out`. of a loop the end is heard first, so it rings into the start
+fn hall(t: Tape, send: [f32], mut out: [f32], amp: f64) {
+    let n = out.len()
+    let warm = if t.is_loop { std.num.min(samples_of(t, HALL_S), n) } else { 0u64 }
+    let wet = Vec.filled<f32>(n, 0.0)
+    for e in 0u64..6u64 {
+        let size = samples_of(t, ECHOES[e])
+        if size == 0u64 { continue }
+        let line = Vec.filled<f32>(size, 0.0)
+        let keep = std.f64.pow(0.001, ECHOES[e] / HALL_S)
+        let dark: f64 = 0.0
+        let here = 0u64
+        for i in 0u64..(n + warm) {
+            let from = if i < warm { n - warm + i } else { i - warm }
+            let old = line[here].to_f64()
+            dark += (old - dark) * 0.45
+            line[here] = (send[from].to_f64() + dark * keep).to_f32()
+            here += 1u64
+            if here >= size { here = 0u64 }
+            if i >= warm { wet[from] += old.to_f32() }
+        }
+    }
+    for s in 0u64..2u64 {
+        let size = samples_of(t, SMEARS[s])
+        if size == 0u64 { continue }
+        let line = Vec.filled<f32>(size, 0.0)
+        let here = 0u64
+        let tail = std.num.min(warm, samples_of(t, 0.2))
+        for i in 0u64..(n + tail) {
+            let from = if i < tail { n - tail + i } else { i - tail }
+            let x = wet[from].to_f64()
+            let old = line[here].to_f64()
+            line[here] = (x + old * 0.5).to_f32()
+            here += 1u64
+            if here >= size { here = 0u64 }
+            if i >= tail { wet[from] = (old - x * 0.5).to_f32() }
+        }
+    }
+    let gain = amp.to_f32()
+    for i in 0u64..n { out[i] += wet[i] * gain }
+}

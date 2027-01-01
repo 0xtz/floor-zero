@@ -1,0 +1,79 @@
+/// The dungeon: only broken pieces of the theme, far apart, and much dark between them.
+///
+/// D minor, free time, 96 s. Slow low chords under it, each with quiet after it:
+/// Dm | Bbmaj7 | Gm | Eb (the dark neighbour) | Dm/F - Eb | Asus4, and the loop lands on Dm.
+/// The last piece is the answer without its last note: the D is the start of the loop.
+namespace preview
+
+// a low chord of the cellos: when, how long, and three voices (0 is none)
+const DEEP: [[f64; 5]; 7] = [
+    [0.0, 11.0, 50.0, 57.0, 0.0], [17.0, 10.0, 46.0, 53.0, 57.0], [36.0, 10.0, 43.0, 50.0, 58.0],
+    [51.0, 9.0, 51.0, 58.0, 0.0], [65.0, 9.0, 53.0, 57.0, 62.0], [73.0, 8.0, 51.0, 55.0, 58.0], [81.0, 11.0, 45.0, 52.0, 62.0],
+]
+// the highest drips, all in the key
+const DRIPS: [f64; 5] = [86.0, 89.0, 93.0, 96.0, 98.0]
+
+fn dungeon_music(t: Tape, mut near: [f32], mut far: [f32], mut d: Dice) {
+    for i in 0u64..7u64 {
+        let chord = DEEP[i]
+        for v in 2u64..5u64 {
+            if chord[v] > 0.0 {
+                let soft_voice = Held { color: HELD_CELLO, attack: chord[1u64] * 0.4, release: chord[1u64] * 0.45, wobble: 0.004, wobble_hz: 3.6, breath: 0.025 }
+                held(t, mut far, chord[0u64] + (v - 2u64).to_f64() * 0.35, key_hz(chord[v]), chord[1u64], soft_voice, 0.042, mut d)
+            }
+        }
+    }
+
+    // home: the note the answer before the end of the loop never reached
+    piano(t, mut near, 0.8, key_hz(62.0), 5.0, 0.2, mut d)
+    // pieces of the theme, each from another side
+    // its first bars, slow, as if someone remembers it
+    let first: [[f64; 2]] = THEME[0u64..5u64]
+    line(t, mut near, Clock { beat: 1.05, phrase: 12.0, give: 0.25 }, 5.0, first, Part { by: BY_BOX, shift: 12.0, amp: 0.15 }, mut d)
+    // the end of the question, and it stays open
+    let open: [[f64; 2]] = THEME[5u64..9u64]
+    line(t, mut far, Clock { beat: 1.2, phrase: 6.0, give: 0.15 }, 21.0, open, Part { by: BY_FLUTE, shift: 0.0, amp: 0.085 }, mut d)
+    // something very large, far below
+    war_drum(t, mut far, 33.0, 0.12, mut d)
+    // the leap, alone
+    let leap: [[f64; 2]] = THEME[9u64..11u64]
+    line(t, mut near, Clock { beat: 1.3, phrase: 3.0, give: 0.1 }, 32.0, leap, Part { by: BY_PIANO, shift: 0.0, amp: 0.3 }, mut d)
+    war_drum(t, mut far, 48.5, 0.08, mut d)
+    war_drum(t, mut far, 49.4, 0.05, mut d)
+    // the turn of the answer, darker over the neighbour chord (B is B flat here)
+    let turn: [[f64; 2]; 3] = [[72.0, 1.5], [70.0, 0.5], [67.0, 2.0]]
+    line(t, mut near, Clock { beat: 1.2, phrase: 4.0, give: 0.1 }, 44.0, turn, Part { by: BY_PIANO, shift: 0.0, amp: 0.22 }, mut d)
+    // the swell: a far choir
+    choir(t, mut far, 52.0, key_hz(58.0), 10.0, 0.04, mut d)
+    choir(t, mut far, 54.0, key_hz(63.0), 8.0, 0.03, mut d)
+    choir(t, mut far, 63.0, key_hz(57.0), 11.0, 0.032, mut d)
+    choir(t, mut far, 66.0, key_hz(65.0), 10.0, 0.03, mut d)
+    // almost the whole answer, the only time, without its home note
+    let almost: [[f64; 2]] = THEME[9u64..17u64]
+    line(t, mut near, Clock { beat: 1.1, phrase: 12.0, give: 0.25 }, 61.0, almost, Part { by: BY_FLUTE, shift: 0.0, amp: 0.12 }, mut d)
+    // and an echo of it, higher and thinner
+    let tail: [[f64; 2]] = THEME[14u64..17u64]
+    line(t, mut far, Clock { beat: 1.25, phrase: 3.0, give: 0.1 }, 68.0, tail, Part { by: BY_BOX, shift: 12.0, amp: 0.09 }, mut d)
+    // low harp, rare, like a heart
+    let steps: [[f64; 2]; 6] = [[14.0, 50.0], [29.5, 46.0], [46.0, 43.0], [55.0, 51.0], [79.0, 45.0], [90.5, 45.0]]
+    for i in 0u64..6u64 {
+        harp(t, mut near, steps[i][0u64], key_hz(steps[i][1u64]), 4.0, 0.15, 0.13, mut d)
+        harp(t, mut far, steps[i][0u64] + 0.9, key_hz(steps[i][1u64]), 3.0, 0.1, 0.07, mut d)
+    }
+
+    // water, and its echo off the far wall
+    let at: f64 = 3.0
+    while at < 95.0 {
+        let hz = key_hz(DRIPS[(throw_dice(mut d) * 4.99).to_u64()])
+        let loud = pick(mut d, 0.012, 0.035)
+        ring(t, mut far, at, hz, 0.11, loud)
+        ring(t, mut far, at + 0.33, hz, 0.09, loud * 0.3)
+        at += pick(mut d, 3.5, 8.0)
+    }
+    // the air of the cave, hardly there
+    for i in 0u32..2u32 {
+        let from = pick(mut d, 260.0, 420.0)
+        let shape = Noise { pass: PASS_BAND, from: from, to: from * pick(mut d, 0.75, 1.35), q: 2.0, rise: 11.0, fall: 1.4 }
+        noise(t, mut far, 20.0 + i.to_f64() * 56.0, 22.0, shape, 0.016, mut d)
+    }
+}

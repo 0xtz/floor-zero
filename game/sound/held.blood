@@ -1,0 +1,126 @@
+/// The instruments that hold a note: cello, wooden flute, low horn and a far choir.
+/// Each has its own overtones, its own way to start and to let go, and a wavering that comes late.
+namespace preview
+
+const HELD_CELLO: u32 = 0u32
+const HELD_FLUTE: u32 = 1u32
+const HELD_HORN: u32 = 2u32
+const HELD_CHOIR: u32 = 3u32
+
+const OVERTONES: u64 = 11u64
+
+struct Held {
+    color: u32
+    // seconds to swell up and to let go
+    attack: f64
+    release: f64
+    // how far (part of the note) and how often it wavers
+    wobble: f64
+    wobble_hz: f64
+    // how much air is heard
+    breath: f64
+}
+
+const CELLO: Held = Held { color: HELD_CELLO, attack: 0.25, release: 0.5, wobble: 0.005, wobble_hz: 4.6, breath: 0.05 }
+// a short stroke of the bow
+const STROKE: Held = Held { color: HELD_CELLO, attack: 0.02, release: 0.1, wobble: 0.0, wobble_hz: 1.0, breath: 0.12 }
+const FLUTE: Held = Held { color: HELD_FLUTE, attack: 0.09, release: 0.22, wobble: 0.007, wobble_hz: 5.0, breath: 0.09 }
+const HORN: Held = Held { color: HELD_HORN, attack: 0.07, release: 0.25, wobble: 0.003, wobble_hz: 4.2, breath: 0.03 }
+const CHOIR: Held = Held { color: HELD_CHOIR, attack: 1.2, release: 1.6, wobble: 0.007, wobble_hz: 4.9, breath: 0.015 }
+
+// how strong a resonance at `middle` Hz is at `hz`
+fn bump(hz: f64, middle: f64, width: f64) -> f64 {
+    let off = (hz - middle) / width
+    1.0 / (1.0 + off * off)
+}
+
+// the strength of overtone number `k` (from 1) of a note at `hz`
+fn overtone(color: u32, k: u64, hz: f64) -> f64 {
+    let n = k.to_f64()
+    let at = hz * n
+    match color {
+        // a wooden body: two strong places low down, dark above
+        HELD_CELLO => (1.0 / n) * (0.6 + bump(at, 260.0, 90.0) + bump(at, 520.0, 160.0) * 0.8) / (1.0 + at * at / 3200000.0),
+        HELD_FLUTE => if k == 1u64 { 1.0 } else if k == 2u64 { 0.2 } else if k == 3u64 { 0.07 } else if k == 4u64 { 0.025 } else { 0.0 },
+        HELD_HORN => (1.0 / std.f64.sqrt(n)) * (0.35 + bump(at, 480.0, 260.0)) / (1.0 + at * at * at / 4000000000.0),
+        // a mouth that says "ah"
+        _ => (1.0 / n) * (0.12 + bump(at, 650.0, 110.0) + bump(at, 1050.0, 140.0) * 0.55 + bump(at, 2600.0, 220.0) * 0.12),
+    }
+}
+
+// one held note. `amp` is about its strength, whatever the color
+fn held(t: Tape, mut out: [f32], at: f64, hz: f64, seconds: f64, what: Held, amp: f64, mut d: Dice) {
+    let start = samples_of(t, at)
+    let count = samples_of(t, seconds)
+    if count == 0u64 || hz <= 0.0 { return }
+    let most = std.num.clamp((t.rate * 0.42 / hz).to_u64(), 1u64, OVERTONES)
+    // overtones too weak to hear are left out at the top
+    let parts = most
+    while parts > 1u64 && overtone(what.color, parts, hz) < 0.018 { parts -= 1u64 }
+    let weight = Vec.filled<f64>(parts, 0.0)
+    let power: f64 = 0.0
+    for k in 0u64..parts {
+        weight[k] = overtone(what.color, k + 1u64, hz)
+        power += weight[k] * weight[k]
+    }
+    let level = amp / std.f64.sqrt(std.f64.max(power, 0.000001))
+    for k in 0u64..parts { weight[k] = weight[k] * level }
+    let env: f64 = 0.0
+    let step: f64 = 0.0
+    let start_of_wave = throw_dice(mut d) * TAU
+    // the base sine goes round as a turning arrow, so no sine is counted per sample
+    let sine: f64 = 0.0
+    let cosine: f64 = 1.0
+    let turn_sine: f64 = 0.0
+    let turn_cosine: f64 = 1.0
+    // the air of bow and breath: noise around the third overtone, following the note
+    let pull = std.f64.min(0.9, TAU * std.f64.min(hz * 3.0, 3200.0) / t.rate)
+    let dull_one: f64 = 0.0
+    let dull_two: f64 = 0.0
+    let air_amp = amp * what.breath * 2.0
+    for i in 0u64..count {
+        if (i % 96u64) == 0u64 {
+            let s = (i + 96u64).to_f64() / t.rate
+            let up = std.f64.min(1.0, s / what.attack)
+            let down = std.f64.clamp((seconds - s) / what.release, 0.0, 1.0)
+            // a note leans into its middle, as a player does
+            let lean = 0.85 + 0.15 * std.f64.sin(TAU * 0.5 * std.f64.min(1.0, s / seconds))
+            let goal = up * up * (3.0 - 2.0 * up) * down * down * lean
+            step = (goal - env) / 96.0
+            let late = std.f64.clamp((s - 0.25) / 0.5, 0.0, 1.0)
+            let speed = TAU * hz * (1.0 + what.wobble * late * std.f64.sin(TAU * what.wobble_hz * s + start_of_wave)) / t.rate
+            turn_sine = std.f64.sin(speed)
+            turn_cosine = std.f64.cos(speed)
+            // the arrow keeps its length
+            let fix = 1.5 - 0.5 * (sine * sine + cosine * cosine)
+            sine *= fix
+            cosine *= fix
+        }
+        env += step
+        let next_sine = sine * turn_cosine + cosine * turn_sine
+        cosine = cosine * turn_cosine - sine * turn_sine
+        sine = next_sine
+        let two_cos = 2.0 * cosine
+        let before: f64 = 0.0
+        let now = sine
+        let sum: f64 = 0.0
+        for k in 0u64..parts {
+            sum += now * weight[k]
+            let next = two_cos * now - before
+            before = now
+            now = next
+        }
+        if air_amp > 0.0 {
+            dull_one += (throw_dice(mut d) * 2.0 - 1.0 - dull_one) * pull
+            dull_two += (dull_one - dull_two) * pull * 0.5
+            sum += (dull_one - dull_two) * air_amp
+        }
+        put(t, mut out, start + i, sum * env)
+    }
+}
+
+// several voices on one note, never quite together
+fn choir(t: Tape, mut out: [f32], at: f64, hz: f64, seconds: f64, amp: f64, mut d: Dice) {
+    held(t, mut out, at, hz * 0.9965, seconds, CHOIR, amp * 0.6, mut d)
+    held(t, mut out, at + 0.11, hz * 1.0038, seconds - 0.11, CHOIR, amp * 0.6, mut d)
+}
