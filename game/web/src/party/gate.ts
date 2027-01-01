@@ -27,8 +27,7 @@ addEventListener('keydown', e => {
 // ---- the buttons
 
 async function copy_link() {
-  // with index.html it also works on the dev server
-  const link = `${location.origin}/game/index.html?room=${party.room!.code}`
+  const link = `${location.origin}/game?room=${party.room!.code}`
   try {
     await navigator.clipboard.writeText(link)
     status_el.textContent = 'Link copied. Send it to a friend.'

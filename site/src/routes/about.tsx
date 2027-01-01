@@ -53,7 +53,7 @@ function AboutPage() {
               <Link className="topbar_anchor" to="/">
                 Home
               </Link>
-              <a className="btn_primary_sm" href="/game/index.html">
+              <a className="btn_primary_sm" href="/game">
                 Play
               </a>
             </div>

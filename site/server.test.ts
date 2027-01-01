@@ -128,17 +128,15 @@ describe('site/server.ts', () => {
     expect(html.toLowerCase()).toContain('floor zero')
   })
 
-  test('/game/ serves index.html and /game redirects to /game/', async () => {
-    const redirect_res = await raw_http_request(port, 'GET', '/game')
-    expect(redirect_res.status).toBe(302)
-    expect(redirect_res.headers.location).toBe('/game/')
-
-    const res = await raw_http_request(port, 'GET', '/game/')
-    expect(res.status).toBe(200)
-    expect(res.headers['content-type']).toContain('text/html')
-    expect(res.headers['cache-control']).toBe('no-cache')
-    expect(res.headers.etag).toBeTruthy()
-    expect(res.headers.vary).toBe('Accept-Encoding')
+  test('/game and /game/ serve the game page', async () => {
+    for (const address of ['/game', '/game/', '/game?room=AB3CD']) {
+      const res = await raw_http_request(port, 'GET', address)
+      expect(res.status).toBe(200)
+      expect(res.headers['content-type']).toContain('text/html')
+      expect(res.headers['cache-control']).toBe('no-cache')
+      expect(res.headers.etag).toBeTruthy()
+      expect(res.headers.vary).toBe('Accept-Encoding')
+    }
   })
 
   test('/assets/* is immutable for one year', async () => {

@@ -14,7 +14,7 @@ export function FriendsBand() {
       <ol className="about_list">
         <li>Walk to the dungeon gate and press X. Choose With friends.</li>
         <li>
-          Make a new room. It has a code of {CODE_LENGTH} signs. Or type the code of a friend. A link like <code>/game/?room=AB3CD</code> works too.
+          Make a new room. It has a code of {CODE_LENGTH} signs. Or type the code of a friend. A link like <code>/game?room=AB3CD</code> works too.
         </li>
         <li>The window closes and you stand in town with your friends. Walk around, heal at the fire, or visit the Guild. A friend inside the Guild is not drawn in town, and the bar says "in the Guild".</li>
         <li>

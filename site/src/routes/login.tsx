@@ -128,7 +128,7 @@ function LoginPage() {
         // in the hash, because the router would read a code like 2E345 as a number
         const room = window.location.hash.match(/^#room=([A-Z2-9]{5}|new)$/)?.[1]
         if (room) {
-          window.location.assign(`/game/index.html?room=${room}`)
+          window.location.assign(`/game?room=${room}`)
           return
         }
 
@@ -304,7 +304,7 @@ function LoginPage() {
               {is_signup ? 'Sign in' : 'Create account'}
             </button>
           </p>
-          <a className="auth_guest_link" href="/game/index.html">
+          <a className="auth_guest_link" href="/game">
             Play as guest
           </a>
         </div>

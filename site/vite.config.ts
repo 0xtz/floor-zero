@@ -26,9 +26,19 @@ export default defineConfig(({ mode }) => {
       allowedHosts: ngrok_hosts,
     },
     plugins: [
+      {
+        // the game is a finished page in public/, shown at /game. server.ts and the Vercel route below do the same
+        name: 'game-page',
+        configureServer(server) {
+          server.middlewares.use((req, _res, next) => {
+            req.url = req.url?.replace(/^\/game\/?(?=\?|$)/, '/game/index.html')
+            next()
+          })
+        },
+      },
       tanstackStart(),
       // only for Vercel (docs/online.md). everywhere else server.ts runs the site, so nitro must not take it along (serverEntry). fra1 is next to the database
-      process.env.VERCEL ? nitro({ preset: 'vercel', serverEntry: false, vercel: { functions: { regions: ['fra1'] } } }) : null,
+      process.env.VERCEL ? nitro({ preset: 'vercel', serverEntry: false, vercel: { functions: { regions: ['fra1'] }, config: { version: 3, routes: [{ src: '^/game/?$', dest: '/game/index.html' }] } } }) : null,
       viteReact(),
     ],
   }

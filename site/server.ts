@@ -195,20 +195,7 @@ export async function start_server(options?: {
         return new Response('Not Found', { status: 404 })
       }
 
-      if (pathname === '/game') {
-        if (request.method !== 'GET' && request.method !== 'HEAD') {
-          return new Response('Method Not Allowed', {
-            status: 405,
-            headers: { allow: 'GET, HEAD' },
-          })
-        }
-        return new Response(null, {
-          status: 302,
-          headers: { location: '/game/' },
-        })
-      }
-
-      const lookup_path = pathname === '/game/' ? '/game/index.html' : pathname
+      const lookup_path = pathname === '/game' || pathname === '/game/' ? '/game/index.html' : pathname
       const asset = assets.get(lookup_path)
       if (asset) {
         return serve_static(request, asset)

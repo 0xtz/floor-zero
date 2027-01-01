@@ -8,7 +8,7 @@ import { is_seat_in_guild } from './town.ts'
 
 async function copy_room_link() {
   if (!party.room) return
-  const link = `${location.origin}/game/index.html?room=${party.room.code}`
+  const link = `${location.origin}/game?room=${party.room.code}`
   try {
     await navigator.clipboard.writeText(link)
     show_party_toast('Link copied. Send it to a friend.')

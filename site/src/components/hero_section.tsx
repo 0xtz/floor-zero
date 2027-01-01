@@ -89,7 +89,7 @@ export function HeroSection() {
         <a
           ref={play_link_ref}
           className="play_button"
-          href="/game/index.html"
+          href="/game"
           autoFocus
         >
           <span className="play_arrow" aria-hidden="true" />

@@ -76,7 +76,7 @@ export function AccountSection() {
 
             {session?.user ? (
               <div className="account_actions">
-                <a className="btn_primary_sm" href="/game/index.html">
+                <a className="btn_primary_sm" href="/game">
                   Play as {session.user.name}
                 </a>
                 <Link className="btn_secondary_sm" to="/settings">

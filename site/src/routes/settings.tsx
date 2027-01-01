@@ -166,7 +166,7 @@ function SettingsPage() {
             </Link>
             <h1 className="settings_title">Settings</h1>
           </div>
-          <a className="btn_primary_sm" href="/game/index.html">
+          <a className="btn_primary_sm" href="/game">
             Play
           </a>
         </header>

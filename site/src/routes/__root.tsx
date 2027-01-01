@@ -63,7 +63,7 @@ function NotFoundPage() {
           <Link className="not_found_home" to="/">
             Home
           </Link>
-          <a className="play_button" href="/game/index.html">
+          <a className="play_button" href="/game">
             <span className="play_arrow" aria-hidden="true" />
             Play
           </a>
