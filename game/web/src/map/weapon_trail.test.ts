@@ -23,6 +23,11 @@ for (const name of fighters) {
 assert(count('axe_bulwark', 1, 0, false) > count('rose_blade', 1, 0, false) * 2, 'an axe is heavier')
 assert.equal(count('wind_rapier', 1, 0, false, x => x < 0), 0, 'a rapier only goes ahead')
 
+for (const name of ['green_archmage', 'dawn_patron']) {
+  assert.equal(count(name, 1, 0, false, x => x < 5), 0, `${name} casts from the tip of the staff, no cut`)
+  assert(count(name, 1, 0.9, false) < count(name, 1, 0, false), `${name}: the light fades`)
+}
+
 assert.deepEqual([0, 40, 80, 300, SWING_MS - 1].map(swing_pose), [0, 1, 2, 3, 3])
 assert.deepEqual(trail_ends(0), { head: 0, tail: 0 })
 assert.deepEqual(trail_ends(TRAIL_END_MS), { head: 1, tail: 1 })

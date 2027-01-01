@@ -91,7 +91,7 @@ export function draw_person(person: Person, { facing, height = 0, swing_ms = SWI
   const has_trail = next_beat(person.beat, swing_ms, is_power)
   slash.hidden = !has_trail || !is_trail_time(swing_ms) || fall_ms > 0 || is_hurt || dash > 0
   if (!slash.hidden) {
-    draw_trail(slash, person.name, HERO_COLORS[person.name] ?? HERO_COLORS.explorer, swing_ms, is_power, reduced_motion.matches)
+    draw_trail(slash, person.name, HERO_COLORS[person.name] ?? HERO_COLORS.explorer, facing, swing_ms, is_power, reduced_motion.matches)
     slash.style.transform = `translate(${x}px, ${y - CHEST_PX - height}px) ${is_power ? '' : TRAIL_TURN[facing]}`
     // he looks away from us: it is behind him
     slash.style.zIndex = String(facing === UP ? y - 1 : y + 1)
