@@ -1,5 +1,5 @@
 // draws one moment of the map from the numbers of Blood
-import { FIRST_PLATE, HELPER_SIZE, IS_GUILD_ROOM, OFFER_SIZE, PROP_CHILL, PROP_HEAL, PROP_OWNER_STEP, PROP_RING, PROP_SHOT, TICK_HEADER } from '../../../../site/src/shared/blood_numbers.ts'
+import { FIRST_PLATE, FOE_BLOCKED, HELPER_SIZE, IS_GUILD_ROOM, OFFER_SIZE, PROP_CHILL, PROP_HEAL, PROP_OWNER_STEP, PROP_RING, PROP_SHOT, TICK_HEADER } from '../../../../site/src/shared/blood_numbers.ts'
 import { FOE_SIZE, PROP_SIZE, STONE_SIZE } from '../../../../site/src/shared/game_exports.ts'
 import catalog from '../../art/catalog.js'
 import { connect_mute_key, play, play_music } from '../audio.ts'
@@ -57,19 +57,24 @@ function feel_hits(now: number, list: number[], is_new_room: boolean, swing_ms: 
   if (is_new_room || !old) return
   const is_still = reduced_motion.matches
   const is_swung = swing_ms < old.swing_ms
+  // away from whoever stands closest, that is who hit it
+  const sparks = (i: number, count: number, is_cold: boolean) => {
+    const [kind, x, y] = list.slice(i * FOE_SIZE, i * FOE_SIZE + 3)
+    const from = [me, ...helpers].reduce((a, b) => Math.hypot(x - a.x, y - a.y) <= Math.hypot(x - b.x, y - b.y) ? a : b)
+    const art = last_drawn.monsters[kind]
+    const up = art ? art.tall * art.scale / 2 : 20
+    burst(now, x, y - up, from.x, from.y - up, count, is_cold)
+  }
+  // off armour only cold sparks, nothing stops or shakes
+  if (!is_still) for (const i of hits.blocked) sparks(i, 5, true)
   let is_mine = false
   for (const i of hits.hurt) {
-    const [kind, x, y] = list.slice(i * FOE_SIZE, i * FOE_SIZE + 3)
+    const [, x, y] = list.slice(i * FOE_SIZE, i * FOE_SIZE + 3)
     // in a party a friend or a helper may have hit it: my swing and camera stay as they are then
     const is_my_hit = is_swung && Math.hypot(x - me.x, y - me.y) < MY_HIT_PX
     is_mine ||= is_my_hit
     stop_foe(feel.foes[i], now, is_my_hit && is_power ? POWER_STOP_MS : HIT_STOP_MS)
-    if (is_still) continue
-    // away from whoever stands closest, that is who hit it
-    const from = [me, ...helpers].reduce((a, b) => Math.hypot(x - a.x, y - a.y) <= Math.hypot(x - b.x, y - b.y) ? a : b)
-    const art = last_drawn.monsters[kind]
-    const up = art ? art.tall * art.scale / 2 : 20
-    burst(now, x, y - up, from.x, from.y - up, is_my_hit && is_power ? 8 : 5)
+    if (!is_still) sparks(i, is_my_hit && is_power ? 8 : 5, false)
   }
   if (is_mine) {
     Object.assign(feel.hero, { at: now, ms: is_power ? POWER_STOP_MS : HIT_STOP_MS, held_at: swing_ms })
@@ -226,7 +231,7 @@ export function draw(now: number, state: number[], wants_to_walk: boolean) {
     is_guard: guard_ms > 0, is_rage: rage_ms > 0,
     foes: Array.from({ length: count }, (_, i) => {
       const at = TICK_HEADER + i * FOE_SIZE
-      return { state: state[at + 4] % 10, state_ms: state[at + 5], hp: state[at + 6] }
+      return { state: state[at + 4] % 10, state_ms: state[at + 5], hp: state[at + 6], is_blocked: state[at + 4] >= FOE_BLOCKED }
     }),
   }
   for (const name of find_sounds(last_drawn.heard, next_heard)) play(name)

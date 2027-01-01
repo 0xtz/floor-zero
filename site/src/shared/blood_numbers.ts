@@ -101,6 +101,7 @@ export const FOE_WINDUP = 2
 export const FOE_REST = 3
 export const FOE_DYING = 4
 export const FOE_EMERGE = 5
+export const FOE_BLOCKED = 40
 
 // kinds of props (dungeon/types.blood)
 export const PROP_BOLT = 2
@@ -110,6 +111,7 @@ export const PROP_SHOT = 5
 export const PROP_RING = 6
 export const PROP_CHILL = 7
 export const PROP_HEAL = 8
+export const PROP_SPIT = 9
 
 // how long things take, and how far doors and cracks reach
 export const SWING_MS = 380

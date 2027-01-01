@@ -1,5 +1,5 @@
 // draws bombs, bolts, chests and what skills leave behind
-import { PROP_HEAL, PROP_OWNER_STEP, PROP_SHOT } from '../../../../site/src/shared/blood_numbers.ts'
+import { PROP_HEAL, PROP_OWNER_STEP, PROP_SHOT, PROP_SPIT } from '../../../../site/src/shared/blood_numbers.ts'
 import { helpers, make, me, world } from './elements.ts'
 import { FLASH_MS, HERO_COLORS } from './people.ts'
 import { PROPS } from './rules.ts'
@@ -37,7 +37,7 @@ export function draw_prop(i: number, [raw_kind, x, y, value, more]: number[]) {
   if (kind === 1) el.style.setProperty('--grow', String(reduced_motion.matches ? 1 : Math.min(1, 0.4 + part * 1.8)))
   if (kind === 2) el.style.setProperty('--turn', `${SWING_ANGLE[value]}deg`)
   if (kind === PROP_SHOT) el.style.setProperty('--turn', `${Math.atan2(more, value)}rad`)
-  if (kind <= PROP_SHOT) return
+  if (kind <= PROP_SHOT || kind === PROP_SPIT) return
   const flash = value / FLASH_MS
   const is_still = reduced_motion.matches
   el.style.opacity = String((1 - flash ** 3) * dim)

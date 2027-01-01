@@ -12,7 +12,13 @@ struct Monster {
     stone_value: u32
     // how long the wall cracks before it leaps out
     crack_ms: u32
+    // what it does besides coming close and striking, 0 = nothing
+    mind: u32 = 0u32
 }
+
+// see dungeon/spit.blood and dungeon/armour.blood
+const MIND_SPITS: u32 = 1u32
+const MIND_ARMOURED: u32 = 2u32
 
 // monsters, each written once. any dungeon may use any of them
 
@@ -45,7 +51,7 @@ fn cave_bat() -> Monster {
 }
 
 fn crystal_beetle() -> Monster {
-    Monster { art: "crystal_beetle", name: "Crystal Beetle", max_hp: 76u32, attack: 17u32, speed: 4u32, xp: 16u32, stone_value: 6u32, crack_ms: 1200u32 }
+    Monster { art: "crystal_beetle", name: "Crystal Beetle", max_hp: 64u32, attack: 17u32, speed: 4u32, xp: 16u32, stone_value: 6u32, crack_ms: 1200u32, mind: MIND_ARMOURED }
 }
 
 fn horn_brute() -> Monster {
@@ -57,7 +63,7 @@ fn killer_ant() -> Monster {
 }
 
 fn frog_shooter() -> Monster {
-    Monster { art: "frog_shooter", name: "Bog Frog", max_hp: 100u32, attack: 23u32, speed: 6u32, xp: 32u32, stone_value: 8u32, crack_ms: 900u32 }
+    Monster { art: "frog_shooter", name: "Bog Frog", max_hp: 100u32, attack: 23u32, speed: 6u32, xp: 32u32, stone_value: 8u32, crack_ms: 900u32, mind: MIND_SPITS }
 }
 
 fn war_shadow() -> Monster {

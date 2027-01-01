@@ -1,0 +1,52 @@
+/// A monster that is armoured in front: hits there do little, and it turns slowly.
+namespace preview
+
+// the part of a hit that gets through the front
+const ARMOUR_PART: u32 = 3u32
+// and how far that pushes it
+const BLOCK_PUSH: f32 = 3.0
+// its target has to be on the other side this long before it turns
+const TURN_MS: u32 = 400u32
+// behind it a helper stands this far from its middle, and this close to that spot
+const FLANK_ASIDE: f32 = 40.0
+const FLANK_NEAR: f32 = 6.0
+
+fn side_of(at: Walker, target: Walker) -> u32 { if target.x > at.x { FACE_RIGHT } else { FACE_LEFT } }
+
+// a hit from `from` meets the armour: from the side it looks at (left or right, by the sign of x) and no steeper than 45 degrees.
+// from straight above or below, and from behind, a hit does all its damage
+fn is_front(f: Foe, from: Walker) -> bool {
+    let dx = from.x - f.at.x
+    let ahead = if f.at.facing == FACE_RIGHT { dx } else if f.at.facing == FACE_LEFT { -dx } else { 0.0 }
+    ahead > (from.y - f.at.y).abs()
+}
+
+fn blocked_damage(damage: u32) -> u32 {
+    let part = damage / ARMOUR_PART
+    if part == 0u32 { 1u32 } else { part }
+}
+
+// turns to the side of its target, slowly. true when it looks there
+fn turn_to(mut f: Foe, target: Walker, ms: u32) -> bool {
+    let side = side_of(f.at, target)
+    // out of a wall it looks up or down, that turns at once
+    if f.at.facing != side && (f.at.facing == FACE_RIGHT || f.at.facing == FACE_LEFT) {
+        f.turn_ms += ms
+        if f.turn_ms < TURN_MS { return false }
+    }
+    f.at.facing = side
+    f.turn_ms = 0u32
+    true
+}
+
+// helper `who` walks to `spot` behind an armoured monster he faces from the front,
+// but not while it chases him: then it only turns with him
+fn goes_around(f: Foe, floor: u32, who: u64, from: Walker, room: str, mut spot: Walker) -> bool {
+    if monster_of(floor, f.kind).mind != MIND_ARMOURED || f.state == FOE_CHASE && f.target == who { return false }
+    let x = if f.at.facing == FACE_RIGHT { f.at.x - FLANK_ASIDE } else { f.at.x + FLANK_ASIDE }
+    // he stays on the way while he is not well behind it
+    let is_behind = if f.at.facing == FACE_RIGHT { from.x < f.at.x - FLANK_ASIDE / 2.0 } else { from.x > f.at.x + FLANK_ASIDE / 2.0 }
+    if is_behind || !feet_fit(room, x, f.at.y) { return false }
+    spot = Walker { x, y: f.at.y }
+    true
+}

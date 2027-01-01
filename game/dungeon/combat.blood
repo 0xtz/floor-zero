@@ -35,13 +35,22 @@ fn is_in_swing(hero: Walker, foe: Walker) -> bool {
 fn lead(mut a: Fighter) { if !a.is_helper { a.lead_ms = LEAD_MS } }
 
 // one foe takes damage by fighter `who`, that comes from `from` and pushes it `push` pixels away
-fn hurt(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, damage: u32, from: Walker, push: f32, mut won: Kills) {
+fn hurt(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, damage: u32, from: Walker, push: f32, mut won: Kills, breaks: bool = false) {
     lead(mut d.fighters[who])
     let f = d.foes[i]
-    d.fighters[who].dealt += if damage >= f.hp { f.hp } else { damage }
-    f.hurt_ms = HURT_MS
-    if damage >= f.hp {
-        let monster = monster_of(floor, f.kind)
+    let monster = monster_of(floor, f.kind)
+    // `breaks` goes through armour
+    let is_blocked = !breaks && monster.mind == MIND_ARMOURED && is_front(f, from)
+    let done = if is_blocked { blocked_damage(damage) } else { damage }
+    d.fighters[who].dealt += if done >= f.hp { f.hp } else { done }
+    // the hit that kills looks like any other
+    if is_blocked && done < f.hp {
+        f.blocked_ms = HURT_MS
+    } else {
+        f.hurt_ms = HURT_MS
+        f.blocked_ms = 0u32
+    }
+    if done >= f.hp {
         f.hp = 0u32
         set_state(mut f, FOE_DYING)
         // monsters and the hero fit in the same places, so the hero can always stand here
@@ -57,7 +66,7 @@ fn hurt(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, damage: u32, fr
         won.xp += monster.xp
         won.name = monster.name
     } else {
-        f.hp -= damage
+        f.hp -= done
         // being hit also wakes it up
         if f.state == FOE_WANDER {
             f.target = who
@@ -69,7 +78,7 @@ fn hurt(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, damage: u32, fr
             let way_y = (f.at.y - from.y) / far
             // in steps shorter than a wall is thick, so it stops at a wall and never jumps over it
             // a boss is too heavy for the longer one
-            let left = if is_boss_floor(floor) && f.kind == 0u32 { KNOCKBACK } else { push }
+            let left = if is_blocked { BLOCK_PUSH } else if is_boss_floor(floor) && f.kind == 0u32 { KNOCKBACK } else { push }
             while left > 0.0 {
                 let step = if left < KNOCKBACK { left } else { KNOCKBACK }
                 slide(mut f.at, room, way_x * step, way_y * step)
@@ -91,7 +100,7 @@ fn swing(mut d: Dungeon, who: u64, room: str, floor: u32, damage: u32, is_power:
         let f = d.foes[i]
         let is_hit = if is_power { distance(hero, f.at) < HERO_REACH + 12.0 } else { is_in_swing(hero, f.at) }
         if !can_fight(f) || !is_hit || !sees(room, hero, f.at) { continue }
-        hurt(mut d, who, i, room, floor, damage, hero, if is_power { POWER_KNOCKBACK } else { KNOCKBACK }, mut won)
+        hurt(mut d, who, i, room, floor, damage, hero, if is_power { POWER_KNOCKBACK } else { KNOCKBACK }, mut won, is_power)
     }
     won
 }

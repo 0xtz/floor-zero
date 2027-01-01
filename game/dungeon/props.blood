@@ -62,7 +62,7 @@ fn move_props(mut d: Dungeon, room: str, floor: u32, attacks: [u32; 4], ms: u32)
                     for j in 0u64..d.foes.len() {
                         let f = d.foes[j]
                         if !can_fight(f) || distance(p.at, f.at) >= BLAST_REACH || !sees(room, p.at, f.at) { continue }
-                        hurt(mut d, p.owner, j, room, floor, attacks[p.owner] + BOMB_DAMAGE, p.at, KNOCKBACK, mut won[p.owner])
+                        hurt(mut d, p.owner, j, room, floor, attacks[p.owner] + BOMB_DAMAGE, p.at, KNOCKBACK, mut won[p.owner], true)
                     }
                 }
             }

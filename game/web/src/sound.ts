@@ -103,6 +103,12 @@ export const SOUNDS = {
     { wave: 'noise', filter: 'lp', from: 980, to: 180, ms: 260, at: 15, vol: 0.36, rise: 12, decay: 2.5 },
     { wave: 'sine', from: 74, to: 36, ms: 180, at: 95, vol: 0.26, rise: 3, decay: 3.0, pitch_curve: 0.5 },
   ],
+  // a hit that armour stops: short, hard metal
+  clank: [
+    { wave: 'square', from: 1180, to: 1120, ms: 70, vol: 0.16, rise: 1, decay: 3.4, cutoff: 3600 },
+    { wave: 'tri', from: 2730, to: 2640, ms: 110, vol: 0.18, rise: 1, decay: 3.0 },
+    { wave: 'noise', filter: 'hp', from: 5200, to: 3400, ms: 30, vol: 0.28, rise: 1, decay: 3.6 },
+  ],
   // dungeon
   explosion: [
     { wave: 'noise', filter: 'bp', from: 3200, to: 700, q: 0.9, ms: 95, vol: 0.55, rise: 1, decay: 3.0 },
@@ -366,7 +372,7 @@ export function make_music({ step_ms, chords, arp, bass, melody, drums }: Song, 
 }
 
 // what happened between two frames, as names of SOUNDS. a frame is
-// { floor, height, swing_ms, is_power, safe_ms, fall_ms, power_part, stones, explosions, bolts, glows, chests, foes: [{ state, state_ms, hp }] }
+// { floor, height, swing_ms, is_power, safe_ms, fall_ms, power_part, stones, explosions, bolts, glows, chests, foes: [{ state, state_ms, hp, is_blocked }] }
 // optional fields for distinct sounds: dash, stairs_state, heals, chills, shots, rings, is_guard, is_rage
 // the states of a foe are FOE_ in dungeon/types.blood
 export interface Heard {
@@ -382,7 +388,7 @@ export interface Heard {
   bolts: number
   glows?: number
   chests: number
-  foes: { state: number; state_ms: number; hp: number }[]
+  foes: { state: number; state_ms: number; hp: number; is_blocked?: boolean }[]
   dash?: number
   stairs_state?: number
   rush_state?: number
@@ -428,7 +434,7 @@ export function find_sounds(old: Heard | null, now: Heard) {
     if (was.state === FOE_DYING && !(foe?.state === FOE_DYING && foe.state_ms >= was.state_ms)) continue
     i++
     if (!foe) break
-    if (foe.hp < was.hp) names.add('hit')
+    if (foe.hp < was.hp) names.add(foe.is_blocked ? 'clank' : 'hit')
     if (foe.state === was.state) continue
     if (foe.state === FOE_WINDUP) names.add('monster_windup')
     if (foe.state === FOE_REST) names.add('monster_attack')

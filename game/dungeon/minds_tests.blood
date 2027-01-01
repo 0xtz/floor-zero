@@ -1,0 +1,192 @@
+/// Tests: the spitting frog and the armoured beetle. floor 4 has the beetle as its main monster, floor 7 the frog as its other one.
+namespace preview
+
+priv const FROG_FLOOR: u32 = 7u32
+priv const BEETLE_FLOOR: u32 = 4u32
+
+// a hero, and a frog `away` pixels right of him
+priv fn frog_at(away: f32) -> Dungeon {
+    let d = Dungeon { fighters: [Fighter { hero: Walker { x: 1008.0, y: 600.0 } }] }
+    d.foes.push(Foe { kind: 1u32, hp: 99u32, at: Walker { x: 1008.0 + away, y: 600.0 } })
+    d
+}
+
+priv fn spits_in(d: Dungeon) -> u32 {
+    let count = 0u32
+    for p in d.props { if p.kind == PROP_SPIT { count += 1u32 } }
+    count
+}
+
+// runs until the spit is out
+priv fn until_spit(mut d: Dungeon, room: str) {
+    for _ in 0u32..60u32 { if spits_in(d) == 0u32 { let _ = move_foes(mut d, room, FROG_FLOOR, 50u32) } }
+    assert spits_in(d) == 1u32
+}
+
+// what the spit does to the one fighter until it is gone
+priv fn land(mut d: Dungeon, room: str) -> u32 {
+    let hurt = 0u32
+    d.foes.clear()
+    for _ in 0u32..60u32 { hurt += move_foes(mut d, room, FROG_FLOOR, 50u32)[0] }
+    assert spits_in(d) == 0u32
+    hurt
+}
+
+test "a frog spits from range, every 1600 ms, and comes to bite from close by" {
+    let room = deep_caves_room()
+    assert monster_of(FROG_FLOOR, 1u32).mind == MIND_SPITS
+    let d = frog_at(200.0)
+    until_spit(mut d, room)
+    assert d.foes[0].at.x == 1208.0 && d.foes[0].state == FOE_REST
+    // the next one
+    d.props.clear()
+    let waited = 0u32
+    for _ in 0u32..100u32 {
+        if spits_in(d) == 0u32 { let _ = move_foes(mut d, room, FROG_FLOOR, 50u32); waited += 50u32 }
+    }
+    assert waited >= 1550u32 && waited <= 1800u32
+    // too far: it only walks closer
+    let far = frog_at(320.0)
+    let _ = move_foes(mut far, room, FROG_FLOOR, 50u32)
+    let _ = move_foes(mut far, room, FROG_FLOOR, 50u32)
+    assert far.foes[0].state == FOE_CHASE && far.foes[0].at.x < 1328.0 && spits_in(far) == 0u32
+    // behind the rock it cannot see, so it does not wind up
+    let hidden = frog_at(0.0)
+    hidden.foes[0] = Foe { kind: 1u32, hp: 99u32, at: Walker { x: 1008.0, y: 760.0 }, state: FOE_CHASE }
+    let _ = move_foes(mut hidden, room, FROG_FLOOR, 50u32)
+    assert hidden.foes[0].state == FOE_CHASE
+    // close by it bites, and spits nothing
+    let near = frog_at(60.0)
+    let bitten = 0u32
+    for _ in 0u32..60u32 { if bitten == 0u32 { bitten = move_foes(mut near, room, FROG_FLOOR, 50u32)[0] } }
+    assert bitten == monster_of(FROG_FLOOR, 1u32).attack && spits_in(near) == 0u32
+}
+
+test "a spit hits who stays, misses who steps aside or jumps, and stops at a wall" {
+    let room = deep_caves_room()
+    let still = frog_at(200.0)
+    until_spit(mut still, room)
+    assert land(mut still, room) == monster_of(FROG_FLOOR, 1u32).attack
+    let aside = frog_at(200.0)
+    until_spit(mut aside, room)
+    aside.fighters[0].hero.y = 650.0
+    assert land(mut aside, room) == 0u32
+    let jumping = frog_at(200.0)
+    until_spit(mut jumping, room)
+    jumping.fighters[0].jump_ms = JUMP_WAIT_MS
+    // the test does not pass time for him, so he stays in the air
+    assert land(mut jumping, room) == 0u32
+    // guarded or just hit: it stops on him and does nothing
+    for i in 0u32..2u32 {
+        let safe = frog_at(200.0)
+        until_spit(mut safe, room)
+        if i == 0u32 { safe.fighters[0].guard_ms = 5000u32 } else { safe.fighters[0].safe_ms = SAFE_MS }
+        assert land(mut safe, room) == 0u32
+    }
+    // the rock is between the two now
+    let walled = frog_at(0.0)
+    walled.fighters[0].hero = Walker { x: 1008.0, y: 740.0 }
+    spit(mut walled, Walker { x: 1008.0, y: 600.0 }, walled.fighters[0].hero, 9u32)
+    assert spits_in(walled) == 1u32 && land(mut walled, room) == 0u32
+}
+
+test "a spit hurts no monster and is nobody's shot" {
+    let room = deep_caves_room()
+    let d = frog_at(200.0)
+    until_spit(mut d, room)
+    // one of the monsters stands in its way
+    d.foes[0] = Foe { hp: 99u32, at: Walker { x: 1108.0, y: 600.0 }, chill_ms: 100000u32 }
+    for _ in 0u32..40u32 {
+        let won = move_props(mut d, room, FROG_FLOOR, [50u32; 4], 50u32)
+        move_spits(mut d, room, 50u32, mut [0u32; 4])
+        assert won[0].count == 0u32 && d.foes[0].hp == 99u32
+    }
+    assert d.fighters[0].dealt == 0u32 && spits_in(d) == 0u32
+}
+
+// a beetle at x 1008 that looks right, and a hit from `dx`, `dy`. returns the hp it took
+priv fn beetle_loses(dx: f32, dy: f32, damage: u32, breaks: bool = false) -> u32 {
+    let room = deep_caves_room()
+    let d = Dungeon {}
+    d.foes.push(Foe { hp: 500u32, state: FOE_REST, at: Walker { x: 1008.0, y: 600.0, facing: FACE_RIGHT } })
+    let won = Kills {}
+    hurt(mut d, 0u64, 0u64, room, BEETLE_FLOOR, damage, Walker { x: 1008.0 + dx, y: 600.0 + dy }, KNOCKBACK, mut won, breaks)
+    assert (d.foes[0].blocked_ms > 0u32) == (d.foes[0].hurt_ms == 0u32)
+    500u32 - d.foes[0].hp
+}
+
+test "a beetle is armoured in front, not from behind, above or below" {
+    assert monster_of(BEETLE_FLOOR, 0u32).mind == MIND_ARMOURED
+    assert beetle_loses(40.0, 0.0, 30u32) == 10u32
+    assert beetle_loses(40.0, 20.0, 2u32) == 1u32
+    assert beetle_loses(-40.0, 0.0, 30u32) == 30u32
+    assert beetle_loses(0.0, -40.0, 30u32) == 30u32
+    assert beetle_loses(10.0, 40.0, 30u32) == 30u32
+    assert beetle_loses(40.0, 0.0, 30u32, true) == 30u32
+}
+
+test "a Power Strike and a bomb break the armour" {
+    let room = deep_caves_room()
+    let d = Dungeon { fighters: [Fighter { hero: Walker { x: 1048.0, y: 600.0, facing: FACE_LEFT } }] }
+    d.foes.push(Foe { hp: 500u32, state: FOE_REST, at: Walker { x: 1008.0, y: 600.0, facing: FACE_RIGHT } })
+    let _ = swing(mut d, 0u64, room, BEETLE_FLOOR, 30u32, false)
+    assert d.foes[0].hp == 490u32 && d.foes[0].at.x > 1004.0
+    d.foes[0].at.x = 1008.0
+    let _ = swing(mut d, 0u64, room, BEETLE_FLOOR, 30u32, true)
+    assert d.foes[0].hp == 460u32 && d.foes[0].at.x < 990.0
+    d.foes[0].at.x = 1008.0
+    d.props.push(Prop { kind: PROP_BOMB, at: d.fighters[0].hero, ms: 1u32 })
+    let _ = move_props(mut d, room, BEETLE_FLOOR, [30u32; 4], 50u32)
+    assert d.foes[0].hp == 460u32 - 30u32 - BOMB_DAMAGE
+}
+
+test "a beetle turns slowly, and not at all while it winds up or rests" {
+    let room = deep_caves_room()
+    let d = Dungeon { fighters: [Fighter { hero: Walker { x: 908.0, y: 600.0 } }] }
+    d.foes.push(Foe { hp: 500u32, state: FOE_CHASE, at: Walker { x: 1008.0, y: 600.0, facing: FACE_RIGHT } })
+    for _ in 0u32..7u32 { let _ = move_foes(mut d, room, BEETLE_FLOOR, 50u32) }
+    assert d.foes[0].at.facing == FACE_RIGHT
+    let _ = move_foes(mut d, room, BEETLE_FLOOR, 50u32)
+    assert d.foes[0].at.facing == FACE_LEFT
+    // he is behind it now
+    d.fighters[0].hero.x = d.foes[0].at.x + 30.0
+    for state in [FOE_WINDUP, FOE_REST] {
+        d.foes[0].state = state
+        d.foes[0].state_ms = 0u32
+        for _ in 0u32..8u32 { let _ = move_foes(mut d, room, BEETLE_FLOOR, 50u32) }
+        assert d.foes[0].state == state && d.foes[0].at.facing == FACE_LEFT
+    }
+    // close behind it: it turns first and winds up after
+    d.foes[0].state = FOE_CHASE
+    let _ = move_foes(mut d, room, BEETLE_FLOOR, 50u32)
+    assert d.foes[0].state == FOE_CHASE && d.foes[0].at.facing == FACE_LEFT
+}
+
+// a lone helper with the hero behind him, against one monster. returns how long until it is dead, ms
+priv fn helper_kills(look: u32, floor: u32, kind: u32, away: f32) -> u32 {
+    let room = deep_caves_room()
+    let s = Model { floor }
+    add_bot_helpers(mut s, [look], RANK_OWN)
+    s.dungeon.fighters[0].hero = Walker { x: 900.0, y: 600.0 }
+    s.dungeon.fighters[1].hero = Walker { x: 940.0, y: 600.0 }
+    let monster = monster_of(floor, kind)
+    s.dungeon.foes.push(Foe { kind, hp: monster.max_hp, state: FOE_CHASE, at: Walker { x: 940.0 + away, y: 600.0, facing: FACE_LEFT } })
+    for i in 0u32..1200u32 {
+        s.dungeon.fighters[0].lead_ms = LEAD_MS
+        let won = move_helpers(mut s.dungeon, 0u64, room, floor, 5.0, 50u32)
+        if won.count > 0u32 { return i * 50u32 }
+        // it must not fight back here, the helper would fall
+        let _ = move_foes(mut s.dungeon, room, floor, 50u32)
+        s.dungeon.fighters[1].safe_ms = SAFE_MS
+        s.dungeon.fighters[0].safe_ms = SAFE_MS
+        s.dungeon.fighters[1].hp = s.dungeon.fighters[1].max_hp
+    }
+    999999u32
+}
+
+test "a helper gets around a beetle and reaches a frog" {
+    for look in [IRON_DELVER, MOSS_SCOUT] {
+        assert helper_kills(look, BEETLE_FLOOR, 0u32, 60.0) < 60000u32
+        assert helper_kills(look, FROG_FLOOR, 1u32, 210.0) < 60000u32
+    }
+}

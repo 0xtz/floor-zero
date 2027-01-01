@@ -17,6 +17,11 @@ assert.equal(feels[0], second)
 assert.deepEqual(track_foes(feels, [...foe(0, 2, 0, 1), ...foe(0, 1, 32, 0.25)]).hurt, [1])
 assert.equal(track_foes(feels, [...foe(0, 3, 0, 1), ...foe(0, 1, 48, 0.25)]).is_strike, true)
 
+// a hit on armour is told apart from a real one
+const armoured: FoeFeel[] = []
+track_foes(armoured, foe(0, 1, 0, 1))
+assert.deepEqual(track_foes(armoured, foe(0, 61, 16, 0.9)), { hurt: [], blocked: [0], is_strike: false })
+
 // held still, then caught up without a jump
 const feel = new_feel(0, 1, 0, 1)
 draw_held(feel, 0, 100, 50, 0, 1)

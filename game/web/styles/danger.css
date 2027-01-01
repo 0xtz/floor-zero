@@ -125,6 +125,34 @@
   background: linear-gradient(to top, #fff3c4, rgb(243 196 93 / 0.75) 35%, transparent);
 }
 
+/* a frog's spit flies at chest height, its shadow shows where it hurts */
+.map_prop.is_spit::before,
+.map_prop.is_spit::after {
+  content: '';
+  position: absolute;
+}
+
+.map_prop.is_spit::before {
+  left: -12px;
+  top: -4px;
+  width: 24px;
+  height: 9px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.5);
+}
+
+.map_prop.is_spit::after {
+  left: -11px;
+  top: -37px;
+  width: 22px;
+  height: 22px;
+  box-sizing: border-box;
+  border: 2px solid #14300c;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #f0ffb0 0 14%, #9be33a 40%, #4f9a1e);
+  box-shadow: 0 0 10px 3px rgb(155 227 58 / 0.6);
+}
+
 /* the ring is as wide as the blast hurts, 110px to each side */
 .map_prop.is_explosion {
   width: 220px;

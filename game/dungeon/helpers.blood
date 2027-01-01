@@ -192,8 +192,12 @@ fn helper_acts(mut d: Dungeon, who: u64, i: u64, room: str, floor: u32, ms: u32,
             add_kills(mut won, rush(mut d, i, room, floor, ms))
             return true
         }
-        go_to(mut a, foe, HELPER_NEAR, room, step, ms)
-        let is_hit = a.hit_wait_ms == 0u32 && is_in_swing(a.hero, foe)
+        // around armour, and no hit wasted on it on the way
+        let spot = foe
+        let is_around = goes_around(d.foes[prey], floor, i, a.hero, room, mut spot)
+        go_to(mut a, spot, if is_around { FLANK_NEAR } else { HELPER_NEAR }, room, step, ms)
+        if is_around { face(mut a.hero, foe.x - a.hero.x, foe.y - a.hero.y) }
+        let is_hit = a.hit_wait_ms == 0u32 && is_in_swing(a.hero, foe) && !(is_around && is_front(d.foes[prey], a.hero))
         if is_hit { a.hit_wait_ms = HELPER_HIT_MS }
         d.fighters[i] = a
         if is_hit { add_kills(mut won, swing(mut d, i, room, floor, attack, false)) }

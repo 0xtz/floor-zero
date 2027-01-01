@@ -195,7 +195,7 @@ function play(modules: WebAssembly.Module[], seed: number, floor: number) {
             seen[name] += Math.max(0, count_props(is, k => k === kind) - count_props(view, k => k === kind))
           }
           // each skill leaves a shot or flash, or starts a guard, a rage or a dash
-          const is_cast = [22, 23, 24].some(i => is[i] > view[i]) || count_props(is, k => k >= 5) > count_props(view, k => k >= 5)
+          const is_cast = [22, 23, 24].some(i => is[i] > view[i]) || count_props(is, k => k >= 5 && k <= 8) > count_props(view, k => k >= 5 && k <= 8)
           const which = held & (KEY.v | KEY.z)
           if (is_cast && which === KEY.v) seen.skill_v++
           if (is_cast && which === KEY.z) seen.skill_z++

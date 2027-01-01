@@ -103,10 +103,14 @@ fn nearest_fighter(d: Dungeon, at: Walker) -> u64 {
 fn think(mut d: Dungeon, mut f: Foe, room: str, floor: u32, ms: u32) -> bool {
     f.state_ms += ms
     f.hurt_ms = less(f.hurt_ms, ms)
+    f.blocked_ms = less(f.blocked_ms, ms)
+    f.spit_wait_ms = less(f.spit_wait_ms, ms)
+    let monster = monster_of(floor, f.kind)
+    let is_armoured = monster.mind == MIND_ARMOURED
     if f.state == FOE_CHASE { find_target(d, mut f, room) }
     let hero = d.fighters[f.target].hero
     let far = distance(f.at, hero)
-    let step = (50.0 + monster_of(floor, f.kind).speed.to_f32() * 8.0) * PACE * ms.to_f32() / 1000.0
+    let step = (50.0 + monster.speed.to_f32() * 8.0) * PACE * ms.to_f32() / 1000.0
     match f.state {
         FOE_WANDER => {
             let seen = nearest_seen(d, room, f.at, f.skip_shield)
@@ -134,14 +138,30 @@ fn think(mut d: Dungeon, mut f: Foe, room: str, floor: u32, ms: u32) -> bool {
             if far > LOSE_SIGHT && !f.is_pack {
                 set_state(mut f, FOE_WANDER)
             } else if far < FOE_REACH && sees(room, f.at, hero) {
-                f.at.facing = if hero.x > f.at.x { FACE_RIGHT } else { FACE_LEFT }
-                set_state(mut f, FOE_WINDUP)
-            } else {
+                // an armoured one strikes only what it has turned to
+                if !is_armoured || turn_to(mut f, hero, ms) {
+                    f.at.facing = side_of(f.at, hero)
+                    set_state(mut f, FOE_WINDUP)
+                }
+            } else if monster.mind != MIND_SPITS || !aim_spit(mut f, room, hero) {
+                let looked = f.at.facing
                 chase(mut f.at, mut f.path, room, hero, step, ms)
+                if is_armoured {
+                    // walking does not turn it at once
+                    f.at.facing = looked
+                    let _ = turn_to(mut f, hero, ms)
+                }
             }
         }
         FOE_WINDUP => {
-            if f.state_ms >= WINDUP_MS {
+            if f.is_spitting {
+                if f.state_ms >= SPIT_WINDUP_MS {
+                    f.is_spitting = false
+                    f.spit_wait_ms = SPIT_WAIT_MS
+                    set_state(mut f, FOE_REST)
+                    spit(mut d, f.at, hero, monster.attack)
+                }
+            } else if f.state_ms >= WINDUP_MS {
                 set_state(mut f, FOE_REST)
                 let a = d.fighters[f.target]
                 if is_boss_floor(floor) { f.skip_shield = a.role == SHIELD }
@@ -204,6 +224,7 @@ fn move_foes(mut d: Dungeon, room: str, floor: u32, ms: u32) -> [u32; 4] {
         }
         d.foes[i] = f
     }
+    move_spits(mut d, room, ms, mut hits)
     hits
 }
 

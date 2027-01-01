@@ -45,6 +45,12 @@
   pointer-events: none;
 }
 
+/* off armour they are cold and blue */
+.map_spark.is_cold {
+  background: #e4f4ff;
+  box-shadow: 0 0 0 1px #4f8fd8;
+}
+
 /* the warning before a monster hits */
 .map_foe.is_winding {
   filter: drop-shadow(0 0 5px #ff5a3c);

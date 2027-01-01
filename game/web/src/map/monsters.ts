@@ -44,7 +44,7 @@ export function draw_foe(i: number, now: number, [kind, real_x, real_y, way, sta
   if (!art) return
   if (foes[i].art !== art) { foes[i].art = art; paint(el, art, art.scale) }
   const is_hurt = state % 20 >= 10
-  const is_chilled = state >= 20
+  const is_chilled = state % 40 >= 20
   const step = state % 10
   const is_emerging = step === FOE_EMERGE
   const is_cracking = is_emerging && state_ms < DRAW_CRACK_MS

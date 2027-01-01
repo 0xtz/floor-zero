@@ -1,0 +1,67 @@
+/// A monster that spits: it stops away from its target and sends a slow shot to where that one stands.
+namespace preview
+
+// it spits from between these two. closer than the first it comes and bites
+const SPIT_LEAST: f32 = 90.0
+const SPIT_RANGE: f32 = 220.0
+const SPIT_WINDUP_MS: u32 = 600u32
+// from a spit to the next windup, so 1600 ms from spit to spit
+const SPIT_WAIT_MS: u32 = 1000u32
+// pixels a second, slow enough to walk out of its way
+const SPIT_SPEED: f32 = 260.0
+// shorter than the time between two spits
+const SPIT_MS: u32 = 1500u32
+const SPIT_REACH: f32 = 26.0
+// so the numbers for the picture stay within their room
+const MOST_SPITS: u32 = 4u32
+
+// while it chases: true when it stands where it spits from, and winds up when it is ready
+fn aim_spit(mut f: Foe, room: str, target: Walker) -> bool {
+    let far = distance(f.at, target)
+    if far < SPIT_LEAST || far > SPIT_RANGE || !sees(room, f.at, target) { return false }
+    f.at.facing = side_of(f.at, target)
+    if f.spit_wait_ms == 0u32 {
+        set_state(mut f, FOE_WINDUP)
+        f.is_spitting = true
+    }
+    true
+}
+
+// it flies straight to where the target stands now
+fn spit(mut d: Dungeon, from: Walker, target: Walker, damage: u32) {
+    let far = distance(from, target)
+    let flying = 0u32
+    for p in d.props { if p.kind == PROP_SPIT { flying += 1u32 } }
+    if far <= 1.0 || flying >= MOST_SPITS { return }
+    d.props.push(Prop { kind: PROP_SPIT, at: from, way_x: (target.x - from.x) / far, way_y: (target.y - from.y) / far, damage })
+}
+
+// flies one step. true when it hit a wall, a standing fighter, or its end
+fn fly_spit(mut d: Dungeon, mut p: Prop, room: str, ms: u32, mut hits: [u32; 4]) -> bool {
+    p.ms += ms
+    let step = SPIT_SPEED * ms.to_f32() / 1000.0
+    p.at.x += p.way_x * step
+    p.at.y += p.way_y * step
+    if is_wall(room, p.at.x, p.at.y) || p.ms >= SPIT_MS { return true }
+    for i in 0u64..d.fighters.len() {
+        let a = d.fighters[i]
+        // it passes under who jumps
+        if is_ignored(a) || is_in_air(a) || distance(p.at, a.hero) >= SPIT_REACH { continue }
+        if !is_guarded(a) && a.safe_ms == 0u32 {
+            hits[i] = p.damage
+            d.fighters[i].safe_ms = SAFE_MS
+        }
+        return true
+    }
+    false
+}
+
+// every spit flies on. what it hits goes into `hits`, like a monster's strike
+fn move_spits(mut d: Dungeon, room: str, ms: u32, mut hits: [u32; 4]) {
+    let left: Vec<Prop> = []
+    for i in 0u64..d.props.len() {
+        let p = d.props[i]
+        if p.kind != PROP_SPIT || !fly_spit(mut d, mut p, room, ms, mut hits) { left.push(p) }
+    }
+    d.props = move left
+}
