@@ -87,7 +87,7 @@ export interface Heard {
   bolts: number
   glows?: number
   chests: number
-  foes: { state: number; state_ms: number; hp: number; is_blocked?: boolean }[]
+  foes: { state: number; state_ms: number; hp: number; is_blocked?: boolean; voice?: number }[]
   dash?: number
   stairs_state?: number
   rush_state?: number
@@ -99,33 +99,35 @@ export interface Heard {
   is_rage?: boolean
 }
 export function find_sounds(old: Heard | null, now: Heard) {
-  const names = new Set<SoundName>()
+  // each with the voice of its monster
+  const names = new Map<SoundName, number>()
+  const add = (name: SoundName, voice = 0) => names.set(name, voice)
   // another room, nothing in it can be compared
   if (!old || old.floor !== now.floor) return names
-  if (old.height === 0 && now.height > 0) names.add('jump')
-  if (old.height > 0 && now.height === 0) names.add('land')
-  if ((now.dash ?? 0) > 0 && (old.dash ?? 0) === 0) names.add('dash')
-  if (now.stairs_state === 2 && old.stairs_state !== 2) names.add('stairs_open')
-  if ((now.rush_state ?? 0) === 1 && (old.rush_state ?? 0) === 0) names.add('rush_horn')
-  if (now.swing_ms < old.swing_ms) names.add(now.is_power ? 'power_strike' : 'swing')
-  if (old.power_part > 0 && old.power_part < 1 && now.power_part === 1) names.add('power_ready')
-  if (now.fall_ms > 0 && old.fall_ms === 0) names.add('fall')
-  else if (now.safe_ms > old.safe_ms) names.add('hurt')
-  if (now.explosions > old.explosions) names.add('explosion')
-  if (now.bolts > old.bolts) names.add('bolt')
-  if ((now.shots ?? 0) > (old.shots ?? 0)) names.add('shot')
-  if ((now.rings ?? 0) > (old.rings ?? 0)) names.add('ring')
+  if (old.height === 0 && now.height > 0) add('jump')
+  if (old.height > 0 && now.height === 0) add('land')
+  if ((now.dash ?? 0) > 0 && (old.dash ?? 0) === 0) add('dash')
+  if (now.stairs_state === 2 && old.stairs_state !== 2) add('stairs_open')
+  if ((now.rush_state ?? 0) === 1 && (old.rush_state ?? 0) === 0) add('rush_horn')
+  if (now.swing_ms < old.swing_ms) add(now.is_power ? 'power_strike' : 'swing')
+  if (old.power_part > 0 && old.power_part < 1 && now.power_part === 1) add('power_ready')
+  if (now.fall_ms > 0 && old.fall_ms === 0) add('fall')
+  else if (now.safe_ms > old.safe_ms) add('hurt')
+  if (now.explosions > old.explosions) add('explosion')
+  if (now.bolts > old.bolts) add('bolt')
+  if ((now.shots ?? 0) > (old.shots ?? 0)) add('shot')
+  if ((now.rings ?? 0) > (old.rings ?? 0)) add('ring')
   if (now.heals !== undefined || now.chills !== undefined || now.is_guard !== undefined || now.is_rage !== undefined) {
-    if ((now.heals ?? 0) > (old.heals ?? 0)) names.add('heal')
-    if ((now.chills ?? 0) > (old.chills ?? 0)) names.add('chill')
-    if (now.is_guard && !old.is_guard) names.add('guard')
-    if (now.is_rage && !old.is_rage) names.add('rage')
+    if ((now.heals ?? 0) > (old.heals ?? 0)) add('heal')
+    if ((now.chills ?? 0) > (old.chills ?? 0)) add('chill')
+    if (now.is_guard && !old.is_guard) add('guard')
+    if (now.is_rage && !old.is_rage) add('rage')
   } else if (now.glows! > old.glows!) {
     // backwards compatible with callers that only pass combined glows
-    names.add('power_ready')
+    add('power_ready')
   }
-  if (now.stones < old.stones) names.add('stone_pickup')
-  if (now.chests > old.chests) names.add('chest_open')
+  if (now.stones < old.stones) add('stone_pickup')
+  if (now.chests > old.chests) add('chest_open')
   // dead foes leave the list and new ones join at its end, so the others keep their order
   let i = 0
   for (const was of old.foes) {
@@ -133,14 +135,14 @@ export function find_sounds(old: Heard | null, now: Heard) {
     if (was.state === FOE_DYING && !(foe?.state === FOE_DYING && foe.state_ms >= was.state_ms)) continue
     i++
     if (!foe) break
-    if (foe.hp < was.hp) names.add(foe.is_blocked ? 'clank' : 'hit')
+    if (foe.hp < was.hp) add(foe.is_blocked ? 'clank' : 'hit')
     if (foe.state === was.state) continue
-    if (foe.state === FOE_WINDUP || foe.state === FOE_SLAM) names.add('monster_windup')
+    if (foe.state === FOE_WINDUP || foe.state === FOE_SLAM) add('monster_windup', foe.voice)
     // a swoop sounds as it takes off, not again as it ends
-    if (foe.state === FOE_SWOOP || foe.state === FOE_REST && was.state !== FOE_SWOOP) names.add('monster_attack')
-    if (foe.state === FOE_SLAMMED && was.state === FOE_SLAM) names.add('slam')
-    if (foe.state === FOE_DYING) names.add('monster_fall')
+    if (foe.state === FOE_SWOOP || foe.state === FOE_REST && was.state !== FOE_SWOOP) add('monster_attack', foe.voice)
+    if (foe.state === FOE_SLAMMED && was.state === FOE_SLAM) add('slam')
+    if (foe.state === FOE_DYING) add('monster_fall', foe.voice)
   }
-  if (now.foes.slice(i).some(foe => foe.state === FOE_EMERGE)) names.add('wall_crack')
+  if (now.foes.slice(i).some(foe => foe.state === FOE_EMERGE)) add('wall_crack')
   return names
 }

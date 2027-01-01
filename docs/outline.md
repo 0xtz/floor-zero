@@ -114,7 +114,8 @@ One package, one `namespace preview`: a folder only says where to look. Each fil
 - [catalog](../game/sound/catalog.blood) — Every sound by its number: kinds, length, loudness.
 - [moves](../game/sound/moves.blood) — Step, jump, landing, dash.
 - [hits](../game/sound/hits.blood) — Swing, hit, Power Strike, being hurt, armour, falling.
-- [monsters](../game/sound/monsters.blood) — Windup, attack, death, spit and stamp.
+- [monsters](../game/sound/monsters.blood) — Windup, attack and death of a big beast, spit, stamp and slam.
+- [cries](../game/sound/cries.blood) — The voices of the other monsters: slime, goblin, critter, frog, shell, stone, ghost.
 - [dungeon](../game/sound/dungeon.blood) — Breaking wall, bomb, stone, chest, stairs, war horn.
 - [skills](../game/sound/skills.blood) — Blade ready, bolt, heal, shield, rage, cold.
 - [music](../game/sound/music.blood) — The three loops: their length and strength, put into the cave.

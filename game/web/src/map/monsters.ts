@@ -1,5 +1,5 @@
 // draws monsters, and the cracks they come out of
-import { CRACK_AWAY, DRAW_CRACK_MS, DYING_MS, FOE_DYING, FOE_EMERGE, FOE_REST, FOE_SLAM, FOE_SLAMMED, FOE_SWOOP, FOE_WINDUP, LEAP_MS, SLAM_MS, SLAM_REACH, WINDUP_MS } from '../../../../site/src/shared/blood_numbers.ts'
+import { CRACK_AWAY, DRAW_CRACK_MS, DYING_MS, FOE_DYING, FOE_EMERGE, FOE_REST, FOE_SLAM, FOE_SLAMMED, FOE_SWOOP, FOE_WINDUP, LEAP_MS, SLAM_MS, SLAM_REACH, VOICE_BRUTE, VOICE_CRITTER, VOICE_FROG, VOICE_GHOST, VOICE_GOBLIN, VOICE_SHELL, VOICE_SLIME, VOICE_STONE, WINDUP_MS } from '../../../../site/src/shared/blood_numbers.ts'
 import { paint } from './art.ts'
 import { make, me, world } from './elements.ts'
 import { draw_held } from './hit_feel.ts'
@@ -7,25 +7,25 @@ import { feel, foes, last_drawn, reduced_motion } from './state.ts'
 import type { Body } from './types.ts'
 
 // how big each monster is next to the hero, who is 41 wide and 64 tall on screen.
-// scale is the zoom of its art, wide and tall are its body in art pixels
+// scale is the zoom of its art, wide and tall are its body in art pixels, voice is what it sounds like (sound/cries.blood)
 export const BODIES: Record<string, Body | undefined> = {
-  cave_slime: { scale: 1.09, wide: 34, tall: 27 },
-  bone_rat: { scale: 1.09, wide: 43, tall: 27 },
-  tunnel_goblin: { scale: 1.53, wide: 34, tall: 34 },
-  stone_golem: { scale: 1.74, wide: 58, tall: 52 },
-  deep_wraith: { scale: 1.96, wide: 48, tall: 57 },
-  low_level_slime: { scale: 0.71, wide: 59, tall: 48 },
-  kobold: { scale: 1.23, wide: 50, tall: 44 },
-  dungeon_lizard: { scale: 1.21, wide: 55, tall: 33 },
-  cave_bat: { scale: 0.66, wide: 89, tall: 79 },
-  crystal_beetle: { scale: 1.11, wide: 57, tall: 47 },
-  horn_brute: { scale: 2.07, wide: 54, tall: 56 },
-  killer_ant: { scale: 1.57, wide: 56, tall: 28 },
-  frog_shooter: { scale: 1.3, wide: 46, tall: 37 },
-  war_shadow: { scale: 1.64, wide: 45, tall: 45 },
-  silver_ape: { scale: 1.92, wide: 52, tall: 50 },
+  cave_slime: { scale: 1.09, wide: 34, tall: 27, voice: VOICE_SLIME },
+  bone_rat: { scale: 1.09, wide: 43, tall: 27, voice: VOICE_CRITTER },
+  tunnel_goblin: { scale: 1.53, wide: 34, tall: 34, voice: VOICE_GOBLIN },
+  stone_golem: { scale: 1.74, wide: 58, tall: 52, voice: VOICE_STONE },
+  deep_wraith: { scale: 1.96, wide: 48, tall: 57, voice: VOICE_GHOST },
+  low_level_slime: { scale: 0.71, wide: 59, tall: 48, voice: VOICE_SLIME },
+  kobold: { scale: 1.23, wide: 50, tall: 44, voice: VOICE_GOBLIN },
+  dungeon_lizard: { scale: 1.21, wide: 55, tall: 33, voice: VOICE_CRITTER },
+  cave_bat: { scale: 0.66, wide: 89, tall: 79, voice: VOICE_CRITTER },
+  crystal_beetle: { scale: 1.11, wide: 57, tall: 47, voice: VOICE_SHELL },
+  horn_brute: { scale: 2.07, wide: 54, tall: 56, voice: VOICE_BRUTE },
+  killer_ant: { scale: 1.57, wide: 56, tall: 28, voice: VOICE_SHELL },
+  frog_shooter: { scale: 1.3, wide: 46, tall: 37, voice: VOICE_FROG },
+  war_shadow: { scale: 1.64, wide: 45, tall: 45, voice: VOICE_GHOST },
+  silver_ape: { scale: 1.92, wide: 52, tall: 50, voice: VOICE_BRUTE },
 }
-export const OTHER_BODY = { scale: 1.36, wide: 40, tall: 45 }
+export const OTHER_BODY = { scale: 1.36, wide: 40, tall: 45, voice: VOICE_BRUTE }
 const SHADOW_WIDE = 44 // same as .map_shadow in styles/people.css
 const LEAP_HEIGHT = 34
 const STONE_FALL_MS = 500

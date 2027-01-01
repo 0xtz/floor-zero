@@ -36,6 +36,7 @@ pub const SOUND_COUNT: u32 = 28u32
 pub const SOUND_MOST_MS: u32 = 2400u32
 
 struct Sound {
+    // of a monster sound: VOICE_COUNT * VOICE_KINDS, see cries.blood
     kinds: u32
     seconds: f64
     // strength of its loudest 30 ms: this is the loudness order
@@ -54,9 +55,9 @@ const SOUNDS: [Sound; 28] = [
     Sound { kinds: 3u32, seconds: 0.8, level: 0.34, wet: 0.35 },
     Sound { kinds: 4u32, seconds: 0.3, level: 0.25, wet: 0.2 },
     Sound { kinds: 2u32, seconds: 1.2, level: 0.22, wet: 0.45 },
-    Sound { kinds: 3u32, seconds: 0.46, level: 0.17, wet: 0.25 },
-    Sound { kinds: 4u32, seconds: 0.28, level: 0.14, wet: 0.25 },
-    Sound { kinds: 4u32, seconds: 0.55, level: 0.13, wet: 0.35 },
+    Sound { kinds: 24u32, seconds: 0.46, level: 0.17, wet: 0.25 },
+    Sound { kinds: 24u32, seconds: 0.28, level: 0.14, wet: 0.25 },
+    Sound { kinds: 24u32, seconds: 0.55, level: 0.13, wet: 0.35 },
     Sound { kinds: 4u32, seconds: 0.7, level: 0.16, wet: 0.4 },
     Sound { kinds: 4u32, seconds: 0.3, level: 0.18, wet: 0.25 },
     Sound { kinds: 3u32, seconds: 1.4, level: 0.4, wet: 0.5 },
@@ -86,11 +87,15 @@ fn write_sound(number: u32, kind: u32, rate: u32, mut out: [f32]) -> u32 {
     for i in 0u64..n { out[i] = 0.0 }
     let d = dice(number.to_u64() * 977u64 + kind.to_u64() * 131071u64 + 5u64)
     play_sound(number, kind, t, mut out[0u64..n], mut d)
-    finish(t, mut out[0u64..n], what.level, what.wet)
+    let is_monster = number >= SOUND_MONSTER_WINDUP && number <= SOUND_MONSTER_FALL
+    // ears are sharpest where a rat squeaks, so it needs less
+    let level = if is_monster && kind / VOICE_KINDS == VOICE_CRITTER { what.level * 0.55 } else { what.level }
+    finish(t, mut out[0u64..n], level, what.wet)
     n.to_u32()
 }
 
 fn play_sound(number: u32, kind: u32, t: Tape, mut out: [f32], mut d: Dice) {
+    let voice = kind / VOICE_KINDS
     match number {
         SOUND_STEP => step_sound(t, mut out, kind, mut d),
         SOUND_JUMP => jump_sound(t, mut out, mut d),
@@ -102,9 +107,9 @@ fn play_sound(number: u32, kind: u32, t: Tape, mut out: [f32], mut d: Dice) {
         SOUND_HURT => hurt_sound(t, mut out, mut d),
         SOUND_FALL => fall_sound(t, mut out, mut d),
         SOUND_CLANK => clank_sound(t, mut out, mut d),
-        SOUND_MONSTER_WINDUP => windup_sound(t, mut out, mut d),
-        SOUND_MONSTER_ATTACK => attack_sound(t, mut out, mut d),
-        SOUND_MONSTER_FALL => monster_fall_sound(t, mut out, mut d),
+        SOUND_MONSTER_WINDUP => if voice == VOICE_BRUTE { windup_sound(t, mut out, mut d) } else { warn_cry(t, mut out, voice, mut d) },
+        SOUND_MONSTER_ATTACK => if voice == VOICE_BRUTE { attack_sound(t, mut out, mut d) } else { strike_cry(t, mut out, voice, mut d) },
+        SOUND_MONSTER_FALL => if voice == VOICE_BRUTE { monster_fall_sound(t, mut out, mut d) } else { death_cry(t, mut out, voice, mut d) },
         SOUND_SHOT => shot_sound(t, mut out, mut d),
         SOUND_RING => ring_sound(t, mut out, mut d),
         SOUND_SLAM => slam_sound(t, mut out, mut d),

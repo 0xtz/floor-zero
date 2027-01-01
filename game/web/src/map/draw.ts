@@ -236,10 +236,10 @@ export function draw(now: number, state: number[], wants_to_walk: boolean) {
     is_guard: guard_ms > 0, is_rage: rage_ms > 0,
     foes: Array.from({ length: count }, (_, i) => {
       const at = TICK_HEADER + i * FOE_SIZE
-      return { state: state[at + 4] % 10, state_ms: state[at + 5], hp: state[at + 6], is_blocked: state[at + 4] >= FOE_BLOCKED }
+      return { state: state[at + 4] % 10, state_ms: state[at + 5], hp: state[at + 6], is_blocked: state[at + 4] >= FOE_BLOCKED, voice: last_drawn.monsters[state[at]]?.voice }
     }),
   }
-  for (const name of find_sounds(last_drawn.heard, next_heard)) play(name)
+  for (const [name, voice] of find_sounds(last_drawn.heard, next_heard)) play(name, voice)
   last_drawn.heard = next_heard
 
   draw_person(me, { facing, height, swing_ms: shown_swing, safe_ms, fall_ms, dash })

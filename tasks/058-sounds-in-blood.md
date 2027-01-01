@@ -9,6 +9,7 @@ All sounds, music and the synth move from the browser into `game/sound/`. Each s
 4. [ ] Music with fewer notes and instruments: plucked strings in town, drone and drips in the dungeon, drums for a boss
 5. [ ] The unused WebGPU drawing is gone
 6. [ ] The three loops are composed anew around one theme: town plays it whole, dungeon in pieces, boss darkened
+7. [ ] Monsters have 8 voices (slime, goblin, critter, frog, shell, stone, ghost, brute), the two kinds on a floor never the same
 
 ## Checks
 - Rules in `game/sound`, exports `read_surface_sound` and `read_surface_music`. `find_sounds` stays in `game/web/src/sound.ts`, playing in `audio.ts`. The save does not change

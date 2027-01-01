@@ -1,5 +1,6 @@
 // plays the sounds and music that Blood makes, and keeps the volumes of this browser
 import { type SoundSettings, read_sound_settings, save_sound_settings } from '../../../site/src/shared/sound_settings.ts'
+import { VOICE_KINDS } from '../../../site/src/shared/blood_numbers.ts'
 import type { GameExports } from '../../../site/src/shared/game_exports.ts'
 import { MUSIC, SOUNDS, make_music, make_sound, type SongName, type SoundName } from './sound.ts'
 import { load_wasm } from './window/load_wasm.ts'
@@ -62,7 +63,7 @@ let is_focused = document.hasFocus()
 let game: GameExports | null = null
 // every kind of every sound, made once
 const sfx_buffers: Partial<Record<SoundName, AudioBuffer[]>> = {}
-const last_kind: Partial<Record<SoundName, number>> = {}
+const last_kind: Record<string, number> = {}
 const music_buffers: Partial<Record<SongName, AudioBuffer>> = {}
 const last_played: Partial<Record<SoundName, number>> = {}
 const active_voices: PlayingVoice[] = []
@@ -102,11 +103,12 @@ export async function load_sounds(url: string) {
 }
 
 // never the same kind twice in a row. steps go in turn: left, right
-function next_kind(name: SoundName, count: number) {
-  const last = last_kind[name] ?? -1
+function next_kind(name: SoundName, count: number, voice: number) {
+  const key = `${name}${voice}`
+  const last = last_kind[key] ?? -1
   let next = name === 'step' ? last + 1 : Math.floor(Math.random() * (count - (last < 0 ? 0 : 1)))
   if (name !== 'step' && last >= 0 && next >= last) next++
-  return last_kind[name] = next % count
+  return last_kind[key] = next % count
 }
 
 // ears hear steps of loudness, so the slider is squared
@@ -150,7 +152,8 @@ addEventListener('keydown', unlock, { capture: true })
 addEventListener('blur', () => { is_focused = false; audio?.suspend() })
 addEventListener('focus', () => { is_focused = true; audio?.resume() })
 
-export function play(name: SoundName) {
+// voice: whose, for the sounds of monsters (VOICE_ in sound/cries.blood)
+export function play(name: SoundName, voice = 0) {
   // never queue sounds while unfocused/suspended, or they burst all at once on focus
   if (!audio || !is_focused || settings.is_muted || settings.sound === 0) return
   if (audio.state !== 'running') {
@@ -184,7 +187,8 @@ export function play(name: SoundName) {
 
   last_played[name] = now
   const source = audio.createBufferSource()
-  source.buffer = kinds[next_kind(name, kinds.length)]
+  const count = name.startsWith('monster_') ? VOICE_KINDS : kinds.length
+  source.buffer = kinds[voice * VOICE_KINDS + next_kind(name, count, voice)]
   // a little higher or lower each time, on top of the kinds
   source.playbackRate.value = 0.97 + Math.random() * 0.06
   source.connect(gains!.sound)

@@ -1,4 +1,4 @@
-/// What the monsters do: draw breath, strike, burst, spit and stamp.
+/// What the monsters do: a big beast draws breath, strikes and bursts (the others: cries.blood), spit and stamp.
 namespace preview
 
 // the warning before an attack: it draws breath and growls, louder and higher to the end

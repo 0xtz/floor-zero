@@ -1,7 +1,7 @@
 // run after ./run.sh build: bun game/web/src/sound.test.ts
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { MUSIC_COUNT, SOUND_COUNT } from '../../../site/src/shared/blood_numbers.ts'
+import { MUSIC_COUNT, SOUND_COUNT, VOICE_COUNT, VOICE_GOBLIN, VOICE_KINDS } from '../../../site/src/shared/blood_numbers.ts'
 import type { GameExports } from '../../../site/src/shared/game_exports.ts'
 import { MUSIC, SOUNDS, find_sounds, make_music, make_sound, type Heard, type SoundName } from './sound.ts'
 
@@ -39,6 +39,7 @@ for (const [name, kinds] of made) {
     for (const other of kinds.slice(i + 1)) assert(unlike(samples, other) > 0.03, `${name}: two kinds alike`)
   })
 }
+for (const [name, kinds] of made) if (name.startsWith('monster_')) assert.equal(kinds.length, VOICE_COUNT * VOICE_KINDS, name)
 for (const wrong of [SOUND_COUNT, 1000, -1]) assert.equal(make_sound(e, wrong, 0, RATE).length, 0)
 assert.equal(make_sound(e, SOUNDS.hit, 99, RATE).length, 0)
 assert.equal(make_sound(e, SOUNDS.hit, 0, 0).length, 0)
@@ -64,7 +65,7 @@ for (let i = 0; i < 2; i++) {
 assert.equal(e.memory.buffer.byteLength, grown, 'memory grows for ever')
 
 const still: Heard = { floor: 1, height: 0, swing_ms: 380, is_power: 0, safe_ms: 0, fall_ms: 0, power_part: 0, stones: 0, explosions: 0, bolts: 0, glows: 0, chests: 0, foes: [] }
-const hears = (old: Partial<Heard>, now: Partial<Heard>, names: string[]) => assert.deepEqual([...find_sounds({ ...still, ...old }, { ...still, ...now })].sort(), names.sort())
+const hears = (old: Partial<Heard>, now: Partial<Heard>, names: string[]) => assert.deepEqual([...find_sounds({ ...still, ...old }, { ...still, ...now }).keys()].sort(), names.sort())
 hears({}, {}, [])
 hears({ stones: 3 }, { floor: 2 }, [])
 hears({}, { height: 2 }, ['jump'])
@@ -102,4 +103,5 @@ hears({ foes: [foe(8, 890)] }, { foes: [foe(9)] }, ['slam'])
 // the first one is gone, the other two did nothing new
 hears({ foes: [foe(4, 590, 0), foe(2, 10), foe(1, 0, 0.5)] }, { foes: [foe(2, 26), foe(1, 0, 0.5)] }, [])
 hears({ foes: [foe(4, 590, 0), foe(4, 100, 0)] }, { foes: [foe(4, 116, 0)] }, [])
+assert.equal(find_sounds({ ...still, foes: [foe(1)] }, { ...still, foes: [{ ...foe(2), voice: VOICE_GOBLIN }] }).get('monster_windup'), VOICE_GOBLIN)
 console.log('ok')

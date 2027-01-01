@@ -187,6 +187,18 @@ export const SOUND_SHOT = 25
 export const SOUND_RING = 26
 export const SOUND_SLAM = 27
 export const SOUND_COUNT = 28
+
+// whose voice a monster has (sound/cries.blood)
+export const VOICE_BRUTE = 0
+export const VOICE_SLIME = 1
+export const VOICE_GOBLIN = 2
+export const VOICE_CRITTER = 3
+export const VOICE_FROG = 4
+export const VOICE_SHELL = 5
+export const VOICE_STONE = 6
+export const VOICE_GHOST = 7
+export const VOICE_COUNT = 8
+export const VOICE_KINDS = 3
 export const SOUND_MOST_MS = 2400
 export const MUSIC_TOWN = 0
 export const MUSIC_DUNGEON = 1

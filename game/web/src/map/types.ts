@@ -2,7 +2,7 @@
 import type { Sheet } from '../../art/catalog.js'
 import type { Point } from '../types.ts'
 
-export interface Body { scale: number; wide: number; tall: number }
+export interface Body { scale: number; wide: number; tall: number; voice: number }
 export type MonsterArt = { name: string } & Sheet & Body
 export interface FoeView { el: HTMLElement; foe_shadow: HTMLElement; bar: HTMLElement; fill: HTMLElement; crack: HTMLElement; ring: HTMLElement; art?: MonsterArt }
 export interface Person {

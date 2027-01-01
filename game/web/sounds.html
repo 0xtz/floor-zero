@@ -35,13 +35,17 @@
         'Walk and jump': [[0, 'step'], [280, 'step'], [560, 'step'], [840, 'step'], [1100, 'jump'], [1550, 'land'], [1850, 'step'], [2130, 'step']],
         'Short fight': [[0, 'wall_crack'], [900, 'swing'], [960, 'hit'], [1400, 'swing'], [1460, 'hit'], [1800, 'monster_windup'], [2150, 'monster_attack'], [2200, 'hurt'], [2700, 'power_ready'], [3200, 'power_strike'], [3500, 'monster_fall'], [4200, 'stone_pickup']],
       }
+      // in the order of VOICE_ in sound/cries.blood
+      const VOICES = { 'Brute, ape': 0, Slimes: 1, 'Goblin, kobold': 2, 'Rat, lizard, bat': 3, Frog: 4, 'Ant, beetle': 5, Golem: 6, 'Shade, wraith': 7 }
+      for (const name in VOICES) SCENES[name] = [[0, 'monster_windup', VOICES[name]], [450, 'monster_attack', VOICES[name]], [1100, 'monster_fall', VOICES[name]]]
       const GROUPS = {
         Music: ['town', 'dungeon', 'boss', 'stop_music'],
-        'Try them together': Object.keys(SCENES),
+        'Try them together': ['Walk and jump', 'Short fight'],
         Moves: ['step', 'jump', 'land', 'dash'],
         Attacks: ['swing', 'hit', 'clank', 'power_ready', 'power_strike', 'hurt', 'fall'],
         Skills: ['bolt', 'heal', 'guard', 'rage', 'chill'],
-        Monsters: ['monster_windup', 'monster_attack', 'monster_fall', 'shot', 'ring', 'slam', 'wall_crack'],
+        'Monsters: warn, strike, die': Object.keys(VOICES),
+        'Other monster sounds': ['shot', 'ring', 'slam', 'wall_crack'],
         Dungeon: ['explosion', 'stone_pickup', 'chest_open', 'stairs_open', 'rush_horn'],
       }
       for (const name of ['sound', 'music']) {
@@ -68,8 +72,8 @@
             if (get_settings().is_muted) change_settings({ is_muted: false })
             if (title === 'Music') return play_music(name === 'stop_music' ? '' : name)
             if (SCENES[name]) clear_scene()
-            for (const [ms, sound] of SCENES[name] ?? [[0, name]]) {
-              const id = setTimeout(play, ms, sound)
+            for (const [ms, sound, voice] of SCENES[name] ?? [[0, name]]) {
+              const id = setTimeout(play, ms, sound, voice)
               if (SCENES[name]) scene_timers.push(id)
             }
           }
