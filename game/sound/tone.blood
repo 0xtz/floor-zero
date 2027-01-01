@@ -1,0 +1,84 @@
+/// A held note made of many overtones: a war horn, a bowed string, a throat.
+namespace preview
+
+struct Tone {
+    hz: f64
+    seconds: f64
+    rise: f64
+    release: f64
+    // how many overtones, and how much of them is left each step up (0 to 1) at full strength
+    partials: u32
+    bright: f64
+    // starts this much under its note (0.06 = 6 %) and gets there in about 0.1 s
+    scoop: f64
+    // how far and how often the note wavers
+    wobble: f64
+    wobble_hz: f64
+}
+
+fn tone(t: Tape, mut out: [f32], at: f64, what: Tone, amp: f64) {
+    let start = samples_of(t, at)
+    let count = samples_of(t, what.seconds)
+    if count == 0u64 { return }
+    let partials = std.num.min(what.partials, (t.rate * 0.4 / what.hz).to_u64().to_u32())
+    let turn: f64 = 0.0
+    let env: f64 = 0.0
+    let bright: f64 = 0.0
+    let hz = what.hz
+    for i in 0u64..count {
+        if (i % 64u64) == 0u64 {
+            let s = i.to_f64() / t.rate
+            let up = std.f64.min(1.0, s / std.f64.max(what.rise, 0.001))
+            let down = std.f64.min(1.0, (what.seconds - s) / std.f64.max(what.release, 0.001))
+            env = up * up * (3.0 - 2.0 * up) * std.f64.max(0.0, down)
+            // louder is brighter, as on a real horn
+            bright = what.bright * (0.45 + 0.55 * env)
+            let late = 1.0 - what.scoop * std.f64.exp(-s / 0.07)
+            hz = what.hz * late * (1.0 + what.wobble * std.f64.sin(TAU * what.wobble_hz * s))
+        }
+        turn += TAU * hz / t.rate
+        if turn > TAU { turn -= TAU }
+        let first = std.f64.sin(turn)
+        let two_cos = 2.0 * std.f64.cos(turn)
+        let before: f64 = 0.0
+        let now = first
+        let sum: f64 = 0.0
+        let level: f64 = 1.0
+        for _p in 0u32..partials {
+            sum += now * level
+            level *= bright
+            let next = two_cos * now - before
+            before = now
+            now = next
+        }
+        put(t, mut out, start + i, sum * env * amp * (1.0 - bright * 0.6))
+    }
+}
+
+// a growl or a breath: a rough low source and noise, shaped by a mouth (three resonances)
+struct Growl {
+    hz: f64
+    seconds: f64
+    // the three resonances of the mouth
+    mouth: [f64; 3]
+    // how much is breath, 0 to 1
+    breath: f64
+}
+
+fn growl(t: Tape, mut out: [f32], at: f64, what: Growl, amp: f64, mut d: Dice) {
+    for m in 0u64..3u64 {
+        let shape = Noise { pass: PASS_BAND, from: what.mouth[m], to: what.mouth[m] * 1.2, q: 3.5, rise: what.seconds * 0.55, fall: 1.4 }
+        noise(t, mut out, at, what.seconds, shape, amp * what.breath * (1.0 - m.to_f64() * 0.25), mut d)
+    }
+    // the throat: short uneven pushes of air, each one rings the mouth
+    let when: f64 = 0.0
+    while when < what.seconds - 0.02 {
+        let part = when / what.seconds
+        let push = amp * (1.0 - what.breath) * std.f64.sin(TAU * 0.5 * part) * pick(mut d, 0.5, 1.0)
+        for m in 0u64..3u64 {
+            ring(t, mut out, at + when, what.mouth[m] * pick(mut d, 0.96, 1.04), 0.022, push * (1.0 - m.to_f64() * 0.3))
+        }
+        ring(t, mut out, at + when, what.hz * 1.9, 0.03, push * 0.8)
+        when += pick(mut d, 0.75, 1.3) / (what.hz * (1.0 + part * 0.35))
+    }
+}

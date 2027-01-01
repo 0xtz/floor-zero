@@ -31,6 +31,9 @@ export interface GameExports {
   read_surface_settings: ReadPlane
   read_surface_art: ReadPlane
   read_surface_room: ReadPlane
+  // samples of game/sound, and how many were written
+  read_surface_sound: (number: number, kind: number, rate: number, ptr: number, cap: number) => number
+  read_surface_music: (number: number, rate: number, ptr: number, cap: number) => number
   read_surface_load: LoadWords
   read_surface_settings_load: LoadWords
   read_surface_account: LoadWords

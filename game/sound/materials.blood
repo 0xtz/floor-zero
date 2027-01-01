@@ -1,0 +1,52 @@
+/// What things are made of: how their modes lie, how long each one rings, and how strong it is.
+/// The higher a mode, the sooner it dies.
+namespace preview
+
+// six modes of a material. pitch is a part of the base note, ring a part of the base ring time
+@derive(Copy)
+struct Material {
+    pitch: [f64; 6]
+    ring: [f64; 6]
+    loud: [f64; 6]
+}
+
+const STEEL: Material = Material {
+    pitch: [1.0, 2.32, 3.87, 5.19, 6.71, 8.93], ring: [1.0, 0.8, 0.62, 0.48, 0.34, 0.22], loud: [0.9, 1.0, 0.7, 0.5, 0.3, 0.18],
+}
+// armour plate: lower, closer together, short
+const PLATE: Material = Material {
+    pitch: [1.0, 1.47, 2.09, 2.56, 3.41, 4.23], ring: [1.0, 0.85, 0.7, 0.55, 0.42, 0.3], loud: [1.0, 0.8, 0.75, 0.5, 0.4, 0.25],
+}
+const WOOD: Material = Material {
+    pitch: [1.0, 1.72, 2.41, 3.93, 5.47, 7.2], ring: [1.0, 0.7, 0.5, 0.3, 0.2, 0.14], loud: [1.0, 0.6, 0.45, 0.25, 0.14, 0.08],
+}
+const ROCK: Material = Material {
+    pitch: [1.0, 1.31, 1.88, 2.47, 3.12, 4.31], ring: [1.0, 0.9, 0.7, 0.5, 0.4, 0.28], loud: [1.0, 0.75, 0.55, 0.4, 0.28, 0.16],
+}
+const BONE: Material = Material {
+    pitch: [1.0, 2.14, 3.05, 4.62, 5.88, 7.41], ring: [1.0, 0.7, 0.55, 0.35, 0.25, 0.18], loud: [1.0, 0.7, 0.45, 0.3, 0.16, 0.08],
+}
+// the shell of a beetle
+const CHITIN: Material = Material {
+    pitch: [1.0, 1.58, 2.24, 3.34, 4.05, 5.6], ring: [1.0, 0.8, 0.6, 0.45, 0.3, 0.2], loud: [1.0, 0.9, 0.6, 0.45, 0.25, 0.14],
+}
+// struck glass and crystal: pure, long, not in tune with itself
+const GLASS: Material = Material {
+    pitch: [1.0, 2.76, 5.4, 8.93, 1.006, 2.77], ring: [1.0, 0.55, 0.3, 0.18, 0.95, 0.5], loud: [1.0, 0.4, 0.16, 0.06, 0.6, 0.2],
+}
+// a leather boot, a body: dead at once
+const LEATHER: Material = Material {
+    pitch: [1.0, 1.63, 2.39, 3.14, 4.1, 5.3], ring: [1.0, 0.75, 0.55, 0.4, 0.3, 0.2], loud: [1.0, 0.65, 0.4, 0.22, 0.12, 0.06],
+}
+const SKIN: Material = Material {
+    pitch: [1.0, 1.59, 2.14, 2.3, 2.65, 2.92], ring: [1.0, 0.6, 0.45, 0.4, 0.32, 0.26], loud: [1.0, 0.6, 0.35, 0.3, 0.2, 0.15],
+}
+
+// hits a thing once. no two hits are the same: every mode is a little off and another strength
+fn strike(t: Tape, mut out: [f32], at: f64, what: Material, hz: f64, seconds: f64, amp: f64, mut d: Dice) {
+    for i in 0u64..6u64 {
+        let pitch = hz * what.pitch[i] * pick(mut d, 0.975, 1.025)
+        let loud = amp * what.loud[i] * pick(mut d, 0.55, 1.35)
+        ring(t, mut out, at, pitch, seconds * what.ring[i] * pick(mut d, 0.85, 1.15), loud)
+    }
+}

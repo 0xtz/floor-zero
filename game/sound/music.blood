@@ -1,0 +1,185 @@
+/// The three loops. No sheet with a grid: every note is a little early or late and another strength.
+/// A note near the end rings on over the start, so a loop has no seam.
+namespace preview
+
+pub const MUSIC_TOWN: u32 = 0u32
+pub const MUSIC_DUNGEON: u32 = 1u32
+pub const MUSIC_BOSS: u32 = 2u32
+pub const MUSIC_COUNT: u32 = 3u32
+
+// no loop is longer
+pub const MUSIC_MOST_MS: u32 = 64000u32
+
+// seconds of each loop, and the strength of the whole loop (far under the effects)
+const MUSIC_SECONDS: [f64; 3] = [48.0, 64.0, 40.0]
+const MUSIC_LEVELS: [f64; 3] = [0.05, 0.045, 0.065]
+
+// the note `n` half tones above A2 (110 Hz)
+fn note(n: i32) -> f64 {
+    110.0 * std.f64.pow(2.0, n.to_f64() / 12.0)
+}
+
+// a warm string plucked with a finger: overtones that die sooner the higher they are
+fn pluck(t: Tape, mut out: [f32], at: f64, hz: f64, seconds: f64, amp: f64, mut d: Dice) {
+    let where = pick(mut d, 0.16, 0.24)
+    let strength: f64 = 1.0
+    for k in 1u32..9u32 {
+        let n = k.to_f64()
+        let loud = amp * std.f64.sin(TAU * 0.5 * where * n) / (n * std.f64.sqrt(n)) * strength
+        ring(t, mut out, at, hz * n * std.f64.sqrt(1.0 + 0.00012 * n * n), seconds / (1.0 + 0.55 * (n - 1.0)), loud)
+        strength *= 0.92
+    }
+    // two strings are never quite the same
+    ring(t, mut out, at + 0.002, hz * 1.003, seconds * 0.8, amp * 0.25)
+    dull(t, mut out, at, 0.012, 1800.0, amp * 0.25, mut d)
+}
+
+// a big drum with a real skin
+fn drum(t: Tape, mut out: [f32], at: f64, hz: f64, amp: f64, mut d: Dice) {
+    strike(t, mut out, at, SKIN, hz, 0.55, amp, mut d)
+    dull(t, mut out, at, 0.06, 900.0, amp * 1.4, mut d)
+    click(t, mut out, at, 1200.0, 4.0, amp * 0.5, mut d)
+}
+
+// a low bowed string with rosin on it
+fn bow(t: Tape, mut out: [f32], at: f64, hz: f64, seconds: f64, rise: f64, amp: f64, mut d: Dice) {
+    let string = Tone { hz: hz, seconds: seconds, rise: rise, release: seconds * 0.45, partials: 10u32, bright: 0.68, scoop: 0.01, wobble: 0.004, wobble_hz: 4.2 }
+    tone(t, mut out, at, string, amp)
+    let rosin = Noise { pass: PASS_BAND, from: hz * 7.0, to: hz * 6.0, q: 2.0, rise: rise, fall: 1.5 }
+    noise(t, mut out, at, seconds, rosin, amp * 0.12, mut d)
+}
+
+// 16 bars of 3 beats: the bass note of the bar, then single notes of the chord on the beats after it
+const TOWN_BASS: [i32; 16] = [-2, -5, 3, 0, -2, -5, -7, 0, 3, -2, -7, -5, 3, 0, -2, -2]
+const TOWN_THIRD: [i32; 16] = [14, 10, 19, 16, 14, 10, 12, 16, 19, 14, 12, 10, 19, 16, 14, 14]
+const TOWN_FIFTH: [i32; 16] = [17, 14, 22, 21, 17, 14, 15, 21, 22, 17, 15, 14, 22, 21, 17, 17]
+// the tune: half tones, 99 is a rest. one place for every beat of the 16 bars
+const TOWN_TUNE: [i32; 48] = [
+    26, 99, 99, 22, 99, 24, 99, 99, 99, 21, 99, 99, 26, 99, 29, 27, 99, 26, 22, 99, 99, 99, 99, 99,
+    27, 99, 31, 26, 99, 99, 24, 22, 99, 22, 99, 99, 31, 99, 27, 28, 99, 24, 26, 99, 99, 99, 99, 99,
+]
+
+fn town_music(t: Tape, mut out: [f32], mut d: Dice) {
+    let beat = 1.0
+    for bar in 0u64..16u64 {
+        let start = bar.to_f64() * beat * 3.0
+        pluck(t, mut out, start + pick(mut d, 0.0, 0.015), note(TOWN_BASS[bar]), 2.8, pick(mut d, 0.3, 0.38), mut d)
+        pluck(t, mut out, start + beat + pick(mut d, -0.02, 0.03), note(TOWN_THIRD[bar]), 1.8, pick(mut d, 0.17, 0.27), mut d)
+        pluck(t, mut out, start + beat * 2.0 + pick(mut d, -0.02, 0.03), note(TOWN_FIFTH[bar]), 1.8, pick(mut d, 0.14, 0.26), mut d)
+        for i in 0u64..3u64 {
+            let n = TOWN_TUNE[bar * 3u64 + i]
+            if n != 99 {
+                // the finger is a little behind the beat
+                pluck(t, mut out, start + i.to_f64() * beat + pick(mut d, 0.01, 0.07), note(n), 2.4, pick(mut d, 0.42, 0.58), mut d)
+            }
+        }
+    }
+    room(t, mut out, 0.35)
+}
+
+// air that moves: noise whose strength swells four times in a loop
+fn wind(t: Tape, mut out: [f32], seconds: f64, amp: f64, mut d: Dice) {
+    let part = seconds / 4.0
+    for i in 0u32..4u32 {
+        let from = pick(mut d, 240.0, 420.0)
+        let shape = Noise { pass: PASS_BAND, from: from, to: from * pick(mut d, 0.7, 1.4), q: 1.5, rise: part * 0.75, fall: 1.3 }
+        // each swell reaches into the next one, the last one into the start
+        noise(t, mut out, i.to_f64() * part, part * 1.5, shape, amp, mut d)
+    }
+}
+
+fn dungeon_music(t: Tape, mut out: [f32], mut d: Dice) {
+    // the drone: two low notes that beat against each other, each one fades into the next
+    for i in 0u32..4u32 {
+        let at = i.to_f64() * 16.0
+        let low = if i == 2u32 { note(-16) } else { note(-12) }
+        let drone = Tone { hz: low, seconds: 22.0, rise: 6.0, release: 6.0, partials: 9u32, bright: 0.74, scoop: 0.0, wobble: 0.002, wobble_hz: 0.21 }
+        tone(t, mut out, at, drone, 0.1)
+        tone(t, mut out, at + 0.5, Tone { hz: low * 1.503, seconds: 20.0, rise: 7.0, release: 7.0, partials: 5u32, bright: 0.6, scoop: 0.0, wobble: 0.003, wobble_hz: 0.13 }, 0.05)
+    }
+    wind(t, mut out, 64.0, 0.16, mut d)
+    // rare low bowed notes, and one struck one
+    bow(t, mut out, 11.0, note(3), 6.0, 2.5, 0.16, mut d)
+    bow(t, mut out, 27.0, note(1), 7.0, 3.0, 0.16, mut d)
+    strike(t, mut out, 39.5, STEEL, note(-5), 6.0, 0.09, mut d)
+    bow(t, mut out, 47.0, note(7), 5.0, 2.0, 0.11, mut d)
+    bow(t, mut out, 55.0, note(0), 7.0, 3.0, 0.16, mut d)
+    // drips far away
+    let at: f64 = 2.5
+    while at < 63.0 {
+        let hz = pick(mut d, 760.0, 1700.0)
+        let loud = pick(mut d, 0.07, 0.17)
+        ring(t, mut out, at, hz, 0.09, loud)
+        ring(t, mut out, at + 0.018, hz * 1.42, 0.06, loud * 0.5)
+        // and its echo from the far wall
+        ring(t, mut out, at + 0.31, hz, 0.08, loud * 0.28)
+        ring(t, mut out, at + 0.6, hz, 0.07, loud * 0.09)
+        at += pick(mut d, 1.9, 5.2)
+    }
+    room(t, mut out, 0.7)
+}
+
+// the bass of each of the 16 bars (2.5 s each)
+const BOSS_BASS: [i32; 16] = [-7, -7, -7, -6, -7, -7, -4, -5, -7, -7, -7, -6, -2, -4, -5, -6]
+// where the drum falls in a bar of 8 eighths, and how hard
+const BOSS_DRUM: [f64; 8] = [1.0, 0.0, 0.0, 0.55, 0.8, 0.0, 0.0, 0.0]
+const BOSS_DRUM_TWO: [f64; 8] = [1.0, 0.0, 0.45, 0.6, 0.85, 0.0, 0.6, 0.5]
+
+fn boss_music(t: Tape, mut out: [f32], mut d: Dice) {
+    let eighth = 2.5 / 8.0
+    for bar in 0u64..16u64 {
+        let start = bar.to_f64() * 2.5
+        let low = note(BOSS_BASS[bar])
+        for i in 0u64..8u64 {
+            let at = start + i.to_f64() * eighth + pick(mut d, 0.0, 0.012)
+            // the low string pulses on every eighth, harder on the first and fifth
+            let weight = if (i % 4u64) == 0u64 { 0.17 } else { 0.1 }
+            bow(t, mut out, at, low, eighth * 0.95, 0.025, weight * pick(mut d, 0.85, 1.15), mut d)
+            let force = if (bar % 2u64) == 0u64 { BOSS_DRUM[i] } else { BOSS_DRUM_TWO[i] }
+            if force > 0.0 {
+                drum(t, mut out, at, pick(mut d, 66.0, 72.0), force * pick(mut d, 0.34, 0.44), mut d)
+            }
+            // small drum on the off beats in the second half
+            if bar >= 8u64 && (i % 2u64) == 1u64 {
+                drum(t, mut out, at, pick(mut d, 150.0, 165.0), pick(mut d, 0.05, 0.1), mut d)
+            }
+        }
+        // a high string that climbs and holds its breath, every second bar
+        if (bar % 2u64) == 0u64 {
+            bow(t, mut out, start, note(BOSS_BASS[bar] + 18), 4.9, 3.6, 0.035 + bar.to_f64() * 0.002, mut d)
+        }
+    }
+    room(t, mut out, 0.4)
+}
+
+// writes one loop and says how many samples it is. 0: no such music or no room for it
+fn write_music(number: u32, rate: u32, mut out: [f32]) -> u32 {
+    if number >= MUSIC_COUNT || rate < 8000u32 || rate > 96000u32 { return 0u32 }
+    let t = Tape { rate: rate.to_f64(), is_loop: true }
+    let n = samples_of(t, MUSIC_SECONDS[number.to_u64()])
+    if n > out.len() { return 0u32 }
+    for i in 0u64..n { out[i] = 0.0 }
+    let d = dice(number.to_u64() + 71u64)
+    play_loop(number, t, mut out[0u64..n], mut d)
+    level_loop(t, mut out[0u64..n], MUSIC_LEVELS[number.to_u64()])
+    n.to_u32()
+}
+
+fn play_loop(number: u32, t: Tape, mut out: [f32], mut d: Dice) {
+    match number {
+        MUSIC_TOWN => town_music(t, mut out, mut d),
+        MUSIC_DUNGEON => dungeon_music(t, mut out, mut d),
+        _ => boss_music(t, mut out, mut d),
+    }
+}
+
+// sets a whole loop to its strength, and rounds off its peaks
+fn level_loop(t: Tape, mut out: [f32], level: f64) {
+    no_hum(t, mut out, 35.0)
+    let n = out.len()
+    let sum: f64 = 0.0
+    for i in 0u64..n { sum += out[i].to_f64() * out[i].to_f64() }
+    let now = std.f64.sqrt(sum / n.to_f64())
+    if now <= 0.0000001 { return }
+    for i in 0u64..n { out[i] = soft(out[i].to_f64() * level / now).to_f32() }
+}

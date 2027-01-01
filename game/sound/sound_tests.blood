@@ -1,0 +1,56 @@
+namespace preview
+
+fn peak_of(out: [f32]) -> f64 {
+    let most: f64 = 0.0
+    for i in 0u64..out.len() { most = std.f64.max(most, std.f64.abs(out[i].to_f64())) }
+    most
+}
+
+test "a ringing mode dies away and stops at the end of a single sound" {
+    let t = Tape { rate: 8000.0, is_loop: false }
+    let out = Vec.filled<f32>(800u64, 0.0)
+    ring(t, mut out, 0.0, 200.0, 0.05, 1.0)
+    assert out[0u64] == 0.0
+    assert peak_of(out[0u64..80u64]) > 0.5
+    assert peak_of(out[400u64..800u64]) == 0.0
+    ring(t, mut out, 5.0, 200.0, 0.05, 1.0)
+    assert peak_of(out[400u64..800u64]) == 0.0
+}
+
+test "a loop carries what runs over its end to its start" {
+    let t = Tape { rate: 8000.0, is_loop: true }
+    let out = Vec.filled<f32>(800u64, 0.0)
+    ring(t, mut out, 0.09, 200.0, 0.05, 1.0)
+    assert peak_of(out[0u64..160u64]) > 0.01
+}
+
+test "the same seed throws the same, another one not" {
+    let a = dice(3u64)
+    let b = dice(3u64)
+    let c = dice(4u64)
+    let first = throw_dice(mut a)
+    assert first == throw_dice(mut b)
+    assert first != throw_dice(mut c)
+    assert first > 0.0 && first < 1.0
+}
+
+test "every sound has samples, quiet ends and no more than its kinds" {
+    let out = Vec.filled<f32>(samples_of(Tape { rate: 8000.0, is_loop: false }, 2.4), 0.0)
+    for number in 0u32..SOUND_COUNT {
+        let what = SOUNDS[number.to_u64()]
+        let n = write_sound(number, 0u32, 8000u32, mut out).to_u64()
+        assert n > 0u64
+        assert out[0u64] == 0.0 && out[n - 1u64] == 0.0
+        assert peak_of(out[0u64..n]) > 0.03 && peak_of(out[0u64..n]) <= 0.93
+        assert write_sound(number, what.kinds, 8000u32, mut out) == 0u32
+    }
+}
+
+test "wrong numbers and too little room give nothing" {
+    let out = Vec.filled<f32>(16u64, 0.0)
+    assert write_sound(SOUND_COUNT, 0u32, 48000u32, mut out) == 0u32
+    assert write_sound(SOUND_HIT, 0u32, 0u32, mut out) == 0u32
+    assert write_sound(SOUND_HIT, 0u32, 48000u32, mut out) == 0u32
+    assert write_music(MUSIC_COUNT, 24000u32, mut out) == 0u32
+    assert write_music(MUSIC_TOWN, 24000u32, mut out) == 0u32
+}

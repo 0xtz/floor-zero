@@ -1,0 +1,121 @@
+/// Every sound by its number: how many kinds of it there are, how long and how loud it is.
+/// The numbers are the ones of find_sounds in the browser (site/src/shared/blood_numbers.ts).
+namespace preview
+
+pub const SOUND_STEP: u32 = 0u32
+pub const SOUND_JUMP: u32 = 1u32
+pub const SOUND_LAND: u32 = 2u32
+pub const SOUND_SWING: u32 = 3u32
+pub const SOUND_HIT: u32 = 4u32
+pub const SOUND_POWER_READY: u32 = 5u32
+pub const SOUND_POWER_STRIKE: u32 = 6u32
+pub const SOUND_HURT: u32 = 7u32
+pub const SOUND_FALL: u32 = 8u32
+pub const SOUND_MONSTER_WINDUP: u32 = 9u32
+pub const SOUND_MONSTER_ATTACK: u32 = 10u32
+pub const SOUND_MONSTER_FALL: u32 = 11u32
+pub const SOUND_WALL_CRACK: u32 = 12u32
+pub const SOUND_CLANK: u32 = 13u32
+pub const SOUND_EXPLOSION: u32 = 14u32
+pub const SOUND_STONE_PICKUP: u32 = 15u32
+pub const SOUND_CHEST_OPEN: u32 = 16u32
+pub const SOUND_STAIRS_OPEN: u32 = 17u32
+pub const SOUND_RUSH_HORN: u32 = 18u32
+pub const SOUND_DASH: u32 = 19u32
+pub const SOUND_BOLT: u32 = 20u32
+pub const SOUND_HEAL: u32 = 21u32
+pub const SOUND_GUARD: u32 = 22u32
+pub const SOUND_RAGE: u32 = 23u32
+pub const SOUND_CHILL: u32 = 24u32
+pub const SOUND_SHOT: u32 = 25u32
+pub const SOUND_RING: u32 = 26u32
+pub const SOUND_COUNT: u32 = 27u32
+
+// no sound is longer
+pub const SOUND_MOST_MS: u32 = 2400u32
+
+struct Sound {
+    kinds: u32
+    seconds: f64
+    // strength of its loudest 30 ms: this is the loudness order
+    level: f64
+    // how much of the hall is in it
+    wet: f64
+}
+
+const SOUNDS: [Sound; 27] = [
+    Sound { kinds: 6u32, seconds: 0.16, level: 0.035, wet: 0.25 },
+    Sound { kinds: 3u32, seconds: 0.24, level: 0.08, wet: 0.2 },
+    Sound { kinds: 3u32, seconds: 0.3, level: 0.12, wet: 0.3 },
+    Sound { kinds: 5u32, seconds: 0.22, level: 0.11, wet: 0.15 },
+    Sound { kinds: 6u32, seconds: 0.26, level: 0.22, wet: 0.2 },
+    Sound { kinds: 2u32, seconds: 1.0, level: 0.11, wet: 0.35 },
+    Sound { kinds: 3u32, seconds: 0.8, level: 0.34, wet: 0.35 },
+    Sound { kinds: 4u32, seconds: 0.3, level: 0.25, wet: 0.2 },
+    Sound { kinds: 2u32, seconds: 1.2, level: 0.22, wet: 0.45 },
+    Sound { kinds: 3u32, seconds: 0.46, level: 0.17, wet: 0.25 },
+    Sound { kinds: 4u32, seconds: 0.28, level: 0.14, wet: 0.25 },
+    Sound { kinds: 4u32, seconds: 0.55, level: 0.13, wet: 0.35 },
+    Sound { kinds: 4u32, seconds: 0.7, level: 0.16, wet: 0.4 },
+    Sound { kinds: 4u32, seconds: 0.3, level: 0.18, wet: 0.25 },
+    Sound { kinds: 3u32, seconds: 1.4, level: 0.4, wet: 0.5 },
+    Sound { kinds: 4u32, seconds: 0.3, level: 0.09, wet: 0.25 },
+    Sound { kinds: 2u32, seconds: 1.1, level: 0.15, wet: 0.35 },
+    Sound { kinds: 2u32, seconds: 1.8, level: 0.16, wet: 0.45 },
+    Sound { kinds: 2u32, seconds: 2.2, level: 0.28, wet: 0.5 },
+    Sound { kinds: 2u32, seconds: 0.26, level: 0.11, wet: 0.2 },
+    Sound { kinds: 3u32, seconds: 0.4, level: 0.14, wet: 0.3 },
+    Sound { kinds: 2u32, seconds: 1.2, level: 0.1, wet: 0.4 },
+    Sound { kinds: 3u32, seconds: 0.45, level: 0.17, wet: 0.3 },
+    Sound { kinds: 2u32, seconds: 0.7, level: 0.17, wet: 0.35 },
+    Sound { kinds: 2u32, seconds: 0.7, level: 0.1, wet: 0.35 },
+    Sound { kinds: 3u32, seconds: 0.22, level: 0.09, wet: 0.2 },
+    Sound { kinds: 2u32, seconds: 0.7, level: 0.17, wet: 0.35 },
+]
+
+// writes one kind of one sound and says how many samples it is. 0: no such sound or no room for it
+fn write_sound(number: u32, kind: u32, rate: u32, mut out: [f32]) -> u32 {
+    if number >= SOUND_COUNT || rate < 8000u32 || rate > 192000u32 { return 0u32 }
+    let what = SOUNDS[number.to_u64()]
+    if kind >= what.kinds { return 0u32 }
+    let t = Tape { rate: rate.to_f64(), is_loop: false }
+    let n = samples_of(t, what.seconds)
+    if n > out.len() { return 0u32 }
+    for i in 0u64..n { out[i] = 0.0 }
+    let d = dice(number.to_u64() * 977u64 + kind.to_u64() * 131071u64 + 5u64)
+    play_sound(number, kind, t, mut out[0u64..n], mut d)
+    finish(t, mut out[0u64..n], what.level, what.wet)
+    n.to_u32()
+}
+
+fn play_sound(number: u32, kind: u32, t: Tape, mut out: [f32], mut d: Dice) {
+    match number {
+        SOUND_STEP => step_sound(t, mut out, kind, mut d),
+        SOUND_JUMP => jump_sound(t, mut out, mut d),
+        SOUND_LAND => land_sound(t, mut out, mut d),
+        SOUND_DASH => dash_sound(t, mut out, mut d),
+        SOUND_SWING => swing_sound(t, mut out, mut d),
+        SOUND_HIT => hit_sound(t, mut out, mut d),
+        SOUND_POWER_STRIKE => power_strike_sound(t, mut out, mut d),
+        SOUND_HURT => hurt_sound(t, mut out, mut d),
+        SOUND_FALL => fall_sound(t, mut out, mut d),
+        SOUND_CLANK => clank_sound(t, mut out, mut d),
+        SOUND_MONSTER_WINDUP => windup_sound(t, mut out, mut d),
+        SOUND_MONSTER_ATTACK => attack_sound(t, mut out, mut d),
+        SOUND_MONSTER_FALL => monster_fall_sound(t, mut out, mut d),
+        SOUND_SHOT => shot_sound(t, mut out, mut d),
+        SOUND_RING => ring_sound(t, mut out, mut d),
+        SOUND_WALL_CRACK => wall_crack_sound(t, mut out, mut d),
+        SOUND_EXPLOSION => explosion_sound(t, mut out, mut d),
+        SOUND_STONE_PICKUP => stone_pickup_sound(t, mut out, mut d),
+        SOUND_CHEST_OPEN => chest_sound(t, mut out, mut d),
+        SOUND_STAIRS_OPEN => stairs_sound(t, mut out, mut d),
+        SOUND_RUSH_HORN => horn_sound(t, mut out, mut d),
+        SOUND_POWER_READY => power_ready_sound(t, mut out, mut d),
+        SOUND_BOLT => bolt_sound(t, mut out, mut d),
+        SOUND_HEAL => heal_sound(t, mut out, mut d),
+        SOUND_GUARD => guard_sound(t, mut out, mut d),
+        SOUND_RAGE => rage_sound(t, mut out, mut d),
+        _ => chill_sound(t, mut out, mut d),
+    }
+}

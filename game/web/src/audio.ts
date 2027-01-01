@@ -1,6 +1,8 @@
-// plays the sounds and music of sound.ts, and keeps the volumes of this browser
+// plays the sounds and music that Blood makes, and keeps the volumes of this browser
 import { type SoundSettings, read_sound_settings, save_sound_settings } from '../../../site/src/shared/sound_settings.ts'
-import { MUSIC, SOUNDS, make_music, make_samples, type SongName, type SoundName } from './sound.ts'
+import type { GameExports } from '../../../site/src/shared/game_exports.ts'
+import { MUSIC, SOUNDS, make_music, make_sound, type SongName, type SoundName } from './sound.ts'
+import { load_wasm } from './window/load_wasm.ts'
 
 type Volume = 'sound' | 'music'
 interface PlayingVoice { name: SoundName; source: AudioBufferSourceNode }
@@ -55,7 +57,11 @@ let sfx_bus: DynamicsCompressorNode | null = null
 let track: SongName | '' = ''
 let playing: { source: AudioBufferSourceNode; fade: GainNode } | null = null
 let is_focused = document.hasFocus()
-const sfx_buffers: Partial<Record<SoundName, AudioBuffer>> = {}
+// the compiled game: it makes the samples
+let game: GameExports | null = null
+// every kind of every sound, made once
+const sfx_buffers: Partial<Record<SoundName, AudioBuffer[]>> = {}
+const last_kind: Partial<Record<SoundName, number>> = {}
 const music_buffers: Partial<Record<SongName, AudioBuffer>> = {}
 const last_played: Partial<Record<SoundName, number>> = {}
 const active_voices: PlayingVoice[] = []
@@ -66,9 +72,40 @@ function to_buffer(samples: Float32Array<ArrayBuffer>, rate: number) {
   return buffer
 }
 
-function get_sfx_buffer(name: SoundName): AudioBuffer {
-  if (!sfx_buffers[name]) sfx_buffers[name] = to_buffer(make_samples(SOUNDS[name], audio!.sampleRate), audio!.sampleRate)
-  return sfx_buffers[name]!
+// all effects at once (about 0.1 s), when the page may make sound: a fight never waits for one
+function make_effects() {
+  if (!audio || !game) return
+  for (const name in SOUNDS) {
+    const kinds: AudioBuffer[] = []
+    for (;;) {
+      const samples = make_sound(game, SOUNDS[name as SoundName], kinds.length, audio.sampleRate)
+      if (!samples.length) break
+      kinds.push(to_buffer(samples, audio.sampleRate))
+    }
+    sfx_buffers[name as SoundName] = kinds
+  }
+}
+
+// window.ts hands over the game it loaded
+export function use_sounds(e: GameExports) {
+  game = e
+  make_effects()
+  start_music()
+}
+
+// for sounds.html, which has no game
+export async function load_sounds(url: string) {
+  const e = await load_wasm(await fetch(url))
+  e.__wasm_call_ctors?.()
+  use_sounds(e)
+}
+
+// never the same kind twice in a row. steps go in turn: left, right
+function next_kind(name: SoundName, count: number) {
+  const last = last_kind[name] ?? -1
+  let next = name === 'step' ? last + 1 : Math.floor(Math.random() * (count - (last < 0 ? 0 : 1)))
+  if (name !== 'step' && last >= 0 && next >= last) next++
+  return last_kind[name] = next % count
 }
 
 // ears hear steps of loudness, so the slider is squared
@@ -99,8 +136,7 @@ function unlock() {
     gains.sound.connect(sfx_bus).connect(audio.destination)
     gains.music.gain.value = loudness('music')
     gains.music.connect(audio.destination)
-    // pre-bake all SFX once so gameplay frames never synthesize on the fly
-    for (const name in SOUNDS) get_sfx_buffer(name as SoundName)
+    make_effects()
     start_music()
   }
   if (audio.state !== 'running') audio.resume()
@@ -120,7 +156,8 @@ export function play(name: SoundName) {
     audio.resume()
     return
   }
-  if (!SOUNDS[name]) return
+  const kinds = sfx_buffers[name]
+  if (!kinds?.length) return
 
   const now = performance.now()
   const cooldown = COOLDOWNS[name] ?? DEFAULT_COOLDOWN_MS
@@ -146,9 +183,9 @@ export function play(name: SoundName) {
 
   last_played[name] = now
   const source = audio.createBufferSource()
-  source.buffer = get_sfx_buffer(name)
-  // hardware-resampled pitch jitter: zero CPU cost, never sounds robotic
-  source.playbackRate.value = 0.94 + Math.random() * 0.12
+  source.buffer = kinds[next_kind(name, kinds.length)]
+  // a little higher or lower each time, on top of the kinds
+  source.playbackRate.value = 0.97 + Math.random() * 0.06
   source.connect(gains!.sound)
   const entry = { name, source }
   active_voices.push(entry)
@@ -157,17 +194,27 @@ export function play(name: SoundName) {
 }
 
 function start_music() {
+  if (!audio) return
   if (playing) {
     const { source, fade } = playing
-    fade.gain.setTargetAtTime(0, audio!.currentTime, FADE_S / 4)
-    source.stop(audio!.currentTime + FADE_S)
+    fade.gain.setTargetAtTime(0, audio.currentTime, FADE_S / 4)
+    source.stop(audio.currentTime + FADE_S)
     playing = null
   }
-  if (!track || !MUSIC[track]) return
-  music_buffers[track] ??= to_buffer(make_music(MUSIC[track], MUSIC_RATE), MUSIC_RATE)
-  const source = audio!.createBufferSource()
-  const fade = audio!.createGain()
-  source.buffer = music_buffers[track]!
+  if (!track || !game) return
+  const name = track
+  if (!music_buffers[name]) {
+    // a loop takes about 0.2 s to make, once. not in the middle of a drawing
+    setTimeout(() => {
+      if (music_buffers[name]) return
+      music_buffers[name] = to_buffer(make_music(game!, MUSIC[name], MUSIC_RATE), MUSIC_RATE)
+      if (track === name) start_music()
+    }, 0)
+    return
+  }
+  const source = audio.createBufferSource()
+  const fade = audio.createGain()
+  source.buffer = music_buffers[name]!
   source.loop = true
   source.connect(fade).connect(gains!.music)
   source.start()
@@ -178,7 +225,7 @@ function start_music() {
 export function play_music(name: SongName | '') {
   if (name === track) return
   track = name
-  if (audio) start_music()
+  start_music()
 }
 
 export const get_settings = () => ({ ...settings })

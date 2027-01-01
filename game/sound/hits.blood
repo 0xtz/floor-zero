@@ -1,0 +1,86 @@
+/// Steel: the swing, the hit, the heavy hit, armour that stops it, and being hit.
+namespace preview
+
+fn swing_sound(t: Tape, mut out: [f32], mut d: Dice) {
+    let long = pick(mut d, 0.14, 0.18)
+    let top = pick(mut d, 1300.0, 1900.0)
+    air(t, mut out, 0.0, long, top * 0.45, top, 1.0, mut d)
+    air(t, mut out, long * 0.25, long * 0.7, top * 0.9, top * 0.35, 0.6, mut d)
+    // the blade itself hums very faintly
+    strike(t, mut out, long * 0.3, STEEL, pick(mut d, 520.0, 700.0), 0.09, 0.012, mut d)
+}
+
+// blade into a body: contact, weight at 90 to 200 Hz, then wet and loose
+fn hit_sound(t: Tape, mut out: [f32], mut d: Dice) {
+    click(t, mut out, 0.0005, pick(mut d, 1100.0, 1900.0), 3.5, 1.7, mut d)
+    let low = pick(mut d, 88.0, 155.0)
+    strike(t, mut out, 0.0008, SKIN, low, pick(mut d, 0.07, 0.13), 0.65, mut d)
+    ring(t, mut out, 0.0008, low * pick(mut d, 0.7, 0.9), 0.09, pick(mut d, 0.25, 0.6))
+    dull(t, mut out, 0.001, pick(mut d, 0.035, 0.07), pick(mut d, 700.0, 1400.0), 1.6, mut d)
+    strike(t, mut out, 0.001, BONE, pick(mut d, 240.0, 520.0), pick(mut d, 0.03, 0.06), pick(mut d, 0.24, 0.42), mut d)
+    click(t, mut out, pick(mut d, 0.006, 0.022), pick(mut d, 600.0, 2400.0), 3.0, pick(mut d, 0.25, 0.9), mut d)
+    let wet = Noise { pass: PASS_BAND, from: pick(mut d, 900.0, 1500.0), to: 380.0, q: 2.2, rise: 0.006, fall: 2.5 }
+    noise(t, mut out, 0.006, pick(mut d, 0.05, 0.09), wet, 0.6, mut d)
+    grains(t, mut out, 0.012, 0.09, 7u32, 600.0, 2100.0, 0.3, mut d)
+}
+
+// much heavier: a deep blow that shakes the floor, the blade rings, stone breaks loose
+fn power_strike_sound(t: Tape, mut out: [f32], mut d: Dice) {
+    air(t, mut out, 0.0, 0.04, 500.0, 1700.0, 0.5, mut d)
+    let at = 0.024
+    click(t, mut out, at, pick(mut d, 900.0, 1400.0), 5.0, 2.0, mut d)
+    strike(t, mut out, at, SKIN, pick(mut d, 68.0, 80.0), 0.42, 1.1, mut d)
+    ring(t, mut out, at, pick(mut d, 48.0, 56.0), 0.5, 0.9)
+    strike(t, mut out, at + 0.004, ROCK, pick(mut d, 150.0, 190.0), 0.2, 0.6, mut d)
+    strike(t, mut out, at + 0.002, STEEL, pick(mut d, 410.0, 520.0), 0.35, 0.09, mut d)
+    dull(t, mut out, at, 0.22, 1300.0, 2.2, mut d)
+    let rubble = Noise { pass: PASS_LOW, from: 900.0, to: 150.0, q: 0.8, rise: 0.04, fall: 2.0 }
+    noise(t, mut out, at + 0.03, 0.4, rubble, 1.2, mut d)
+    grains(t, mut out, at + 0.03, 0.5, 40u32, 350.0, 2600.0, 0.55, mut d)
+}
+
+// a grunt from the throat, a blow on leather, a buckle
+fn hurt_sound(t: Tape, mut out: [f32], mut d: Dice) {
+    click(t, mut out, 0.0005, pick(mut d, 900.0, 1400.0), 4.0, 1.1, mut d)
+    strike(t, mut out, 0.001, LEATHER, pick(mut d, 105.0, 130.0), 0.1, 0.8, mut d)
+    dull(t, mut out, 0.001, 0.06, 900.0, 1.4, mut d)
+    let pitch = pick(mut d, 105.0, 135.0)
+    let voice = Growl { hz: pitch, seconds: pick(mut d, 0.14, 0.19), mouth: [pick(mut d, 520.0, 640.0), pick(mut d, 950.0, 1150.0), 2400.0], breath: 0.25 }
+    growl(t, mut out, 0.012, voice, 0.5, mut d)
+    strike(t, mut out, 0.004, PLATE, pick(mut d, 780.0, 980.0), 0.06, 0.07, mut d)
+}
+
+// the blow stops on a plate
+fn clank_sound(t: Tape, mut out: [f32], mut d: Dice) {
+    click(t, mut out, 0.0005, pick(mut d, 2200.0, 3000.0), 2.0, 1.2, mut d)
+    let hz = pick(mut d, 430.0, 560.0)
+    strike(t, mut out, 0.0008, PLATE, hz, 0.22, 0.4, mut d)
+    strike(t, mut out, 0.0008, STEEL, hz * 1.93, 0.09, 0.12, mut d)
+    strike(t, mut out, 0.001, SKIN, pick(mut d, 140.0, 175.0), 0.06, 0.45, mut d)
+    // it chatters once as it slides off
+    click(t, mut out, pick(mut d, 0.028, 0.05), 2400.0, 2.0, 0.35, mut d)
+}
+
+// the hero goes down: knees, then the body, then the sword and gear
+fn fall_sound(t: Tape, mut out: [f32], mut d: Dice) {
+    growl(t, mut out, 0.01, Growl { hz: 100.0, seconds: 0.34, mouth: [430.0, 820.0, 2200.0], breath: 0.6 }, 0.35, mut d)
+    for i in 0u32..2u32 {
+        let at = 0.2 + i.to_f64() * pick(mut d, 0.2, 0.26)
+        let heavy = 1.0 + i.to_f64() * 0.6
+        click(t, mut out, at, 800.0, 5.0, 0.6 * heavy, mut d)
+        strike(t, mut out, at, SKIN, pick(mut d, 72.0, 95.0), 0.16, 0.6 * heavy, mut d)
+        dull(t, mut out, at, 0.12, 700.0, 1.2 * heavy, mut d)
+        grains(t, mut out, at, 0.16, 14u32, 700.0, 3000.0, 0.3, mut d)
+    }
+    // the sword rattles on the floor, each bounce sooner
+    let at = pick(mut d, 0.52, 0.58)
+    let gap: f64 = 0.14
+    let force: f64 = 0.16
+    for _i in 0u32..4u32 {
+        strike(t, mut out, at, STEEL, pick(mut d, 600.0, 660.0), 0.2, force, mut d)
+        click(t, mut out, at, 2000.0, 2.0, force * 2.0, mut d)
+        at += gap
+        gap *= 0.62
+        force *= 0.65
+    }
+}

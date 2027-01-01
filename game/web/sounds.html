@@ -26,7 +26,9 @@
       <div id="groups"></div>
     </main>
     <script type="module">
-      import { change_settings, get_settings, play, play_music } from './dist/audio.js'
+      import { change_settings, get_settings, load_sounds, play, play_music } from './dist/audio.js'
+
+      await load_sounds('./surface.wasm')
 
       // a fight as it could sound in the game: [ms, sound]
       const SCENES = {
@@ -37,10 +39,10 @@
         Music: ['town', 'dungeon', 'boss', 'stop_music'],
         'Try them together': Object.keys(SCENES),
         Moves: ['step', 'jump', 'land', 'dash'],
-        Attacks: ['swing', 'hit', 'power_ready', 'power_strike', 'hurt', 'fall'],
+        Attacks: ['swing', 'hit', 'clank', 'power_ready', 'power_strike', 'hurt', 'fall'],
         Skills: ['bolt', 'heal', 'guard', 'rage', 'chill'],
         Monsters: ['monster_windup', 'monster_attack', 'monster_fall', 'shot', 'ring', 'wall_crack'],
-        Dungeon: ['explosion', 'stone_pickup', 'chest_open', 'stairs_open'],
+        Dungeon: ['explosion', 'stone_pickup', 'chest_open', 'stairs_open', 'rush_horn'],
       }
       for (const name of ['sound', 'music']) {
         const slider = document.getElementById(name)

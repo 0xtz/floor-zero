@@ -1,0 +1,101 @@
+/// The dungeon itself: breaking walls, a bomb, stones, a chest, the stairs and the war horn.
+namespace preview
+
+// something breaks out of the wall
+fn wall_crack_sound(t: Tape, mut out: [f32], mut d: Dice) {
+    click(t, mut out, 0.001, pick(mut d, 1500.0, 2300.0), 5.0, 1.4, mut d)
+    strike(t, mut out, 0.002, ROCK, pick(mut d, 230.0, 330.0), 0.12, 0.6, mut d)
+    let at = pick(mut d, 0.05, 0.09)
+    click(t, mut out, at, pick(mut d, 900.0, 1600.0), 4.0, 0.8, mut d)
+    strike(t, mut out, at, ROCK, pick(mut d, 150.0, 210.0), 0.16, 0.6, mut d)
+    let crumble = Noise { pass: PASS_LOW, from: 800.0, to: 180.0, q: 0.8, rise: 0.05, fall: 1.8 }
+    noise(t, mut out, 0.02, pick(mut d, 0.3, 0.42), crumble, 0.9, mut d)
+    grains(t, mut out, 0.03, 0.55, 34u32, 500.0, 3200.0, 0.55, mut d)
+    // the bigger pieces reach the floor
+    for _i in 0u32..3u32 {
+        strike(t, mut out, pick(mut d, 0.18, 0.45), ROCK, pick(mut d, 300.0, 700.0), 0.04, 0.14, mut d)
+    }
+}
+
+fn explosion_sound(t: Tape, mut out: [f32], mut d: Dice) {
+    click(t, mut out, 0.001, pick(mut d, 1000.0, 1500.0), 5.0, 2.2, mut d)
+    let burst = Noise { pass: PASS_LOW, from: 3000.0, to: 160.0, q: 0.7, rise: 0.003, fall: 2.6 }
+    noise(t, mut out, 0.001, 0.7, burst, 2.0, mut d)
+    ring(t, mut out, 0.002, pick(mut d, 50.0, 60.0), 0.7, 0.9)
+    ring(t, mut out, 0.002, pick(mut d, 74.0, 90.0), 0.45, 0.6)
+    strike(t, mut out, 0.003, ROCK, pick(mut d, 110.0, 150.0), 0.3, 0.5, mut d)
+    let rumble = Noise { pass: PASS_LOW, from: 300.0, to: 90.0, q: 0.9, rise: 0.15, fall: 1.6 }
+    noise(t, mut out, 0.1, 1.2, rumble, 1.6, mut d)
+    grains(t, mut out, 0.08, 1.0, 60u32, 400.0, 3000.0, 0.5, mut d)
+}
+
+// a small crystal tick
+fn stone_pickup_sound(t: Tape, mut out: [f32], mut d: Dice) {
+    let hz = pick(mut d, 1500.0, 2100.0)
+    click(t, mut out, 0.001, hz * 1.5, 1.5, 0.4, mut d)
+    strike(t, mut out, 0.001, GLASS, hz, 0.16, 0.22, mut d)
+    // and again as it drops into the bag
+    let second = pick(mut d, 0.045, 0.075)
+    strike(t, mut out, second, GLASS, hz * pick(mut d, 1.12, 1.3), 0.11, 0.1, mut d)
+    dull(t, mut out, second, 0.02, 900.0, 0.07, mut d)
+}
+
+// the latch, the hinge creaking as wood and iron stick and slip, the lid on its stop
+fn chest_sound(t: Tape, mut out: [f32], mut d: Dice) {
+    click(t, mut out, 0.002, 2100.0, 2.5, 0.9, mut d)
+    strike(t, mut out, 0.002, PLATE, pick(mut d, 900.0, 1200.0), 0.07, 0.18, mut d)
+    click(t, mut out, 0.065, 1500.0, 3.0, 0.7, mut d)
+    strike(t, mut out, 0.066, WOOD, pick(mut d, 240.0, 300.0), 0.08, 0.4, mut d)
+    // stick and slip: many tiny knocks, their pace rises and falls
+    let at: f64 = 0.14
+    let pitch = pick(mut d, 330.0, 420.0)
+    while at < 0.62 {
+        let part = (at - 0.14) / 0.48
+        let force = 0.16 * std.f64.sin(TAU * 0.5 * part) + 0.02
+        ring(t, mut out, at, pitch * pick(mut d, 0.96, 1.05), 0.03, force * pick(mut d, 0.4, 1.4))
+        ring(t, mut out, at, pitch * 2.41, 0.018, force * 0.6)
+        ring(t, mut out, at, pitch * 3.93, 0.012, force * 0.35)
+        at += pick(mut d, 0.65, 1.45) / (45.0 + 95.0 * std.f64.sin(TAU * 0.5 * part))
+    }
+    let thud = pick(mut d, 0.66, 0.7)
+    click(t, mut out, thud, 900.0, 4.0, 0.9, mut d)
+    strike(t, mut out, thud, WOOD, pick(mut d, 100.0, 125.0), 0.18, 0.9, mut d)
+    dull(t, mut out, thud, 0.08, 600.0, 1.0, mut d)
+    // coins settle
+    for _i in 0u32..5u32 {
+        strike(t, mut out, thud + pick(mut d, 0.03, 0.2), STEEL, pick(mut d, 1900.0, 2900.0), 0.07, 0.025, mut d)
+    }
+}
+
+// a heavy stone door slides, then settles
+fn stairs_sound(t: Tape, mut out: [f32], mut d: Dice) {
+    click(t, mut out, 0.005, 700.0, 6.0, 1.0, mut d)
+    strike(t, mut out, 0.006, ROCK, pick(mut d, 95.0, 115.0), 0.25, 0.7, mut d)
+    let drag = Noise { pass: PASS_LOW, from: 420.0, to: 300.0, q: 1.4, rise: 0.2, fall: 0.5 }
+    noise(t, mut out, 0.04, 1.15, drag, 0.9, mut d)
+    // the rough floor under it: it catches over and over
+    let at: f64 = 0.08
+    while at < 1.14 {
+        strike(t, mut out, at, ROCK, pick(mut d, 70.0, 130.0), 0.09, pick(mut d, 0.07, 0.24), mut d)
+        grains(t, mut out, at, 0.04, 3u32, 500.0, 1900.0, 0.35, mut d)
+        at += pick(mut d, 0.035, 0.085)
+    }
+    let stop = 1.2
+    click(t, mut out, stop, 600.0, 6.0, 1.4, mut d)
+    strike(t, mut out, stop, ROCK, pick(mut d, 66.0, 78.0), 0.45, 1.3, mut d)
+    dull(t, mut out, stop, 0.2, 500.0, 1.6, mut d)
+    grains(t, mut out, stop + 0.02, 0.4, 24u32, 700.0, 3000.0, 0.3, mut d)
+}
+
+// a war horn: slides up into its note, gets brighter as it swells, a second one beside it
+fn horn_sound(t: Tape, mut out: [f32], mut d: Dice) {
+    let hz = pick(mut d, 108.0, 112.0)
+    let first = Tone { hz: hz, seconds: 1.75, rise: 0.22, release: 0.4, partials: 18u32, bright: 0.86, scoop: 0.09, wobble: 0.004, wobble_hz: 4.6 }
+    tone(t, mut out, 0.02, first, 0.5)
+    let other = Tone { hz: hz * 1.497, seconds: 1.55, rise: 0.3, release: 0.45, partials: 14u32, bright: 0.8, scoop: 0.06, wobble: 0.006, wobble_hz: 5.3 }
+    tone(t, mut out, 0.14, other, 0.28)
+    let breath = Noise { pass: PASS_BAND, from: 700.0, to: 1200.0, q: 1.2, rise: 0.12, fall: 1.0 }
+    noise(t, mut out, 0.0, 1.7, breath, 0.16, mut d)
+    let low = Noise { pass: PASS_LOW, from: 160.0, to: 110.0, q: 0.8, rise: 0.4, fall: 1.2 }
+    noise(t, mut out, 0.0, 2.0, low, 0.5, mut d)
+}
