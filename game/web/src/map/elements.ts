@@ -1,5 +1,5 @@
 // the page elements of the map, made once
-import { TRAIL_SCALE, TRAIL_SIZE } from './weapon_trail.ts'
+import { TRAIL_SCALE, TRAIL_SIZE, new_beat } from './weapon_trail.ts'
 import type { Helper, Offer, Person } from './types.ts'
 
 export const make = (parent: HTMLElement | null, name: string) => {
@@ -33,7 +33,7 @@ export const mumble = make(world, 'map_hero')
 mumble.hidden = true
 // one who is drawn with the hero pictures. his two colors are set on `root`, for all that is inside
 export const make_person = (root: HTMLElement): Person => ({
-  root, shadow: make(root, 'map_shadow'), el: make(root, 'map_hero'), slash: make_slash(root),
+  root, shadow: make(root, 'map_shadow'), el: make(root, 'map_hero'), slash: make_slash(root), beat: new_beat(),
   // `sheet` is his walk. `action_sheet` is attack, hurt and fall, the _1 sheet: without one he keeps the walk sheet
   name: '', sheet: null, action_sheet: null, painted: null, x: 0, y: 0, walked_px: 0, is_walking: false,
   // what a skill does to him as long as it lasts, see draw_skills

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { SWING_MS } from '../../../../site/src/shared/blood_numbers.ts'
 import catalog from '../../art/catalog.js'
-import { TRAIL_END_MS, TRAIL_SIZE, WEAPONS, swing_pose, trail_ends, trail_pixel } from './weapon_trail.ts'
+import { TRAIL_END_MS, TRAIL_SIZE, WEAPONS, new_beat, next_beat, swing_pose, trail_ends, trail_pixel } from './weapon_trail.ts'
 
 // everyone who can fight has a weapon, and its trail fits in the picture
 const fighters = Object.keys(catalog.heroes_map).filter(name => name.endsWith('_1')).map(name => name.slice(0, -2))
@@ -26,4 +26,14 @@ assert.equal(count('wind_rapier', 1, 0, false, x => x < 0), 0, 'a rapier only go
 assert.deepEqual([0, 40, 80, 300, SWING_MS - 1].map(swing_pose), [0, 1, 2, 3, 3])
 assert.deepEqual(trail_ends(0), { head: 0, tail: 0 })
 assert.deepEqual(trail_ends(TRAIL_END_MS), { head: 1, tail: 1 })
+
+// j j j j: plain, trail, plain, trail. the same through a whole swing
+const beat = new_beat()
+const swing = (is_power = false) => {
+  const shown = [0, 16, 75, 75, 70, 200, SWING_MS].map(ms => next_beat(beat, ms, is_power))
+  assert.equal(new Set(shown).size, 1, 'it does not change during a swing')
+  return shown[0]
+}
+assert.deepEqual([swing(), swing(), swing(), swing()], [false, true, false, true])
+assert.deepEqual([swing(), swing(true), swing()], [false, true, true], 'a Power Strike does not count')
 console.log('ok')

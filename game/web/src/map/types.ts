@@ -1,5 +1,6 @@
 // who and what is on the map, and what the map asks the game
 import type { Sheet } from '../../art/catalog.js'
+import type { Beat } from './weapon_trail.ts'
 import type { Point } from '../types.ts'
 
 export interface Body { scale: number; wide: number; tall: number; voice: number }
@@ -10,6 +11,7 @@ export interface Person {
   shadow: HTMLElement
   el: HTMLElement
   slash: HTMLCanvasElement
+  beat: Beat
   name: string
   sheet: Sheet | null | undefined
   action_sheet: Sheet | null | undefined

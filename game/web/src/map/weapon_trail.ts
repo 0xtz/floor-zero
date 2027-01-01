@@ -99,4 +99,13 @@ export function trail_ends(ms: number) {
 
 // the picture is made for looking right. down, up, right, left: as the sword goes in the sprites
 export const TRAIL_TURN = ['rotate(90deg) scaleY(-1)', 'rotate(-90deg)', '', 'scaleX(-1)']
-export const has_trail = (ms: number) => ms < Math.min(TRAIL_END_MS, SWING_MS)
+// every second swing leaves a trail: plain, trail, plain, trail. a Power Strike always does and does not count
+export interface Beat { swing_ms: number; has_trail: boolean }
+export const new_beat = (): Beat => ({ swing_ms: SWING_MS, has_trail: true })
+export function next_beat(beat: Beat, ms: number, is_power: boolean) {
+  // far back is a new swing. a little back is only a correction of the party server
+  if (beat.swing_ms - ms > SWING_MS / 2 && !is_power) beat.has_trail = !beat.has_trail
+  beat.swing_ms = ms
+  return is_power || beat.has_trail
+}
+export const is_trail_time = (ms: number) => ms < Math.min(TRAIL_END_MS, SWING_MS)

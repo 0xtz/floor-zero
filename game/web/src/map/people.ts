@@ -5,7 +5,7 @@ import { find_sheet, paint, preload } from './art.ts'
 import { faces, helpers, make, make_person, me, offers } from './elements.ts'
 import { DASHES, GUARDS, IS_ANGRY, IS_DOWN, IS_HIT, WALKS } from './rules.ts'
 import { last_drawn, reduced_motion, screen } from './state.ts'
-import { TRAIL_TURN, draw_trail, has_trail, swing_pose } from './weapon_trail.ts'
+import { TRAIL_TURN, draw_trail, is_trail_time, next_beat, swing_pose } from './weapon_trail.ts'
 import type { HelperOverlay, Person, Pose } from './types.ts'
 
 // body of each hero in art pixels, so all of them stand 64 px tall on screen
@@ -88,7 +88,8 @@ export function draw_person(person: Person, { facing, height = 0, swing_ms = SWI
   el.style.transform = `translate(${x - cell / 2}px, ${y - feet - height}px) scale(${facing === LEFT ? -1 : 1}, ${1 - breath})`
   el.style.zIndex = String(y)
   const { slash } = person
-  slash.hidden = !has_trail(swing_ms) || fall_ms > 0 || is_hurt || dash > 0
+  const has_trail = next_beat(person.beat, swing_ms, is_power)
+  slash.hidden = !has_trail || !is_trail_time(swing_ms) || fall_ms > 0 || is_hurt || dash > 0
   if (!slash.hidden) {
     draw_trail(slash, person.name, HERO_COLORS[person.name] ?? HERO_COLORS.explorer, swing_ms, is_power, reduced_motion.matches)
     slash.style.transform = `translate(${x}px, ${y - CHEST_PX - height}px) ${is_power ? '' : TRAIL_TURN[facing]}`
