@@ -101,6 +101,9 @@ pub struct Model {
     look: u32 = 0u32
     picked_look: u32 = 0u32
     look_state: u32 = 0u32
+    // preview animation in settings: 0 = walk, 1 = attack; facing: 0 = front, 1 = side, 2 = back
+    preview_pose: u32 = 0u32
+    preview_facing: u32 = 0u32
     // only an account can keep another look
     has_account: bool = false
     settings_tab: u32 = TAB_HERO

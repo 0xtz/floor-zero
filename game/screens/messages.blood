@@ -20,6 +20,8 @@ pub enum Msg {
     ToggleStats,
     ToggleSettings,
     PickLook { look: u32 },
+    PickPreviewPose { pose: u32 },
+    PickPreviewFacing { facing: u32 },
     SaveLook,
     PickTab { tab: u32 },
     // something only the browser can do, see ASK_
@@ -52,6 +54,8 @@ pub fn on(mut s: Model, move change: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Ms
         Msg.ToggleStats => toggle_stats(mut s)
         Msg.ToggleSettings => toggle_settings(mut s)
         Msg.PickLook { look } => pick_look(mut s, look)
+        Msg.PickPreviewPose { pose } => { s.preview_pose = if pose > 1u32 { 0u32 } else { pose } }
+        Msg.PickPreviewFacing { facing } => { s.preview_facing = if facing > 2u32 { 0u32 } else { facing } }
         Msg.SaveLook => save_look(mut s)
         Msg.PickTab { tab } => { s.settings_tab = tab }
         Msg.Ask { what } => { s.asked = what }

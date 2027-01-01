@@ -252,3 +252,118 @@
 .item_icon[hidden] {
   display: none;
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .item_icon_anim {
+    animation: hero_preview_frames 720ms steps(4, end) infinite;
+  }
+
+  .item_icon_anim.is_attack {
+    animation-duration: 460ms;
+  }
+}
+
+@keyframes hero_preview_frames {
+  from {
+    background-position: var(--anim_x0) var(--anim_y);
+  }
+  to {
+    background-position: var(--anim_x1) var(--anim_y);
+  }
+}
+
+/* ? skill toggletips mounted over Blood's SKILL_TIP_SLOTS */
+.skill_tip_btn {
+  position: absolute;
+  z-index: 3;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  background: var(--color_panel);
+  border: 1px solid var(--color_copper);
+  color: var(--color_muted);
+  font: 700 11px/1 var(--font_body);
+  cursor: pointer;
+  pointer-events: auto;
+  --interest-delay-start: 0.14s;
+  interest-delay-start: var(--interest-delay-start);
+  --interest-delay-end: 0.12s;
+  interest-delay-end: var(--interest-delay-end);
+  transition: color 120ms ease-out, border-color 120ms ease-out, background-color 120ms ease-out;
+}
+
+.skill_tip_btn[hidden] {
+  display: none;
+}
+
+.skill_tip_btn:hover,
+.skill_tip_btn[aria-expanded='true'] {
+  background: var(--color_bg);
+  border-color: var(--color_gold);
+  color: var(--color_gold);
+}
+
+.skill_tip_btn:focus-visible {
+  outline: 2px solid var(--color_hp);
+  outline-offset: 2px;
+}
+
+.skill_tip_pop {
+  max-width: min(260px, calc(100vw - 24px));
+  padding: 10px 12px;
+  background: #0c1316;
+  border: 2px solid var(--color_rivet);
+  box-shadow: 0 8px 20px rgb(0 0 0 / 0.65);
+  color: var(--color_text);
+  font: 12px/1.45 var(--font_body);
+  text-align: left;
+  pointer-events: auto;
+}
+
+@supports (position-area: block-start) {
+  .skill_tip_pop {
+    inset: auto;
+    margin: 0 0 8px 0;
+    position-area: block-start span-inline-end;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+.skill_tip_pop_head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.skill_tip_pop_name {
+  color: var(--color_gold);
+  font: 700 12px var(--font_display);
+}
+
+.skill_tip_pop_badge {
+  color: var(--color_rivet);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.skill_tip_pop_effect {
+  margin: 0;
+  color: var(--color_text);
+}
+
+.skill_tip_pop_rule {
+  margin: 6px 0 0;
+  padding-top: 6px;
+  border-top: 1px solid #354c4a;
+  color: var(--color_muted);
+  font-size: 11px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skill_tip_btn {
+    transition: none;
+  }
+}

@@ -96,7 +96,8 @@ def build(src, out, rows, can_breathe):
     elif out.parent.name == "items":  # purple glass and crystal stay, they have some green and magenta has none
         solid = (rgb[..., 1] > 50) | (np.minimum(rgb[..., 0], rgb[..., 2]) < 110)
     else:
-        solid = np.minimum(rgb[..., 0], rgb[..., 2]) - rgb[..., 1] < 30
+        # violet/pink clothes and highlights carry green, while the pure magenta backdrop has none
+        solid = (np.minimum(rgb[..., 0], rgb[..., 2]) - rgb[..., 1] < 30) | (rgb[..., 1] > 45)
     sprite = np.zeros((rows * cell, COLUMNS * cell, 4), np.uint8)
     sprite[solid] = np.dstack([rgb, np.full(solid.shape, 255)])[solid]
 

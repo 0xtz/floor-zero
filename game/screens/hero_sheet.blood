@@ -156,18 +156,18 @@ priv fn hero_sheet(s: Model, mut v: ui.View<Msg>, inset_style: ui.StyleId, panel
                             if bonus(s, LIFE_RINGS) > 0u32 && bonus(s, POWER_RINGS) > 0u32 { gear_cell(s, mut v, POWER_RINGS, "") }
                         })
                         items_box(s, mut v)
-                        v.col("skills", ui.Box { w: .Fill }, |mut v| {
+                        v.col("skills", ui.Box { w: .Fill, gap: 4.0 }, |mut v| {
                             skill_line(mut v, "tough_skin", "Tough Skin",
-                                if has_tough_skin(s) { "-2 dmg" } else { "${s.damage_taken}/${TOUGH_SKIN_AT}" }, has_tough_skin(s), before.has_tough_skin)
+                                if has_tough_skin(s) { "-2 dmg" } else { "${s.damage_taken}/${TOUGH_SKIN_AT}" }, has_tough_skin(s), before.has_tough_skin, SKILL_TIP_SLOTS)
                             skill_line(mut v, "power_strike", "Power Strike",
-                                if has_power_strike(s) { "C, x2 hit" } else { "${s.fights_won}/${POWER_STRIKE_AT}" }, has_power_strike(s), before.has_power_strike)
+                                if has_power_strike(s) { "C, x2 hit" } else { "${s.fights_won}/${POWER_STRIKE_AT}" }, has_power_strike(s), before.has_power_strike, SKILL_TIP_SLOTS + 1u32)
                             skill_line(mut v, "quick_feet", "Quick Feet",
-                                if has_quick_feet(s) { "+20%" } else { "${s.times_run}/${QUICK_FEET_AT}" }, has_quick_feet(s), before.has_quick_feet)
+                                if has_quick_feet(s) { "+20%" } else { "${s.times_run}/${QUICK_FEET_AT}" }, has_quick_feet(s), before.has_quick_feet, SKILL_TIP_SLOTS + 2u32)
                             for slot in 0u64..2u64 {
                                 let skill = skill_of(s, slot)
                                 let has_it = has_skill(s.hero_level, slot)
                                 skill_line(mut v, "hero_skill_${slot}", skill.name,
-                                    if has_it { "${SKILL_KEYS[slot]}, ${skill_text(skill)}" } else { "level ${SECOND_SKILL_LEVEL}" }, has_it, has_skill(before.level, slot))
+                                    if has_it { "${SKILL_KEYS[slot]}, ${skill_text(skill)}" } else { "level ${SECOND_SKILL_LEVEL}" }, has_it, has_skill(before.level, slot), SKILL_TIP_SLOTS + 10u32 + s.look * 2u32 + slot.to_u32())
                             }
                         })
                         v.col("titles_box", ui.Box { w: .Fill, gap: 4.0 }, |mut v| {

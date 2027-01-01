@@ -1,11 +1,13 @@
-import { type FormEvent, useEffect, useState } from 'react'
+import { type FormEvent, useCallback, useEffect, useState } from 'react'
 import { Link, createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
-import { SpriteSheet } from '../components/sprite_sheet'
+import { HeroPicker } from '../components/settings/hero_picker'
+import { HeroPreview } from '../components/settings/hero_preview'
+import { SoundSection } from '../components/settings/sound_section'
 import { auth_client } from '../lib/auth-client'
 import { auth_only_middleware, fetch_is_authenticated } from '../lib/auth-middleware'
-import { route_seo } from '../lib/seo'
 import type { HeroStatsRow } from '../lib/save-hero'
-import { AVATAR_OPTIONS, get_avatar_option, get_hero_skills } from '../shared/avatars'
+import { route_seo } from '../lib/seo'
+import { get_avatar_option } from '../shared/avatars'
 import { DEFAULT_SOUND, type SoundSettings, read_sound_settings, save_sound_settings } from '../shared/sound_settings'
 
 export const Route = createFileRoute('/settings')({
@@ -29,12 +31,7 @@ export const Route = createFileRoute('/settings')({
 
 type LoadState = 'loading' | 'ready' | 'failed'
 
-const VOLUME_ROWS = [
-  { key: 'sound', label: 'Sounds' },
-  { key: 'music', label: 'Music' },
-] as const
-
-async function save_avatar(avatar_id: string) {
+async function save_avatar(avatar_id: string): Promise<void> {
   const response = await fetch('/api/stats', {
     method: 'PATCH',
     credentials: 'include',
@@ -63,6 +60,7 @@ function SettingsPage() {
   const [sound, set_sound] = useState(DEFAULT_SOUND)
   const [sign_out_error, set_sign_out_error] = useState('')
 
+  // 3. effects
   useEffect(() => set_sound(read_sound_settings()), [])
   useEffect(() => set_name(user_name), [user_name])
 
@@ -93,8 +91,18 @@ function SettingsPage() {
     }
   }, [user_id])
 
-  // 3. handlers
-  const handle_save_avatar = async () => {
+  // 4. handlers
+  const handle_pick_avatar = useCallback((id: string) => {
+    set_avatar_id(id)
+    set_avatar_status('')
+  }, [])
+
+  const handle_reset_avatar = useCallback(() => {
+    set_avatar_id(saved_avatar_id)
+    set_avatar_status('')
+  }, [saved_avatar_id])
+
+  const handle_save_avatar = useCallback(async () => {
     set_is_saving(true)
     set_avatar_status('Saving...')
     try {
@@ -107,39 +115,44 @@ function SettingsPage() {
     } finally {
       set_is_saving(false)
     }
-  }
+  }, [avatar_id])
 
-  const handle_save_name = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const next_name = name.trim()
-    if (next_name.length < 2) {
-      set_name_status('Use at least 2 letters.')
-      return
-    }
-    set_is_saving(true)
-    set_name_status('Saving...')
-    try {
-      const result = await auth_client.updateUser({ name: next_name })
-      if (result.error) throw new Error(result.error.message ?? 'update failed')
-      // saving the hero again copies the new name to the Guild board
-      await save_avatar(saved_avatar_id)
-      set_name(next_name)
-      set_name_status('Saved')
-    } catch (error) {
-      console.error('settings:name', error)
-      set_name_status('Could not save. Try again.')
-    } finally {
-      set_is_saving(false)
-    }
-  }
+  const handle_save_name = useCallback(
+    async (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault()
+      const next_name = name.trim()
+      if (next_name.length < 2) {
+        set_name_status('Use at least 2 letters.')
+        return
+      }
+      set_is_saving(true)
+      set_name_status('Saving...')
+      try {
+        const result = await auth_client.updateUser({ name: next_name })
+        if (result.error) throw new Error(result.error.message ?? 'update failed')
+        // saving the hero again copies the new name to the Guild board
+        await save_avatar(saved_avatar_id)
+        set_name(next_name)
+        set_name_status('Saved')
+      } catch (error) {
+        console.error('settings:name', error)
+        set_name_status('Could not save. Try again.')
+      } finally {
+        set_is_saving(false)
+      }
+    },
+    [name, saved_avatar_id],
+  )
 
-  const handle_sound = (change: Partial<SoundSettings>) => {
-    const next = { ...sound, ...change }
-    set_sound(next)
-    save_sound_settings(next)
-  }
+  const handle_sound = useCallback((change: Partial<SoundSettings>) => {
+    set_sound((prev) => {
+      const next = { ...prev, ...change }
+      save_sound_settings(next)
+      return next
+    })
+  }, [])
 
-  const handle_sign_out = async () => {
+  const handle_sign_out = useCallback(async () => {
     set_sign_out_error('')
     try {
       const result = await auth_client.signOut()
@@ -149,17 +162,11 @@ function SettingsPage() {
       console.error('settings:sign_out', error)
       set_sign_out_error('Could not sign out. Try again.')
     }
-  }
+  }, [navigate])
 
-  // 4. derived values
+  // 5. derived values
   const hero = get_avatar_option(avatar_id)
-  const is_hero_changed = avatar_id !== saved_avatar_id
   const is_locked = is_saving || load_state !== 'ready'
-  const shown_stats = [
-    { label: 'Level', value: stats?.level ?? 0 },
-    { label: 'Floors cleared', value: stats?.deepest_floor ?? 0 },
-    { label: 'Gold', value: stats?.gold ?? 0 },
-  ]
 
   return (
     <main className="settings_screen">
@@ -177,114 +184,26 @@ function SettingsPage() {
         </header>
 
         <div className="settings_layout">
-          {/* the hero as shown in the game and on the Guild board */}
-          <section className="settings_hero" aria-label="Your hero">
-            <div
-              className="settings_stage"
-              style={{ backgroundColor: hero.bg, borderColor: hero.border }}
-            >
-              {load_state === 'ready' ? (
-                <SpriteSheet
-                  sheet={{
-                    src: hero.sprite_src,
-                    cols: 4,
-                    rows: 3,
-                    width: 256,
-                    height: 192,
-                    feet_ratio: 0.94,
-                  }}
-                  alt={hero.label}
-                  is_lazy={false}
-                  is_hero_shadow
-                  class_name="settings_sprite"
-                />
-              ) : null}
-            </div>
-            <p className="settings_hero_name">{user_name || 'Your hero'}</p>
-            {load_state === 'failed' ? (
-              <p className="auth_error" role="alert">
-                Could not load your hero. Reload the page to try again.
-              </p>
-            ) : load_state === 'loading' ? (
-              <p className="auth_hint">Loading your hero...</p>
-            ) : (
-              <>
-                <div className="settings_about">
-                  <h2>{hero.label}</h2>
-                  <p>{hero.description}</p>
-                  {get_hero_skills(hero.id).map((skill) => (
-                    <p key={skill.name}>
-                      <strong>{skill.name}</strong> ({skill.key}): {skill.text}
-                    </p>
-                  ))}
-                </div>
-                <dl className="settings_stats">
-                  {shown_stats.map((stat) => (
-                    <div key={stat.label}>
-                      <dt>{stat.label}</dt>
-                      <dd>{stat.value}</dd>
-                    </div>
-                  ))}
-                </dl>
-                <p className="auth_hint">
-                  {stats?.skills.length
-                    ? `Skills earned: ${stats.skills.join(', ')}`
-                    : 'No skills earned yet. They unlock from how you play.'}
-                </p>
-              </>
-            )}
-          </section>
+          {/* animated hero preview, skills with ? toggletips, and stats */}
+          <HeroPreview
+            hero={hero}
+            user_name={user_name}
+            stats={stats}
+            load_state={load_state}
+          />
 
           <div className="settings_groups">
-            <section className="settings_group" aria-labelledby="settings_look">
-              <div className="settings_group_head">
-                <h2 id="settings_look">Hero</h2>
-                <span className="settings_status" role="status">
-                  {avatar_status}
-                </span>
-              </div>
-              <div className="avatar_grid" role="group" aria-labelledby="settings_look">
-                {AVATAR_OPTIONS.map((option) => {
-                  const is_active = load_state === 'ready' && avatar_id === option.id
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      className={is_active ? 'avatar_tile is_active' : 'avatar_tile'}
-                      aria-pressed={is_active}
-                      disabled={is_locked}
-                      onClick={() => {
-                        set_avatar_id(option.id)
-                        set_avatar_status('')
-                      }}
-                    >
-                      <span
-                        className="avatar_sprite"
-                        style={{
-                          backgroundColor: option.bg,
-                          backgroundImage: `url(${option.sprite_src})`,
-                        }}
-                        aria-hidden="true"
-                      />
-                      <span className="avatar_tile_name">{option.label}</span>
-                    </button>
-                  )
-                })}
-              </div>
-              <div className="settings_save_row">
-                <span className="auth_hint">
-                  {is_hero_changed ? `${hero.label} is not saved yet.` : ''}
-                </span>
-                <button
-                  type="button"
-                  className="btn_secondary_sm"
-                  disabled={is_locked || !is_hero_changed}
-                  onClick={handle_save_avatar}
-                >
-                  Save hero
-                </button>
-              </div>
-            </section>
+            <HeroPicker
+              avatar_id={avatar_id}
+              saved_avatar_id={saved_avatar_id}
+              selected_hero={hero}
+              avatar_status={avatar_status}
+              is_ready={load_state === 'ready'}
+              is_locked={is_locked}
+              on_pick={handle_pick_avatar}
+              on_save={handle_save_avatar}
+              on_reset={handle_reset_avatar}
+            />
 
             <section className="settings_group" aria-labelledby="settings_name">
               <div className="settings_group_head">
@@ -319,40 +238,7 @@ function SettingsPage() {
               </p>
             </section>
 
-            <section className="settings_group" aria-labelledby="settings_sound">
-              <div className="settings_group_head">
-                <h2 id="settings_sound">Sound</h2>
-                <label className="settings_mute">
-                  <input
-                    type="checkbox"
-                    checked={sound.is_muted}
-                    onChange={(event) => handle_sound({ is_muted: event.target.checked })}
-                  />
-                  Mute all
-                </label>
-              </div>
-              {VOLUME_ROWS.map(({ key, label }) => (
-                <label key={key} className="settings_volume">
-                  <span>{label}</span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={sound[key]}
-                    onChange={(event) =>
-                      handle_sound({ [key]: event.target.valueAsNumber, is_muted: false })
-                    }
-                  />
-                  <span className="settings_volume_value">
-                    {sound.is_muted ? 'Off' : `${Math.round(sound[key] * 100)}%`}
-                  </span>
-                </label>
-              ))}
-              <p className="auth_hint">
-                Kept in this browser. If the game is already open, reload it to hear the change.
-              </p>
-            </section>
+            <SoundSection sound={sound} on_change={handle_sound} />
 
             <section className="settings_group" aria-labelledby="settings_account">
               <h2 id="settings_account">Account</h2>

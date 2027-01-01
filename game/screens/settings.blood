@@ -15,33 +15,69 @@ priv fn skill_text(k: Skill) -> str {
     }
 }
 
-// slots from here on are the walking heroes in the order of LOOKS, drawn by web/icons.js
+// slots from here on are the walking heroes in the order of LOOKS, drawn by web/icons.ts
 priv const LOOK_SLOTS: u32 = 200u32
-// the same pictures again for the big one, a slot can only be in one place
+// the same pictures again for helper cards, a slot can only be in one place
 priv const BIG_LOOK_SLOTS: u32 = 300u32
-priv const LOOK_GAP: f32 = 6.0
+// animated hero preview slots for settings: 500 + (pose * 3 + facing) * 20 + look
+priv const PREVIEW_SLOTS: u32 = 500u32
+// interactive ? skill tooltip triggers: 700..702 earned skills, 710 + look * 2 + slot hero skills
+priv const SKILL_TIP_SLOTS: u32 = 700u32
+priv const LOOK_GAP: f32 = 8.0
 
 priv const VOLUME_STEP: u32 = 10u32
 
+priv fn setting_card(mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style {
+        bg: .Some(col_inset())
+        border: .Some(col_stone_border())
+        border_w: 1.0
+        corners: ui.CornerShape.Sharp
+        pad: ui.Insets.xy(14.0, 10.0)
+    })
+}
+
+priv fn mini_toggle(mut v: ui.View<Msg>, key: str, label: str, width: f32, is_on: bool, move msg: Msg) {
+    let style = v.style(ui.Style {
+        bg: .Some(if is_on { col_btn_hover() } else { col_inset() })
+        hover_bg: .Some(col_btn_hover())
+        pressed_bg: .Some(col_btn_press())
+        border: .Some(if is_on { col_gold() } else { col_stone_border() })
+        hover_border: .Some(col_gold_light())
+        pressed_border: .Some(col_copper())
+        color: .Some(if is_on { col_gold_light() } else { col_muted() })
+        border_w: 1.0
+        corners: ui.CornerShape.Sharp
+        pad: ui.Insets.xy(4.0, 3.0)
+        font: ui.Font { size_pt: 10.0, face: ui.FACE_BOLD, explicit_face: true, align: ui.TextAlign.Center }
+    })
+    v.button_box(key, label, .Fixed { pt: width }, .Fixed { pt: 26.0 }, style, move msg)
+    describe_picked(mut v, is_on)
+}
+
 priv fn volume_row(mut v: ui.View<Msg>, key: str, label: str, percent: u32, is_muted: bool, width: f32, move less_msg: Msg, move more_msg: Msg) {
-    range_row(mut v, key, label, if is_muted { 0u32 } else { percent }, if is_muted { "Off" } else { "${percent}%" }, width, move less_msg, move more_msg)
+    let card = setting_card(mut v)
+    v.col(key, ui.Box { style: card, w: .Fill }, |mut v| {
+        range_row(mut v, "inner", label, if is_muted { 0u32 } else { percent }, if is_muted { "Off" } else { "${percent}%" }, width - 28.0, move less_msg, move more_msg)
+    })
 }
 
 // all heroes, a click shows one big
 priv fn look_grid(s: Model, mut v: ui.View<Msg>, width: f32, per_row: u32) {
     let tile = (width - LOOK_GAP * (per_row - 1u32).to_f32()) / per_row.to_f32()
-    let picture = tile - 6.0
+    let picture = tile - 8.0
     v.col("look_grid", ui.Box { w: .Fixed { pt: width }, gap: LOOK_GAP }, |mut v| {
         for row in 0u32..(LOOK_COUNT + per_row - 1u32) / per_row {
             v.row("looks_${row}", ui.Box { w: .Fill, gap: LOOK_GAP }, |mut v| {
                 for look in row * per_row..(row + 1u32) * per_row {
                     if look >= LOOK_COUNT { continue }
                     let is_picked = look == s.picked_look
+                    let is_saved = look == s.look
                     let style = v.style(ui.Style {
                         bg: .Some(if is_picked { col_btn_hover() } else { col_inset() })
                         hover_bg: .Some(col_btn_hover())
                         pressed_bg: .Some(col_btn_press())
-                        border: .Some(if is_picked { col_gold() } else { col_stone_border() })
+                        border: .Some(if is_picked { col_gold() } else if is_saved { col_hp_border() } else { col_stone_border() })
                         hover_border: .Some(col_gold_light())
                         pressed_border: .Some(col_copper())
                         color: .Some(col_text())
@@ -62,46 +98,93 @@ priv fn look_grid(s: Model, mut v: ui.View<Msg>, width: f32, per_row: u32) {
     })
 }
 
-// the picked hero, he fills the box from head to feet (LOOK_ZOOM in web/icons.js)
+// the picked hero, he fills the box from head to feet (LOOK_ZOOM in web/icons.ts)
 priv const LOOK_SHAPE: f32 = 0.82
 
 priv fn look_picture(s: Model, mut v: ui.View<Msg>, height: f32) {
-    let style = v.style(ui.Style { bg: .Some(col_inset()) })
+    let style = v.style(ui.Style {
+        bg: .Some(col_inset())
+        border: .Some(col_copper())
+        border_w: 2.0
+        corners: ui.CornerShape.Sharp
+    })
     let width = height * LOOK_SHAPE
+    let slot = PREVIEW_SLOTS + (s.preview_pose * 3u32 + s.preview_facing) * 20u32 + s.picked_look
     v.col("look_box", ui.Box { style, w: .Fixed { pt: width }, h: .Fixed { pt: height } }, |mut v| {
-        v.surface("look", BIG_LOOK_SLOTS + s.picked_look, .Fixed { pt: width }, .Fixed { pt: height })
+        v.surface("look", slot, .Fixed { pt: width }, .Fixed { pt: height })
     })
 }
 
-// his name, how the saving goes, his two skills, and Save
+// walk/attack + facing toggles right under the animated portrait
+priv fn preview_controls(s: Model, mut v: ui.View<Msg>, width: f32) {
+    let is_compact = width < 220.0
+    let pose_w = if is_compact { 44.0 } else { 54.0 }
+    let face_w = if is_compact { 22.0 } else { 38.0 }
+    v.row("preview_controls", ui.Box { w: .Fill, justify: ui.Justify.SpaceBetween, align: ui.Align.Center, gap: 4.0 }, |mut v| {
+        v.row("pose_group", ui.Box { gap: 3.0 }, |mut v| {
+            mini_toggle(mut v, "pose_walk", "Walk", pose_w, s.preview_pose == 0u32, Msg.PickPreviewPose { pose: 0u32 })
+            mini_toggle(mut v, "pose_atk", if is_compact { "Hit" } else { "Attack" }, pose_w, s.preview_pose == 1u32, Msg.PickPreviewPose { pose: 1u32 })
+        })
+        v.row("face_group", ui.Box { gap: 3.0 }, |mut v| {
+            mini_toggle(mut v, "face_front", if is_compact { "F" } else { "Front" }, face_w, s.preview_facing == 0u32, Msg.PickPreviewFacing { facing: 0u32 })
+            mini_toggle(mut v, "face_side", if is_compact { "S" } else { "Side" }, face_w, s.preview_facing == 1u32, Msg.PickPreviewFacing { facing: 1u32 })
+            mini_toggle(mut v, "face_back", if is_compact { "B" } else { "Back" }, face_w, s.preview_facing == 2u32, Msg.PickPreviewFacing { facing: 2u32 })
+        })
+    })
+}
+
+// his name, how the saving goes, his two skills with ? tooltips, and Save
 priv fn look_words(s: Model, mut v: ui.View<Msg>, is_wide: bool, is_big: bool) {
     let align = if is_wide { ui.TextAlign.Center } else { ui.TextAlign.Left }
     let name_style = shop_text(mut v, col_gold_light(), if is_big { 18.0 } else { 13.0 }, ui.FACE_BOLD, align)
-    let hint_style = shop_text(mut v, col_muted(), if is_wide { 12.0 } else { 11.0 }, ui.FACE_MONO, align)
     let is_changed = s.picked_look != s.look
+    let hint_color = if s.look_state == LOOK_SAVED { col_hp() } else if is_changed { col_gold() } else { col_muted() }
+    let hint_style = shop_text(mut v, hint_color, if is_wide { 11.0 } else { 11.0 }, ui.FACE_MONO, align)
     let hint = if s.look_state == LOOK_SAVING { "Saving..." } else if s.look_state == LOOK_FAILED { "Could not save. Try again" } else if !s.has_account { "Sign in to change hero" } else if is_changed { "Not saved yet" } else if s.look_state == LOOK_SAVED { "Saved" } else { "Your hero" }
-    v.text_box("look_name", LOOKS[s.picked_look.to_u64()].name, .Fill, .Fixed { pt: 22.0 }, name_style)
-    v.text_box("look_hint", hint, .Fill, .Fixed { pt: 16.0 }, hint_style)
-    for slot in 0u64..2u64 {
-        let has_it = has_skill(s.hero_level, slot)
-        let skill = SKILLS[s.picked_look.to_u64()][slot]
-        let skill_style = shop_text(mut v, if has_it { col_text() } else { col_muted() }, 11.0, ui.FACE_MONO, align)
-        v.text_box("look_skill_${slot}", "${if has_it { SKILL_KEYS[slot] } else { "Lv${SECOND_SKILL_LEVEL}" }} ${skill.name} ${skill_text(skill)}", .Fill, .Fixed { pt: 16.0 }, skill_style)
-    }
-    if s.has_account { pixel_button(mut v, "look_save", "Save hero", 140.0, is_changed && s.look_state != LOOK_SAVING, Msg.SaveLook) }
+    let row_style = v.style(ui.Style {
+        bg: .Some(col_inset())
+        border: .Some(col_stone_border())
+        border_w: 1.0
+        corners: ui.CornerShape.Sharp
+        pad: ui.Insets.xy(8.0, 4.0)
+    })
+    v.col("look_head", ui.Box { w: .Fill, gap: 2.0 }, |mut v| {
+        v.text_box("look_name", LOOKS[s.picked_look.to_u64()].name, .Fill, .Fixed { pt: 22.0 }, name_style)
+        v.text_box("look_hint", hint, .Fill, .Fixed { pt: 15.0 }, hint_style)
+    })
+    v.col("look_skills", ui.Box { w: .Fill, gap: 5.0 }, |mut v| {
+        for slot in 0u64..2u64 {
+            let has_it = has_skill(s.hero_level, slot)
+            let skill = SKILLS[s.picked_look.to_u64()][slot]
+            let key_style = shop_text(mut v, if has_it { col_gold() } else { col_muted() }, 10.0, ui.FACE_BOLD, ui.TextAlign.Left)
+            let skill_style = shop_text(mut v, if has_it { col_text() } else { col_muted() }, 11.0, ui.FACE_MONO, ui.TextAlign.Left)
+            let tip_slot = SKILL_TIP_SLOTS + 10u32 + s.picked_look * 2u32 + slot.to_u32()
+            v.row("look_skill_${slot}", ui.Box { style: row_style, w: .Fill, h: .Fixed { pt: 28.0 }, gap: 6.0, align: ui.Align.Center }, |mut v| {
+                v.text_box("key", if has_it { SKILL_KEYS[slot] } else { "Lv${SECOND_SKILL_LEVEL}" }, .Fixed { pt: if has_it { 16.0 } else { 28.0 } }, .Fixed { pt: 16.0 }, key_style)
+                v.text_box("name", skill.name, .Fill, .Fixed { pt: 16.0 }, skill_style)
+                v.surface("tip", tip_slot, .Fixed { pt: 20.0 }, .Fixed { pt: 20.0 })
+            })
+        }
+    })
+    if s.has_account { pixel_button(mut v, "look_save", "Save hero", 148.0, is_changed && s.look_state != LOOK_SAVING, Msg.SaveLook) }
 }
 
 priv fn look_preview(s: Model, mut v: ui.View<Msg>, height: f32, is_wide: bool) {
+    let box_w = height * LOOK_SHAPE
     if is_wide {
-        v.col("look_preview", ui.Box { w: .Fixed { pt: height * LOOK_SHAPE }, gap: 8.0, align: ui.Align.Center }, |mut v| {
+        v.col("look_preview", ui.Box { w: .Fixed { pt: box_w }, gap: 8.0, align: ui.Align.Center }, |mut v| {
             look_picture(s, mut v, height)
+            preview_controls(s, mut v, box_w)
             // the longest name needs this much room in big letters
-            look_words(s, mut v, true, height * LOOK_SHAPE >= 240.0)
+            look_words(s, mut v, true, box_w >= 240.0)
         })
     } else {
         v.row("look_preview", ui.Box { w: .Fill, gap: 12.0, align: ui.Align.Center }, |mut v| {
             look_picture(s, mut v, height)
-            v.col("look_words", ui.Box { w: .Fill, gap: 8.0 }, |mut v| { look_words(s, mut v, false, false) })
+            v.col("look_words", ui.Box { w: .Fill, gap: 6.0 }, |mut v| {
+                preview_controls(s, mut v, 240.0)
+                look_words(s, mut v, false, false)
+            })
         })
     }
 }
@@ -113,10 +196,11 @@ priv fn volumes(s: Model, mut v: ui.View<Msg>, width: f32) {
 
 // what a line does on the left, its button on the right
 priv fn setting_line(mut v: ui.View<Msg>, key: str, label: str, hint: str, button: str, move msg: Msg) {
+    let card = setting_card(mut v)
     let label_style = shop_text(mut v, col_text(), 13.0, ui.FACE_BOLD, ui.TextAlign.Left)
     let hint_style = shop_text(mut v, col_muted(), 12.0, ui.FACE_MONO, ui.TextAlign.Left)
-    v.row(key, ui.Box { w: .Fill, gap: 12.0, align: ui.Align.Center }, |mut v| {
-        v.col("words", ui.Box { w: .Fill, gap: 4.0 }, |mut v| {
+    v.row(key, ui.Box { style: card, w: .Fill, gap: 12.0, align: ui.Align.Center }, |mut v| {
+        v.col("words", ui.Box { w: .Fill, gap: 3.0 }, |mut v| {
             v.text_box("label", label, .Fill, .Fixed { pt: 18.0 }, label_style)
             v.text_box("hint", hint, .Fill, .Fixed { pt: 16.0 }, hint_style)
         })
@@ -141,13 +225,16 @@ priv fn settings_tabs(s: Model, mut v: ui.View<Msg>, width: f32) {
 
 priv fn settings_page(s: Model, mut v: ui.View<Msg>, width: f32, per_row: u32) {
     match s.settings_tab {
-        TAB_GAME => v.col("game_page", ui.Box { w: .Fill, gap: 14.0 }, |mut v| {
+        TAB_GAME => v.col("game_page", ui.Box { w: .Fill, gap: 10.0 }, |mut v| {
             volumes(s, mut v, width)
             setting_line(mut v, "mute", "All sound", if s.is_muted { "Off" } else { "On" }, if s.is_muted { "Unmute" } else { "Mute" }, Msg.ToggleMute)
-            range_row(mut v, "zoom_row", "Zoom", s.zoom - ZOOM_MIN, "${s.zoom}%", width, Msg.SetZoom { percent: less(s.zoom, ZOOM_STEP) }, Msg.SetZoom { percent: s.zoom + ZOOM_STEP })
+            let zoom_card = setting_card(mut v)
+            v.col("zoom_card", ui.Box { style: zoom_card, w: .Fill }, |mut v| {
+                range_row(mut v, "zoom_row", "Zoom", s.zoom - ZOOM_MIN, "${s.zoom}%", width - 28.0, Msg.SetZoom { percent: less(s.zoom, ZOOM_STEP) }, Msg.SetZoom { percent: s.zoom + ZOOM_STEP })
+            })
             setting_line(mut v, "full_screen", "Full screen", "Press again to leave", "Switch", Msg.Ask { what: ASK_FULL_SCREEN })
         })
-        TAB_ACCOUNT => v.col("account_page", ui.Box { w: .Fill, gap: 14.0 }, |mut v| {
+        TAB_ACCOUNT => v.col("account_page", ui.Box { w: .Fill, gap: 10.0 }, |mut v| {
             if s.has_account {
                 setting_line(mut v, "name", s.account_name, "Shown on the Guild board", "Rename", Msg.Ask { what: ASK_RENAME })
                 setting_line(mut v, "session", "Account", s.account_status, "Log out", Msg.Ask { what: ASK_LOG_OUT })
@@ -164,8 +251,8 @@ priv const SETTINGS_PAD: f32 = 52.0
 priv const TABS_HEIGHT: f32 = 44.0
 priv const TABS_GAP: f32 = 12.0
 priv const COLUMN_GAP: f32 = 24.0
-// name, hint, two skills and Save under the big hero
-priv const LOOK_WORDS: f32 = 150.0
+// controls, name, hint, two framed skill rows and Save under the big hero
+priv const LOOK_WORDS: f32 = 204.0
 priv const WIDE_PER_ROW: u32 = 5u32
 
 priv fn between(value: f32, low: f32, high: f32) -> f32 {
@@ -199,7 +286,7 @@ priv fn settings_panel(s: Model, mut v: ui.View<Msg>, inset_style: ui.StyleId, p
     v.row("settings_wrap", ui.Box { w: .Fill, justify: ui.Justify.Center }, |mut v| {
         v.stack("settings_frame", ui.Box { w: .Fixed { pt: width }, h: .Hug }, |mut v| {
             v.col("settings_inset", ui.Box { style: inset_style, w: .Fill }, |mut v| {
-                v.col("settings_panel", ui.Box { style: panel_style, w: .Fill, gap: 10.0 }, |mut v| {
+                v.col("settings_panel", ui.Box { style: panel_style, w: .Fill, gap: 12.0 }, |mut v| {
                     v.row("settings_header", ui.Box { w: .Fill, align: ui.Align.Center }, |mut v| {
                         v.text_box("settings_title", "Settings", .Fill, .Fixed { pt: 28.0 }, title_style)
                         pixel_button(mut v, "close_settings_btn", "Close", 92.0, false, Msg.ToggleSettings)

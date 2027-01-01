@@ -6,6 +6,7 @@ import { create_party } from './party/create_party.ts'
 import { update_stage } from './stage.ts'
 import { update_map } from './map/update_map.ts'
 import { update_icons } from './icons.ts'
+import { update_skill_tips } from './skill_tips.ts'
 import { use_sounds } from './audio.ts'
 import { type CloudSync, createCloudSync } from './account.ts'
 import type { Words } from './save/types.ts'
@@ -119,6 +120,7 @@ export async function openWindow(source: Response | BufferSource, width: number,
     update_stage(surfaces.find(s => s.slotId === 1), ...map.read_art() as [string, string])
     update_map(surfaces.find(s => s.slotId === 2), map.map_game)
     update_icons(surfaces)
+    update_skill_tips(surfaces)
   })
 
   return {

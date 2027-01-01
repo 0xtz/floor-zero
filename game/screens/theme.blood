@@ -100,13 +100,14 @@ priv fn stat_tile(mut v: ui.View<Msg>, key: str, label: str, value: u32, before:
     })
 }
 
-// one skill: what it does, or how far it is
-priv fn skill_line(mut v: ui.View<Msg>, key: str, name: str, value: str, has_it: bool, had_it: bool) {
+// one skill: what it does, or how far it is, with a ? hover tooltip slot on the right
+priv fn skill_line(mut v: ui.View<Msg>, key: str, name: str, value: str, has_it: bool, had_it: bool, tip_slot: u32) {
     let name_style = shop_text(mut v, if has_it { col_text() } else { ui.Color.from_rgb(0x9ca6a1u32, 1.0) }, 12.0, ui.FACE_BOLD, ui.TextAlign.Left)
     let value_style = shop_text(mut v, if has_it { col_gold_light() } else { ui.Color.from_rgb(0x9ca6a1u32, 1.0) }, 13.0, ui.FACE_MONO, ui.TextAlign.Right)
-    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: 18.0 }, align: ui.Align.Center }, |mut v| {
+    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: 22.0 }, gap: 6.0, align: ui.Align.Center }, |mut v| {
         v.text_box("name", name, .Fill, .Fixed { pt: 16.0 }, name_style)
-        v.text_box("value", if has_it && !had_it { "New! ${value}" } else { value }, .Fixed { pt: 150.0 }, .Fixed { pt: 18.0 }, value_style)
+        v.text_box("value", if has_it && !had_it { "New! ${value}" } else { value }, .Fixed { pt: 146.0 }, .Fixed { pt: 18.0 }, value_style)
+        v.surface("tip", tip_slot, .Fixed { pt: 20.0 }, .Fixed { pt: 20.0 })
     })
 }
 
