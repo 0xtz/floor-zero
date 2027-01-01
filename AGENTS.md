@@ -39,7 +39,7 @@ Town -> dungeon -> fight -> XP and magic stones -> sell at the Guild
 - Laptop only (keyboard, big screen). No phone testing, no phone features
 - Sounds and music are made in Blood (game/sound), the browser only plays them (game/web/src/audio.ts), no audio files
 - Home page in site/ (TanStack Start), Play opens the game from game/web
-- `./run.sh build` builds the game, `./run.sh serve` starts home page and game on http://localhost:8080, and the party rooms on 8082
+- `./run.sh build` builds the game, `./run.sh serve` starts home page on http://localhost:8080 and the game on http://localhost:8080/game, and the party rooms on 8082
 - Online: site, game, login and saves on Vercel, party rooms on Railway (docs/online.md). Both are `site/`, and `server.ts` can also do all in one
 - Party rooms run the same surface.wasm on the server. No second copy of the rules
 - A fixed value has one home. What Blood, browser, site or party server share is in

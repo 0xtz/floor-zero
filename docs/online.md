@@ -2,6 +2,7 @@
 
 Since 2026-12-30: https://floor-zero.0xtz.me, also https://floor-zero-eight.vercel.app (Vercel, project `floor-zero` in the team `0xdev-team`).
 Site, game, login and saves are on Vercel. Party rooms need a server that stays on: that is Railway, and it does nothing else (step 031, below).
+The game page is `/game` (`/game/index.html` works too). A party link looks like `/game?room=AB3CD`.
 
 ## Release
 A push or a merge to `main` releases the real site: Vercel builds it (`site/vercel.json`, the project's Root Directory on Vercel is `site`). Railway does the same for the party rooms.

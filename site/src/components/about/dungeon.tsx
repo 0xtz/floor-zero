@@ -106,6 +106,25 @@ export function FloorsBand() {
         </li>
       </ul>
 
+      <h3 className="about_sub">Monsters with a move of their own</h3>
+      <ul className="about_list">
+        <li>
+          <strong>Bog Frog.</strong> Walk out of the way of its slow spit, or jump over it. Up close it bites instead.
+        </li>
+        <li>
+          <strong>Crystal Beetle.</strong> Its front is armour, so hits from the front do much less damage. Hit it from behind or from the sides. It turns slowly, so come round to its back.
+        </li>
+        <li>
+          <strong>Echo Bat.</strong> It swoops through the place where you stand. Step aside or jump, then hit it while it rests after the swoop.
+        </li>
+        <li>
+          <strong>Stone Golem.</strong> When it lifts, walk out of the ring around it, or jump. Nothing hits you in the air.
+        </li>
+        <li>
+          <strong>Crimson Ant.</strong> They come in a pack, call each other and come from different sides. Fight with a wall at your back, so fewer sides are open.
+        </li>
+      </ul>
+
       <h3 className="about_sub">Monster rush</h3>
       <ul className="about_list">
         <li>

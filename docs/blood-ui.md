@@ -17,9 +17,9 @@ The package is `game/package.blood`. Blood downloads its ui packages by itself, 
 
 Run local dev server:
 ```sh
-python3 -m http.server 8080 -d game/web
+./run.sh serve
 ```
-Open `http://localhost:8080`.
+Open `http://localhost:8080/game`. (`game/web/index.html` has `<base href="/game/">`, so a plain static server on `game/web` does not load it.)
 
 ## App contract (`ui-preview` / `pkg/ui/web`)
 File must be in `namespace preview` and define:
@@ -29,7 +29,7 @@ File must be in `namespace preview` and define:
 - `pub fn on(mut s: Model, move change: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>`
 
 Output bundle in `game/web/`:
-- `surface.wasm` (~852 KB) + `abi.js`, `editor.js`, `host.js`, `render.js`, `trap.js`, `window.js` (~156 KB) + `index.html`.
+- `surface.wasm` (~1.5 MB) + `dist/` from `bun build` of `game/web/src/host.ts` and `audio.ts` (`build:game` in `site/package.json`) + `index.html`.
 - Host expects `@export` symbols wrapped by `game/exports/frame.blood`: `open_surface`, `close_surface`, `step_surface`, `edit_surface`, `read_surface_*`.
 
 ## Verified `pkg/ui` API notes
@@ -96,7 +96,7 @@ The steps that are built are in `tasks/progress.md`, ticked when confirmed.
 - `game/content/` says who exists: heroes, monsters (each written once) and dungeons (which monster is on each floor, `deep_caves.blood`). `game/hero/` holds the rules, `game/screens/` what is shown. `current_hero` (`hero/model.blood`) is where a choice between several heroes goes, `monster_of`, `kills_needed`, `pace_of` and `dungeon_room` (`dungeon/floor.blood`) the one between several dungeons.
 - `assets/heroes/` and `assets/monsters/` hold the original AI sheets. `./run.sh art` (`assets/build_art.py`) turns them into `game/web/art/` and `catalog.js`; never edit those by hand.
 - The file name is the link: `art: "cave_slime"` uses `assets/monsters/cave_slime.*`.
-- `run.sh` empties the preview package and copies every `.blood` file of `game/` into it, folders too. All of them are one package and `namespace preview`, so nothing is imported. Only `screens/draw.blood` goes through `build.sh`, which wants one view file and stages it as `view.blood`.
+- `./run.sh build` runs `blood build preview` in `game/`, which builds `game/package.blood`. Every `.blood` file under `game/`, folders too, is one package and `namespace preview`, so nothing is imported.
 - `read_surface_art` names the images. `game/web/src/stage.ts` shows the idle hero in town (surface slot 1); `game/web/src/map/` draws the dungeon (slot 2).
 - `assets/backgrounds/NAME.jpg` is an 8:3 picture from before the walkable maps, not shown now.
 
@@ -192,7 +192,7 @@ The messages, numbers and close codes are in `site/src/shared/party_protocol.ts`
 - `bun game/web/src/helper.test.ts` walks 200 times 60 seconds on each floor in the real game with 1 to 3 helpers (about 20 seconds). `--where` lists where one had to appear. Run it after a change to `chase`, `follow`, `helper_acts` or a room.
 
 ### Hero skills
-- `SKILLS` in `game/content/skills.blood`, in the order of `LOOKS`: two for each hero, `V` from level 0 and `Z` from `SECOND_SKILL_LEVEL` (4). Seven kinds (DASH, RING, SHOT, GUARD, HEAL, RAGE, CHILL), all started by `cast` in `dungeon/skills.blood`; no code is about a single hero. The hero picker shows them too; the site has its own copy of names and kinds, `HERO_SKILLS` in `site/src/lib/avatars.ts`, checked by `same_numbers.test.ts`. `use_skill` in `floor_zero_ui.blood` decides whether one may start.
+- `SKILLS` in `game/content/skills.blood`, in the order of `LOOKS`: two for each hero, `V` from level 0 and `Z` from `SECOND_SKILL_LEVEL` (4). Seven kinds (DASH, RING, SHOT, GUARD, HEAL, RAGE, CHILL), all started by `cast` in `dungeon/skills.blood`; no code is about a single hero. The hero picker shows them too; the site has its own copy of names and kinds, `HERO_SKILLS` in `site/src/shared/avatars.ts`, checked by `same_numbers.test.ts`. `use_skill` in `game/hero/fight.blood` decides whether one may start.
 - Keys are held bits like X and C (`HOLDS_SKILL`, `HOLDS_SECOND_SKILL`). He aims the way he walks (8 ways), standing still the way he looks.
 - `skill_ms` is the wait of each key. It belongs to the key, not to the hero, so another hero does not end it. It goes on in town. It is not saved: every load sets `WHOLE_WAIT`, which becomes the whole wait of the hero's skill at the first moment of play, and again when the account answers with another hero.
 - `rush` moves a dash in steps of `DASH_STEP` with `feet_fit`, so it stops at walls and painted stones. `hit_by` in `Foe` has one bit for each dash or shot (`skill_bit`), so each hits a monster once. Four fighters with 8 bits each use all 32: a fifth needs another way. While `is_guarded` (GUARD or a dash) no hit lands.
